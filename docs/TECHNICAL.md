@@ -1,6 +1,6 @@
 # Guía técnica: creación de esferas para Redmi Watch 5 Lite
 
-Fecha de consulta: 18 de diciembre de 2026. Estado: diseño inicial; sin compilación ni prueba física realizadas en esta entrega.
+Consulta inicial del 18 de diciembre de 2026. El hito ejecutado tiene los estados PREVIEW_OK, PROJECT_OK, BUILD_OK y VALIDATION_OK para el perfil 3652 y firmware de referencia 5.2.154. DEVICE_TESTED está pendiente. Consulta el [registro de herramientas](toolchain-lock.md) para ver la evidencia, las versiones y el resultado reproducible.
 
 ## 1. Alcance y datos del dispositivo
 
@@ -20,45 +20,29 @@ Xiaomi documenta una pantalla AMOLED de 1,96 pulgadas, 410 × 502 píxeles, bate
 
 EasyFace documenta la publicación de esferas mediante su catálogo y comunidad, pero no confirma una importación local arbitraria en Mi Fitness MOD [2]. Por eso no basar el MVP en modificar la caché de Mi Fitness.
 
-## 3. Entorno propuesto
+## 3. Entorno
 
-- Linux/Codex cloud para Python, inspección, imágenes y pruebas; Windows x64 local para el compilador Gen2 cuando sea necesario. Wine es una opción experimental: el toolkit contiene un ejemplo de integración [4], no garantía de funcionamiento en la nube.
-- Python 3.12+, Pillow y pytest. Git, utilidades de hash y editor de texto. Mi Create es opcional para obtener una plantilla o verificarla visualmente; no se desarrolla una GUI nueva.
-- En un entorno aislado, instalar solo dependencias revisadas. No ejecutar binarios desconocidos con privilegios administrativos en la máquina personal.
+Se verificó la generación de recursos y la compilación con Python 3.12 en Linux x86-64. La instalación de dependencias está fijada en [README.md](../README.md). La ruta de Wine usa un lanzador .NET x64 y las versiones registradas en [toolchain-lock.md](toolchain-lock.md). El mismo CLI contempla el compilador de Windows.
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install pillow pytest
-mkdir -p external
-# Clonar para auditar, no incorporar los repos como archivos propios.
-git clone https://github.com/ooflet/Mi-Create.git external/mi-create
-git clone https://github.com/small2cats/xiaomi-watchface-toolkit.git external/xiaomi-watchface-toolkit
-git -C external/mi-create rev-parse HEAD
-git -C external/xiaomi-watchface-toolkit rev-parse HEAD
-```
-
-En PowerShell usar `py -3.12 -m venv .venv` y `.venv\Scripts\Activate.ps1`. Si el acceso a Internet está deshabilitado, registrar el bloqueo y pedir que el propietario facilite los fuentes o ejecutables desde su origen. No fingir una descarga. Fijar los commits y versiones verificadas en `docs/toolchain-lock.md`; no usar versiones flotantes en builds reproducibles. Empezar contrastando EasyFace 4.21 (recomendación histórica específica) con releases disponibles y revisar regresiones; no afirmar que la última sea necesariamente la mejor.
-
-## 4. Arquitectura mínima de la futura repo
+## 4. Arquitectura del repositorio
 
 ```text
 AGENTS.md
 README.md
 docs/TECHNICAL.md
-docs/toolchain-lock.md      # a generar
+docs/toolchain-lock.md
 src/watchfaces/             # assets, preview, project, build, validate
 faces/analog-smoke/         # primer proyecto funcional
 faces/upside-down/          # posterior: arte original de tentáculos
 faces/royal-flush/          # posterior: póker
 tests/                     # pruebas unitarias
 external/                   # ignorado por Git
-out/                        # artefactos locales y logs, ignorado
+out/                        # salidas locales y archivos de prueba entregados
 pyproject.toml
 .gitignore
 ```
 
-Los directorios anteriores son propuesta; el paquete aún no existe. Agregar al .gitignore `.venv/`, `external/`, `out/`, `__pycache__/`, `.env*`, `*.apk`, logs privados y claves. No versionar BIN de terceros salvo licencia y permiso claros.
+El primer diseño usa `src/watchfaces/`, `faces/analog-smoke/` y `tests/`. Los diseños de tentáculos y póker quedan para después de la prueba física. Git registra el BIN de prueba y su ZIP en `out/`. Los compiladores, las dependencias externas, los logs y las demás salidas de compilación se mantienen en rutas ignoradas por Git.
 
 ## 5. Modelo gráfico y capas
 
@@ -80,7 +64,7 @@ Conservar masters RGBA, generar variantes optimizadas y, si el compilador lo exi
 
 ## 6. Formato de proyecto y BIN
 
-Mi Create implementa `.fprj` y, experimentalmente, `wfDef.json` [3]. Preferir FPRJ al inicio. Antes de escribir un generador, estudiar cómo se serializan los widgets, el orden de dibujo, los identificadores de dispositivo, las fuentes hora/minuto/segundo y los pivotes en código y ejemplos reales. Registrar el archivo y commit exactos que sustentan cada campo. Exportar una plantilla mínima con Mi Create/EasyFace si no existe un ejemplo verificable. No usar JSON inventado como entrada del compilador.
+Mi Create implementa `.fprj` y, experimentalmente, `wfDef.json` [3]. Preferir FPRJ al inicio. El FPRJ del hito usa el proyecto XML de perfil 3652 del toolkit como referencia de la estructura externa y el descriptor analógico de Mi Create y de DeviceInfo.db para las agujas. El [registro de herramientas](toolchain-lock.md) muestra la trazabilidad de sus campos y cómo se verificaron en la salida del compilador.
 
 El repositorio [4] describe un contenedor con cabecera, descriptores de pantalla y bloques de recursos individuales o agrupados. Reporta un codec de compresión por franjas de hasta 128 filas y una ventana LZ de 8 KiB, además de empaquetado RGB565 con alfa para determinados recursos y un límite de ranura 0xC7000 (815104 bytes) en el firmware estudiado. Estos hallazgos no son un estándar oficial: no hardcodear offsets universales ni tratar el límite como válido en todos los firmwares. El toolkit debe verificar referencias y decodificación, no solo el tamaño.
 
@@ -106,7 +90,7 @@ python examples/generate_showcase_faces.py --out examples/out \
   --compiler-dir /ruta/compiler --wine-prefix /ruta/wineprefix
 ```
 
-No son comandos probados en esta entrega. El primer comando genera proyectos de referencia, no nuestra esfera; revisar si alguno contiene agujas nativas. Si no se identifica un ejemplo analógico real, documentar ese bloqueo y construir la plantilla manualmente con Mi Create.
+Se ejecutó el generador de ejemplos con un directorio de salida separado. Sus proyectos para el 3652 usan dígitos. El corrector directo rechaza las tres referencias analógicas de este hito por el recuento de recursos. Usa el comando `watchfaces fix` documentado en el [README](../README.md) para corregir y verificar esta esfera.
 
 ## 8. Instalación manual (Android)
 
@@ -136,4 +120,4 @@ Referencia del propietario: 11–12 días sin AOD en uso habitual; 4–5 días c
 
 Fase 0: auditoría y entorno. Fase 1: plantilla analógica mínima y previsualizaciones. Fase 2: build y validación BIN. Fase 3: instalación física y confirmación del usuario. Fase 4: arte temático y optimización. Fase 5: comparar autonomía y añadir funciones únicamente si están soportadas.
 
-Pendiente: firmware exacto del reloj, esquema y descriptores reales de agujas, disponibilidad/licencia del compilador, compatibilidad del corrector con el firmware instalado y prueba física. No se ha creado una repo remota ni se ha compilado nada en esta entrega. No hace falta el código fuente de Mi Fitness para intentar esta vía.
+El reloj del propietario ejecuta V5.2.153. Mi Fitness confirmó esa versión por Bluetooth y ofreció V5.2.154. La prueba física de instalación y funcionamiento sigue pendiente. Consulta la [auditoría de V5.2.153](firmware-5.2.153.md) para ver las notas OTA y la evidencia de compatibilidad.

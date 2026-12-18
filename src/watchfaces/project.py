@@ -1,0 +1,57 @@
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+from PIL import Image
+
+from .assets import CANVAS, CAP_SIZE, CENTER, HANDS, THUMBNAIL
+from .preview import PREVIEW_TIMES, render
+
+DEVICE_TYPE = "3652"
+DEFAULT_ID = "745600203"
+TITLE = "Analog Smoke"
+PROJECT_NAME = "analog-smoke.fprj"
+HAND_FIELDS = (
+    ("HourHand_ImageName", "HourImage"),
+    ("MinuteHand_Image", "MinuteImage"),
+    ("SecondHand_Image", "SecondImage"),
+)
+
+
+def shape(shape_id: str, name: str, position: tuple[int, int], size: tuple[int, int]) -> dict[str, str]:
+    x, y = position
+    width, height = size
+    return dict(Shape=shape_id, Name=name, X=str(x), Y=str(y), Width=str(width),
+                Height=str(height), Alpha="255", Visible_Src="0")
+
+
+def project_xml(face_id: str) -> ET.Element:
+    if len(face_id) != 9 or not face_id.isascii() or not face_id.isdecimal():
+        raise ValueError("El ID de este proyecto debe tener nueve dígitos ASCII")
+    root = ET.Element("FaceProject", DeviceType=DEVICE_TYPE, Id=face_id)
+    screen = ET.SubElement(root, "Screen", Title=TITLE, Bitmap="thumbnail.png")
+    ET.SubElement(screen, "Widget", shape("30", "Background", (0, 0), CANVAS),
+                  Bitmap="background.png")
+    # Mi Create places the handset axis at the center of the widget rectangle.
+    analog = ET.SubElement(screen, "Widget", shape("27", "Analog", (0, 0), CANVAS),
+                           HourHandCorrection_En="1", MinuteHandCorrection_En="1",
+                           Background_ImageName="", BgImage_rotate_xc="0", BgImage_rotate_yc="0")
+    for hand, (image_field, pivot_prefix) in zip(HANDS, HAND_FIELDS, strict=True):
+        analog.set(image_field, hand.filename)
+        analog.set(f"{pivot_prefix}_rotate_xc", str(hand.pivot[0]))
+        analog.set(f"{pivot_prefix}_rotate_yc", str(hand.pivot[1]))
+    cap_position = (CENTER[0] - CAP_SIZE[0] // 2, CENTER[1] - CAP_SIZE[1] // 2)
+    ET.SubElement(screen, "Widget", shape("30", "Center", cap_position, CAP_SIZE),
+                  Bitmap="center.png")
+    return root
+
+
+def write_project(directory: Path, face_id: str = DEFAULT_ID) -> Path:
+    root = project_xml(face_id)
+    images = directory / "images"
+    thumbnail = render(images, PREVIEW_TIMES[-1]).resize(THUMBNAIL, Image.Resampling.LANCZOS)
+    # EasyFace rejects thumbnails with more than 256 distinct colors.
+    thumbnail.convert("RGB").quantize(colors=256).convert("RGBA").save(images / "thumbnail.png")
+    ET.indent(root)
+    project = directory / PROJECT_NAME
+    ET.ElementTree(root).write(project, encoding="utf-8", xml_declaration=True)
+    return project

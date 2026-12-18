@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "redmi-5-lite-watchfaces"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["Pillow==13.0.0"]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0"]
+
+[project.scripts]
+watchfaces = "watchfaces.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

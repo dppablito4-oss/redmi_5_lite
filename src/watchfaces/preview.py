@@ -1,0 +1,35 @@
+from datetime import time
+from pathlib import Path
+
+from PIL import Image
+
+from .assets import CANVAS, CAP_SIZE, CENTER, HANDS, read_png
+
+PREVIEW_TIMES = (time(0), time(3, 15, 30), time(6, 30, 45), time(10, 8, 35))
+
+
+def angles(at: time) -> tuple[float, float, float]:
+    h, m, s = at.hour, at.minute, at.second
+    return (30 * (h % 12) + 0.5 * m + s / 120, 6 * m + 0.1 * s, 6 * s)
+
+
+def render(directory: Path, at: time) -> Image.Image:
+    canvas = read_png(directory / "background.png")
+    for hand, angle in zip(HANDS, angles(at), strict=True):
+        layer = Image.new("RGBA", CANVAS)
+        layer.alpha_composite(
+            read_png(directory / hand.filename),
+            (CENTER[0] - hand.pivot[0], CENTER[1] - hand.pivot[1]),
+        )
+        canvas.alpha_composite(
+            layer.rotate(-angle, Image.Resampling.BICUBIC, center=CENTER)
+        )
+    cap = read_png(directory / "center.png")
+    canvas.alpha_composite(cap, (CENTER[0] - CAP_SIZE[0] // 2, CENTER[1] - CAP_SIZE[1] // 2))
+    return canvas
+
+
+def write_previews(images: Path, directory: Path) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    for at in PREVIEW_TIMES:
+        render(images, at).save(directory / f"{at:%H%M%S}.png")

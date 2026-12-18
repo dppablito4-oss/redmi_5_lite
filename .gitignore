@@ -1,0 +1,15 @@
+.venv/
+external/
+out/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+.env*
+*.apk
+*.exe
+*.dll
+*.bin
+*.face
+*.log
+*.key
+*.pem

@@ -1,0 +1,93 @@
+from datetime import time
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+import pytest
+
+from watchfaces.assets import CANVAS, CENTER, HANDS, THUMBNAIL, make_assets, read_png
+from watchfaces.preview import PREVIEW_TIMES, angles, render, write_previews
+from watchfaces.project import HAND_FIELDS, write_project
+from watchfaces.validate import validate_assets, validate_previews, validate_project
+
+
+def test_project_uses_three_pivoted_pngs(project):
+    assert validate_project(project) == "745600203"
+    screen = ET.parse(project).getroot().find("Screen")
+    background, analog, cover = list(screen)
+    assert [w.get("Shape") for w in screen] == ["30", "27", "30"]
+    assert background.get("Bitmap") == "background.png"
+    assert cover.get("Bitmap") == "center.png"
+    for hand, (field, pivot) in zip(HANDS, HAND_FIELDS, strict=True):
+        assert analog.get(field) == hand.filename
+        assert (int(analog.get(f"{pivot}_rotate_xc")), int(analog.get(f"{pivot}_rotate_yc"))) == hand.pivot
+
+
+def test_assets_and_previews(project):
+    directory = project.parent
+    validate_previews(directory)
+    thumbnail = read_png(directory / "images/thumbnail.png")
+    assert thumbnail.size == THUMBNAIL
+    assert len(thumbnail.getcolors(maxcolors=256)) <= 256
+    bitmaps = set()
+    for at in PREVIEW_TIMES:
+        path = directory / "previews" / f"{at:%H%M%S}.png"
+        image = read_png(path)
+        assert image.size == CANVAS
+        bitmaps.add(image.tobytes())
+    assert len(bitmaps) == len(PREVIEW_TIMES)
+
+
+@pytest.mark.parametrize(("at", "expected"), [
+    (time(0), (0, 0, 0)),
+    (time(3, 15, 30), (97.75, 93, 180)),
+    (time(6, 30, 45), (195.375, 184.5, 270)),
+    (time(10, 8, 35), (304 + 35 / 120, 51.5, 210)),
+])
+def test_preview_angles(at, expected):
+    assert angles(at) == pytest.approx(expected)
+
+
+def test_second_hand_rotates_clockwise_about_center(project):
+    images = project.parent / "images"
+    color = (255, 101, 85, 255)
+    x, y = CENTER
+    assert render(images, time(0)).getpixel((x, y - 95)) == color
+    assert render(images, time(0, 0, 15)).getpixel((x + 95, y)) == color
+    assert render(images, time(0, 0, 30)).getpixel((x, y + 95)) == color
+    assert render(images, time(0, 0, 45)).getpixel((x - 95, y)) == color
+
+
+def test_missing_resource_is_rejected(project):
+    (project.parent / "images/second.png").unlink()
+    with pytest.raises(FileNotFoundError, match="second.png"):
+        validate_project(project)
+
+
+def test_wrong_pivot_is_rejected(project):
+    project.write_text(project.read_text().replace('HourImage_rotate_xc="10"', 'HourImage_rotate_xc="9"'))
+    with pytest.raises(ValueError, match="FPRJ"):
+        validate_project(project)
+
+
+def test_unpainted_pivot_is_rejected(project):
+    images = project.parent / "images"
+    hour = read_png(images / "hour.png")
+    hour.putpixel(HANDS[0].pivot, (0, 0, 0, 0))
+    hour.save(images / "hour.png")
+    with pytest.raises(ValueError, match="pivote"):
+        validate_assets(images)
+
+
+def test_generation_is_reproducible(project, tmp_path):
+    other = tmp_path / "second generation"
+    make_assets(other / "images")
+    write_previews(other / "images", other / "previews")
+    write_project(other)
+    for path in (p for p in project.parent.rglob("*") if p.is_file()):
+        assert path.read_bytes() == (other / path.relative_to(project.parent)).read_bytes()
+
+
+@pytest.mark.parametrize("value", ["1234", "１２３４５６７８９", "xyz123456"])
+def test_invalid_id(project: Path, value: str):
+    with pytest.raises(ValueError, match="ID"):
+        write_project(project.parent, value)

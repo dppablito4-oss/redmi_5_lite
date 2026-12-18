@@ -1,0 +1,61 @@
+from math import hypot
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+from PIL import Image, ImageChops
+
+from .assets import BLACK, CANVAS, CAP_SIZE, CENTER, HANDS, THUMBNAIL, read_png
+from .preview import PREVIEW_TIMES, render
+from .project import project_xml
+
+
+def check_png(path: Path, size: tuple[int, int], transparent: bool = False) -> Image.Image:
+    image = read_png(path)
+    if image.size != size:
+        raise ValueError(f"{path}: se esperaban dimensiones {size}, se obtuvo {image.size}")
+    if image.getchannel("A").getextrema() != ((0, 255) if transparent else (255, 255)):
+        raise ValueError(f"{path}: canal alfa incorrecto")
+    return image
+
+
+def validate_assets(directory: Path) -> None:
+    background = check_png(directory / "background.png", CANVAS)
+    if background.getpixel((0, 0)) != BLACK or background.getpixel(CENTER) != BLACK:
+        raise ValueError("El fondo debe ser negro en las esquinas y el centro")
+    check_png(directory / "center.png", CAP_SIZE, transparent=True)
+    max_radius = min(*CENTER, CANVAS[0] - CENTER[0], CANVAS[1] - CENTER[1])
+    for hand in HANDS:
+        image = check_png(directory / hand.filename, hand.size, transparent=True)
+        x, y = hand.pivot
+        if not (0 <= x < image.width and 0 <= y < image.height and image.getpixel((x, y))[3] == 255):
+            raise ValueError(f"{hand.filename}: pivote fuera de la manecilla")
+        left, top, right, bottom = image.getchannel("A").getbbox()
+        if hypot(max(x - left, right - x), max(y - top, bottom - y)) + 2 >= max_radius:
+            raise ValueError(f"{hand.filename}: posible recorte al girar")
+
+
+def validate_previews(directory: Path) -> None:
+    images = directory / "images"
+    validate_assets(images)
+    for at in PREVIEW_TIMES:
+        preview = check_png(directory / "previews" / f"{at:%H%M%S}.png", CANVAS)
+        if ImageChops.difference(preview, render(images, at)).getbbox(alpha_only=False):
+            raise ValueError(f"Vista previa {at} no coincide con la composición")
+
+
+def validate_project(path: Path) -> str:
+    if (path.parent / "AOD" / path.name).exists():
+        raise ValueError("La esfera de prueba solo admite una pantalla activa")
+    root = ET.parse(path).getroot()
+    face_id = root.get("Id", "")
+    expected = project_xml(face_id)
+    actual_elements = [(element.tag, element.attrib, len(element)) for element in root.iter()]
+    expected_elements = [(element.tag, element.attrib, len(element)) for element in expected.iter()]
+    if actual_elements != expected_elements:
+        raise ValueError("El FPRJ no coincide con la esfera analógica de prueba")
+    images = path.parent / "images"
+    validate_assets(images)
+    thumbnail = check_png(images / "thumbnail.png", THUMBNAIL)
+    if thumbnail.getcolors(maxcolors=256) is None:
+        raise ValueError("EasyFace admite hasta 256 colores en la miniatura")
+    return face_id
