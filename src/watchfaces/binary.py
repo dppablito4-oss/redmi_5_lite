@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 
 from PIL import Image
 
-from .assets import CANVAS, CAP_SIZE, CENTER, HANDS, THUMBNAIL, read_png
+from .assets import CANVAS, CAP_SIZE, CENTER, HANDS, NATIVE_CAP_SIZE, NATIVE_HANDS, THUMBNAIL, read_png
 from .build import sha256
 from .project import TITLE
 from .validate import validate_project
@@ -17,6 +17,8 @@ from .validate import validate_project
 TOOLKIT_SHA256 = "38f8ffc2f9ea64f2b1decaba0ef99bd0b7b2cdf31f4153ecbd5ec5e86309441c"
 IMAGE_LAYOUT = (("background.png", CANVAS), *((h.filename, h.size) for h in HANDS),
                 ("center.png", CAP_SIZE))
+NATIVE_LAYOUT = (("background.png", CANVAS), *((h.filename, h.size) for h in NATIVE_HANDS),
+                 ("center.png", NATIVE_CAP_SIZE))
 # Offsets 0x28 and 0x68 come from FORMAT_SPEC.md and Gadgetbridge XiaomiFWHelper.
 ID_FIELD = slice(0x28, 0x68)
 TITLE_FIELD = slice(0x68, 0x80)
@@ -36,7 +38,7 @@ def load_toolkit(directory: Path):
     return module
 
 
-def inspect_layout(data: bytes, toolkit):
+def inspect_layout(data: bytes, toolkit, *, native: bool = False):
     # Container parsing is delegated to the audited toolkit. Section 0/7 fields
     # below describe only the EasyFace 4.51 output of this specific project.
     desc = toolkit._parse_bin_descriptors(data)
@@ -51,13 +53,14 @@ def inspect_layout(data: bytes, toolkit):
     layers = desc.records[:5]
     images = desc.records[5:10]
     pointers = desc.records[10:]
-    for rec, (name, size) in zip(images, IMAGE_LAYOUT, strict=True):
+    for rec, (name, size) in zip(images, NATIVE_LAYOUT if native else IMAGE_LAYOUT, strict=True):
         if struct.unpack_from("<HH", data, rec.doff + 4) != size:
             raise ValueError(f"Tamaño inesperado en el recurso compilado {name}")
 
     # The reference probe changed the pivots and observed the local and layer
     # coordinates below move by the expected amounts. See docs/toolchain-lock.md.
-    for index, (hand, source) in enumerate(zip(HANDS, ("0811", "1011", "1811"), strict=True)):
+    hand_layout = NATIVE_HANDS if native else HANDS
+    for index, (hand, source) in enumerate(zip(hand_layout, ("0811", "1011", "1811"), strict=True)):
         image, pointer, layer = images[index + 1], pointers[index], layers[index + 1]
         if pointer.dsz != 32 or layer.dsz != 16:
             raise ValueError(f"Descriptor incompleto de {hand.name}")
@@ -69,7 +72,8 @@ def inspect_layout(data: bytes, toolkit):
                 or (x + pivot[0], y + pivot[1]) != CENTER):
             raise ValueError(f"Fuente, referencia o eje incorrecto de {hand.name}")
 
-    cap_position = (CENTER[0] - CAP_SIZE[0] // 2, CENTER[1] - CAP_SIZE[1] // 2)
+    cap = NATIVE_CAP_SIZE if native else CAP_SIZE
+    cap_position = (CENTER[0] - cap[0] // 2, CENTER[1] - cap[1] // 2)
     for layer, image, position in ((layers[0], images[0], (0, 0)),
                                    (layers[-1], images[-1], cap_position)):
         if layer.dsz != 16 or struct.unpack_from("<IHH", data, layer.doff) != (image.rid, *position):

@@ -3,13 +3,14 @@ import json
 import struct
 from pathlib import Path
 import subprocess
-from xml.etree.ElementTree import ParseError
+from xml.etree import ElementTree as ET
 
 from .assets import make_assets
-from .build import compile_face
+from .build import compile_face, sha256
 from .binary import fix_binary, load_toolkit, verify_binary
 from .preview import write_previews
-from .project import DEFAULT_ID, write_project
+from .native import build_native, verify_native
+from .project import DEFAULT_ID, NATIVE_ID, NATIVE_TITLE, write_project
 from .validate import validate_previews, validate_project
 
 
@@ -37,6 +38,13 @@ def main() -> None:
     verify.add_argument("binary", type=Path)
     verify.add_argument("project", type=Path)
     verify.add_argument("--toolkit", type=Path, required=True)
+    native = commands.add_parser("native", help="Compila la esfera con agujas de paleta sin compresión")
+    native.add_argument("--compiler-dir", type=Path, required=True)
+    native.add_argument("--toolkit", type=Path, required=True)
+    native.add_argument("--out", type=Path, required=True)
+    native.add_argument("--id", default=NATIVE_ID)
+    native.add_argument("--wine", type=Path)
+    native.add_argument("--wine-launcher", type=Path)
 
     args = parser.parse_args()
     try:
@@ -57,13 +65,27 @@ def main() -> None:
             print(f"VALIDATION_OK {candidate}")
             return
         elif args.command == "verify":
-            report = verify_binary(args.binary, args.project, load_toolkit(args.toolkit))
+            toolkit = load_toolkit(args.toolkit)
+            root = ET.parse(args.project).getroot()
+            if root.find(f"Screen[@Title='{NATIVE_TITLE}']") is not None:
+                face_id = validate_project(args.project)
+                data = args.binary.read_bytes()
+                verify_native(data, args.project, face_id, toolkit)
+                report = {"status": "VALIDATION_OK", "id": face_id, "sha256": sha256(args.binary), "size": len(data)}
+            else:
+                report = verify_binary(args.binary, args.project, toolkit)
             print(json.dumps(report, indent=2, ensure_ascii=False))
             return
-        validate_previews(project.parent)
+        elif args.command == "native":
+            candidate = build_native(args.compiler_dir, args.toolkit, args.out, args.id, args.wine, args.wine_launcher)
+            print(f"VALIDATION_OK {candidate}")
+            return
+        root = ET.parse(project).getroot()
+        native = root.find(f"Screen[@Title='{NATIVE_TITLE}']") is not None
+        validate_previews(project.parent, native=native)
         print("PREVIEW_OK")
         validate_project(project)
         print(f"PROJECT_OK {project}")
-    except (OSError, ValueError, ParseError, AssertionError, IndexError, struct.error,
+    except (OSError, ValueError, ET.ParseError, AssertionError, IndexError, struct.error,
             subprocess.TimeoutExpired) as error:
         parser.exit(1, f"BLOQUEADO: {error}\n")

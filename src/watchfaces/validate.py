@@ -4,9 +4,9 @@ from xml.etree import ElementTree as ET
 
 from PIL import Image, ImageChops
 
-from .assets import BLACK, CANVAS, CAP_SIZE, CENTER, HANDS, THUMBNAIL, read_png
+from .assets import BLACK, CANVAS, CAP_SIZE, CENTER, HANDS, NATIVE_CAP_SIZE, NATIVE_HANDS, THUMBNAIL, read_png
 from .preview import PREVIEW_TIMES, render
-from .project import project_xml
+from .project import NATIVE_TITLE, project_xml
 
 
 def check_png(path: Path, size: tuple[int, int], transparent: bool = False) -> Image.Image:
@@ -18,13 +18,13 @@ def check_png(path: Path, size: tuple[int, int], transparent: bool = False) -> I
     return image
 
 
-def validate_assets(directory: Path) -> None:
+def validate_assets(directory: Path, *, native: bool = False) -> None:
     background = check_png(directory / "background.png", CANVAS)
     if background.getpixel((0, 0)) != BLACK or background.getpixel(CENTER) != BLACK:
         raise ValueError("El fondo debe ser negro en las esquinas y el centro")
-    check_png(directory / "center.png", CAP_SIZE, transparent=True)
+    check_png(directory / "center.png", NATIVE_CAP_SIZE if native else CAP_SIZE, transparent=True)
     max_radius = min(*CENTER, CANVAS[0] - CENTER[0], CANVAS[1] - CENTER[1])
-    for hand in HANDS:
+    for hand in NATIVE_HANDS if native else HANDS:
         image = check_png(directory / hand.filename, hand.size, transparent=True)
         x, y = hand.pivot
         if not (0 <= x < image.width and 0 <= y < image.height and image.getpixel((x, y))[3] == 255):
@@ -34,12 +34,12 @@ def validate_assets(directory: Path) -> None:
             raise ValueError(f"{hand.filename}: posible recorte al girar")
 
 
-def validate_previews(directory: Path) -> None:
+def validate_previews(directory: Path, *, native: bool = False) -> None:
     images = directory / "images"
-    validate_assets(images)
+    validate_assets(images, native=native)
     for at in PREVIEW_TIMES:
         preview = check_png(directory / "previews" / f"{at:%H%M%S}.png", CANVAS)
-        if ImageChops.difference(preview, render(images, at)).getbbox(alpha_only=False):
+        if ImageChops.difference(preview, render(images, at, native=native)).getbbox(alpha_only=False):
             raise ValueError(f"Vista previa {at} no coincide con la composición")
 
 
@@ -48,13 +48,14 @@ def validate_project(path: Path) -> str:
         raise ValueError("La esfera de prueba solo admite una pantalla activa")
     root = ET.parse(path).getroot()
     face_id = root.get("Id", "")
-    expected = project_xml(face_id)
+    native = root.find(f"Screen[@Title='{NATIVE_TITLE}']") is not None
+    expected = project_xml(face_id, native=native)
     actual_elements = [(element.tag, element.attrib, len(element)) for element in root.iter()]
     expected_elements = [(element.tag, element.attrib, len(element)) for element in expected.iter()]
     if actual_elements != expected_elements:
         raise ValueError("El FPRJ no coincide con la esfera analógica de prueba")
     images = path.parent / "images"
-    validate_assets(images)
+    validate_assets(images, native=native)
     thumbnail = check_png(images / "thumbnail.png", THUMBNAIL)
     if thumbnail.getcolors(maxcolors=256) is None:
         raise ValueError("EasyFace admite hasta 256 colores en la miniatura")

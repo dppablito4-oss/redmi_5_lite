@@ -1,5 +1,7 @@
 # Compatibilidad de Analog Smoke con HyperOS V5.2.153
 
+**Resultado de la prueba física posterior.** El propietario observó un reinicio del Redmi Watch 5 Lite al activar este BIN en 5.2.153. Esta página conserva la auditoría previa a la instalación. Consulta la [investigación posterior en 5.2.154](native-5.2.154.md).
+
 **Resultado. Compatibilidad indeterminada.** El propietario confirmó Redmi Watch 5 Lite con Xiaomi HyperOS V5.2.153. El BIN de Analog Smoke pasa la validación estructural y de imágenes del perfil 3652 documentado para V5.2.154. Falta una referencia reproducible de V5.2.153 o una prueba física del mismo archivo en esa versión. El candidato queda preparado para la comparación. La transferencia física queda pendiente.
 
 ## Comparación por componente

@@ -1,5 +1,7 @@
 # Herramientas y validación de Analog Smoke
 
+Este registro conserva las versiones y los hashes del primer hito de escritorio. La variante [Analog Smoke Native](native-5.2.154.md) se compiló en Windows con Python 3.12.10, Pillow 13.0.0, pytest 9.2.0 y los mismos insumos fijados de EasyFace 4.51 y Xiaomi Watchface Toolkit. EasyFace 4.21 permitió comprobar por separado los bloques indexados de las agujas. El [manifiesto del BIN publicado](../out/probado-v5.2.154/manifiesto.json) registra la prueba física posterior.
+
 Se leyó completo `AGENTS.md` y el `TECHNICAL.md` del commit base `5b75677`. La guía se encontraba en la raíz y pasó a `docs/TECHNICAL.md`. El entorno usado fue Debian 13 x86-64 con Python 3.12.14, Pillow 13.0.0 y pytest 9.2.0.
 
 ## Fuentes fijadas

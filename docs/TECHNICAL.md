@@ -1,6 +1,6 @@
 # Guía técnica: creación de esferas para Redmi Watch 5 Lite
 
-Consulta inicial del 18 de diciembre de 2026. El hito ejecutado tiene los estados PREVIEW_OK, PROJECT_OK, BUILD_OK y VALIDATION_OK para el perfil 3652 y firmware de referencia 5.2.154. DEVICE_TESTED está pendiente. Consulta el [registro de herramientas](toolchain-lock.md) para ver la evidencia, las versiones y el resultado reproducible.
+Consulta inicial del 18 de diciembre de 2026. El hito de escritorio inicial cubría el perfil 3652 y el firmware 5.2.154. Después de dos fallos físicos de la variante con agujas comprimidas, [Analog Smoke Native pasó la prueba física observada en 5.2.154](native-5.2.154.md). Consulta el [registro de herramientas](toolchain-lock.md) para ver las versiones y la compilación reproducible.
 
 ## 1. Alcance y datos del dispositivo
 
@@ -90,7 +90,7 @@ python examples/generate_showcase_faces.py --out examples/out \
   --compiler-dir /ruta/compiler --wine-prefix /ruta/wineprefix
 ```
 
-Se ejecutó el generador de ejemplos con un directorio de salida separado. Sus proyectos para el 3652 usan dígitos. El corrector directo rechaza las tres referencias analógicas de este hito por el recuento de recursos. Usa el comando `watchfaces fix` documentado en el [README](../README.md) para corregir y verificar esta esfera.
+Se ejecutó el generador de ejemplos con un directorio de salida separado. Sus proyectos para el 3652 usan dígitos. El corrector directo rechaza las tres referencias analógicas del hito original por el recuento de recursos. La variante probada en el reloj usa `watchfaces native`, que conserva la paleta sin compresión de las agujas. El [README](../README.md#compilación-y-validación-para-52154) distingue ambos flujos.
 
 ## 8. Instalación manual (Android)
 
@@ -120,4 +120,4 @@ Referencia del propietario: 11–12 días sin AOD en uso habitual; 4–5 días c
 
 Fase 0: auditoría y entorno. Fase 1: plantilla analógica mínima y previsualizaciones. Fase 2: build y validación BIN. Fase 3: instalación física y confirmación del usuario. Fase 4: arte temático y optimización. Fase 5: comparar autonomía y añadir funciones únicamente si están soportadas.
 
-El reloj del propietario ejecuta V5.2.153. Mi Fitness confirmó esa versión por Bluetooth y ofreció V5.2.154. La prueba física de instalación y funcionamiento sigue pendiente. Consulta la [auditoría de V5.2.153](firmware-5.2.153.md) para ver las notas OTA y la evidencia de compatibilidad.
+El reloj ejecutaba 5.2.153 durante la primera prueba y se actualizó a 5.2.154 antes de probar las variantes HM y Native. La [auditoría de 5.2.153](firmware-5.2.153.md) conserva el análisis inicial y las notas de actualización.

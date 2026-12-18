@@ -1,0 +1,42 @@
+{
+  "artifact": "analog-smoke-native.bin",
+  "title": "Analog Smoke Native",
+  "watchface_id": "745600205",
+  "model": "Redmi Watch 5 Lite",
+  "device_type": 3652,
+  "firmware": "5.2.154",
+  "size_bytes": 52328,
+  "sha256": "07d72cb4ea3c3e0676a8e03849789f746358554f3edd33aa68bc9069e5a0c6b5",
+  "desktop_validation": {
+    "status": "VALIDATION_OK",
+    "platform": "Windows",
+    "python": "3.12.10",
+    "pillow": "13.0.0",
+    "compiler": "EasyFace 4.51",
+    "compiler_sha256": "b40d179719cfe182488754c7dc96de198ffe7d0fe96da7f59567091b78e4b02d",
+    "device_db_sha256": "b7fe51382d61dd8ba60dc10920a782c3f9327beb301d9d39d4da9af1e56f3779",
+    "toolkit_revision": "305ef1dee1a98cd84f2471b4b378aff318636d15",
+    "raw_indexed_hands": 3,
+    "compressed_palette_layers": 2,
+    "preview_codec": "4c182000",
+    "reproduced_sha256_in_independent_builds": true
+  },
+  "device_validation": {
+    "status": "DEVICE_TESTED",
+    "date": "2026-12-18",
+    "gadgetbridge": "2026.11.1",
+    "transfer_confirmed": true,
+    "face_visible_confirmed_by_owner": true,
+    "seconds_hand_moving_confirmed_by_owner": true,
+    "woke_without_reboot_confirmed_by_owner": true,
+    "connected_at_seconds_after_install_started": 123,
+    "battery_life_measured": false
+  },
+  "format_reference": {
+    "name": "Burning up",
+    "source": "Catálogo oficial de Mi Fitness",
+    "firmware_observed": "5.2.154",
+    "sha256": "9d583f50b5ddd8669211d70f373e30e171dd8f395dce417c6686fcc7a0db8e78"
+  },
+  "documentation": "../../docs/native-5.2.154.md"
+}
