@@ -1,0 +1,35 @@
+{
+  "artifact": "abismo-carmesi-v5.2.154.bin",
+  "title": "Abismo Carmesi",
+  "watchface_id": "745600206",
+  "model": "Redmi Watch 5 Lite",
+  "device_type": 3652,
+  "firmware": "5.2.154",
+  "size_bytes": 254848,
+  "sha256": "1c0fa4a3c355cbd94b0e50de8785c30e231e9d18d9366eb71b2581d3e5cfee38",
+  "desktop_validation": {
+    "status": "VALIDATION_OK",
+    "platform": "Windows",
+    "python": "3.12.10",
+    "pillow": "13.0.0",
+    "compiler": "EasyFace 4.51",
+    "toolkit_revision": "305ef1dee1a98cd84f2471b4b378aff318636d15",
+    "raw_indexed_hands": 3,
+    "compressed_palette_layers": 2,
+    "preview_codec": "4c182000",
+    "preview_size_bytes": 60172,
+    "layer_and_rotation_descriptors_match_analog_smoke_native": true
+  },
+  "device_validation": {
+    "status": "DEVICE_TESTED",
+    "date": "2026-12-18",
+    "gadgetbridge": "2026.11.1",
+    "transfer_confirmed": true,
+    "face_visible_confirmed_by_owner": true,
+    "seconds_hand_moving_confirmed_by_owner": true,
+    "woke_without_reboot_confirmed_by_owner": true,
+    "listed_and_connected_at_seconds_after_install_started": 60
+  },
+  "format_reference": "../analog-smoke-native/manifiesto.json",
+  "documentation": "../../faces/abismo-carmesi/README.md"
+}

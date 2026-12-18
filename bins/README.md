@@ -1,0 +1,26 @@
+# Esferas instalables para Redmi Watch 5 Lite
+
+Estos BIN se instalaron y probaron en un **Redmi Watch 5 Lite con firmware 5.2.154**. Cada manifiesto registra el SHA-256 exacto del BIN, las herramientas de compilación y lo observado en el reloj.
+
+| Vista previa | Esfera | Descargas y documentación |
+| --- | --- | --- |
+| ![Abismo Carmesí](abismo-carmesi/vista-previa.png) | **Abismo Carmesí** · Tentáculos, relámpagos rojos y números serif. En Gadgetbridge aparece como `Abismo Carmesi`. | [BIN](abismo-carmesi/abismo-carmesi-v5.2.154.bin) · [Prueba y SHA-256](abismo-carmesi/manifiesto.json) · [Diseño y código](../faces/abismo-carmesi/README.md) |
+| ![Analog Smoke Native](analog-smoke-native/vista-previa.png) | **Analog Smoke Native** · Dial negro con agujas marfil, turquesa y coral. | [BIN](analog-smoke-native/analog-smoke-native.bin) · [Prueba y SHA-256](analog-smoke-native/manifiesto.json) · [Diseño y arquitectura](../docs/native-5.2.154.md) |
+
+## Instalación con Gadgetbridge
+
+1. Comprueba en el reloj que tienes un **Redmi Watch 5 Lite** con firmware **5.2.154**.
+2. Abre el enlace **BIN** de la esfera y usa **Download raw file** en GitHub para guardarlo en **Descargas** del teléfono.
+3. Abre Gadgetbridge y confirma que el reloj figura como **Conectado**. Si se queda en «Esperando reconexión» después de usar Mi Fitness, forzar la detención de Mi Fitness desde **Ajustes → Aplicaciones** liberó la conexión durante las pruebas de este proyecto.
+4. Desde **Descargas**, abre el BIN con **Instalador de FW/App** de Gadgetbridge. Comprueba el nombre de la esfera y el dispositivo antes de pulsar **Instalar**.
+5. Al terminar, mira la hora, el movimiento del segundero y el comportamiento al apagar y despertar la pantalla.
+
+Si estás usando ADB desde una PC, también puedes copiar el archivo a Descargas y comparar su hash con el manifiesto. Este ejemplo usa Abismo Carmesí.
+
+```sh
+adb devices -l
+adb push abismo-carmesi-v5.2.154.bin /sdcard/Download/
+adb shell sha256sum /sdcard/Download/abismo-carmesi-v5.2.154.bin
+```
+
+[Guía de instalación de Gadgetbridge](https://gadgetbridge.org/internals/features/installer/) · [Documentación de ADB](https://developer.android.com/tools/adb) · [Compilar una esfera desde el código](../README.md#compilación-y-validación-para-52154).

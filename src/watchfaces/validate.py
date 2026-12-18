@@ -6,7 +6,7 @@ from PIL import Image, ImageChops
 
 from .assets import BLACK, CANVAS, CAP_SIZE, CENTER, HANDS, NATIVE_CAP_SIZE, NATIVE_HANDS, THUMBNAIL, read_png
 from .preview import PREVIEW_TIMES, render
-from .project import NATIVE_TITLE, project_xml
+from .project import project_xml, uses_native_geometry
 
 
 def check_png(path: Path, size: tuple[int, int], transparent: bool = False) -> Image.Image:
@@ -48,8 +48,9 @@ def validate_project(path: Path) -> str:
         raise ValueError("La esfera de prueba solo admite una pantalla activa")
     root = ET.parse(path).getroot()
     face_id = root.get("Id", "")
-    native = root.find(f"Screen[@Title='{NATIVE_TITLE}']") is not None
-    expected = project_xml(face_id, native=native)
+    native = uses_native_geometry(root)
+    title = root.find("Screen").get("Title") if native else None
+    expected = project_xml(face_id, native=native, title=title)
     actual_elements = [(element.tag, element.attrib, len(element)) for element in root.iter()]
     expected_elements = [(element.tag, element.attrib, len(element)) for element in expected.iter()]
     if actual_elements != expected_elements:

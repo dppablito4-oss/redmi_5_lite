@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
+import shutil
 import struct
+from xml.etree import ElementTree as ET
 import zlib
 
 from PIL import Image
@@ -166,8 +168,9 @@ def inspect_native_layout(data: bytes, toolkit):
 def verify_native(data: bytes, project: Path, face_id: str, toolkit):
     if len(data) > toolkit.MAX_WATCHFACE_BIN_BYTES:
         raise ValueError("El BIN supera el tamaño de ranura del perfil")
+    title = ET.parse(project).find("Screen").get("Title", "")
     if (data[ID_FIELD].split(b"\0", 1)[0] != face_id.encode()
-            or data[TITLE_FIELD].split(b"\0", 1)[0] != NATIVE_TITLE.encode()):
+            or data[TITLE_FIELD].split(b"\0", 1)[0] != title.encode()):
         raise ValueError("El ID o el título del BIN no coincide con el proyecto")
     desc = inspect_native_layout(data, toolkit)
     images = project.parent / "images"
@@ -182,18 +185,26 @@ def verify_native(data: bytes, project: Path, face_id: str, toolkit):
 
 
 def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
-                 wine: Path | None = None, launcher: Path | None = None) -> Path:
+                 wine: Path | None = None, launcher: Path | None = None, *,
+                 source_images: Path | None = None, title: str | None = None) -> Path:
     toolkit = load_toolkit(toolkit_dir)
     output.mkdir(parents=True, exist_ok=False)
     project_dir = output / "project"
     images = project_dir / "images"
-    make_assets(images, native=True)
+    if source_images is None:
+        make_assets(images, native=True)
+    else:
+        images.mkdir(parents=True)
+        for name, _ in NATIVE_LAYOUT:
+            shutil.copyfile(source_images / name, images / name)
     write_previews(images, project_dir / "previews", native=True)
-    project = write_project(project_dir, face_id, native=True)
+    project = write_project(project_dir, face_id, native=True, title=title)
     validate_previews(project_dir, native=True)
     raw_path = compile_face(project, compiler, output / "compiled", wine, launcher)
     raw = raw_path.read_bytes()
-    before = inspect_layout(raw, toolkit, native=True)
+    # The compiled thumbnail is discarded. Enforce the selector limit on the
+    # re-encoded thumbnail when verifying the final artifact.
+    before = inspect_layout(raw, toolkit, native=True, check_preview_size=False)
 
     replacements = {}
     for i, (record, (name, _)) in enumerate(zip(before.records[5:10], NATIVE_LAYOUT, strict=True)):
@@ -217,7 +228,8 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
     path.write_bytes(candidate)
     validation = {
         "status": "VALIDATION_OK", "profile": "Redmi Watch 5 Lite / 3652 / FW 5.2.154",
-        "id": face_id, "sha256": sha256(path), "size": len(candidate),
+        "id": face_id, "title": NATIVE_TITLE if title is None else title,
+        "sha256": sha256(path), "size": len(candidate),
         "raw_palette_hands": 3, "compressed_palette_images": 2, "preview_codec": "4c182000",
         "device_tested": False,
     }

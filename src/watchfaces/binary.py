@@ -38,13 +38,13 @@ def load_toolkit(directory: Path):
     return module
 
 
-def inspect_layout(data: bytes, toolkit, *, native: bool = False):
+def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_size: bool = True):
     # Container parsing is delegated to the audited toolkit. Section 0/7 fields
     # below describe only the EasyFace 4.51 output of this specific project.
     desc = toolkit._parse_bin_descriptors(data)
     if desc.screen_count != 1 or desc.preview_dims != THUMBNAIL:
         raise ValueError("Se esperaba una pantalla activa con miniatura de 244 × 298")
-    if desc.preview_span[1] - desc.preview_span[0] > 65536:
+    if check_preview_size and desc.preview_span[1] - desc.preview_span[0] > 65536:
         raise ValueError("La miniatura excede el máximo de referencia de 65 536 bytes")
     if any(not 0 <= span.start < span.end <= len(data) for span in desc.spans):
         raise ValueError("Bloque fuera de los límites del BIN")

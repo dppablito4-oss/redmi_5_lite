@@ -1,8 +1,11 @@
-# Esferas para Redmi Watch 5 Lite
+# Redmi Watch 5 Lite · Esferas personalizadas
 
-`analog-smoke` es una esfera de 410 × 502 px con fondo negro, horario marfil, minutero turquesa y segundero coral. El objetivo del proyecto es crear esferas originales para el **Redmi Watch 5 Lite** con agujas gobernadas por el reloj. Cuando la esfera base funcione en el reloj, el diseño servirá para las variantes de tentáculos y póker.
+Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj. Los BIN del catálogo se probaron en un **Redmi Watch 5 Lite con firmware 5.2.154** mediante Gadgetbridge.
 
-Para el firmware **5.2.154**, descarga el [BIN probado](out/probado-v5.2.154/analog-smoke-native.bin) y consulta su [manifiesto](out/probado-v5.2.154/manifiesto.json). La esfera conserva las tres agujas y utiliza el formato indexado sin compresión observado en la esfera oficial **Burning up**. El propietario confirmó la visualización, el avance del segundero y que la pantalla despertaba sin reiniciar. Consulta el [diseño, la miniarquitectura y el registro de pruebas](docs/native-5.2.154.md).
+[Ver las esferas, descargar los BIN e instalarlos con Gadgetbridge](bins/README.md).
+
+- **Abismo Carmesí** combina un bosque oscuro, relámpagos rojos y tres agujas con forma de tentáculo. [Diseño, compilación y prueba física](faces/abismo-carmesi/README.md).
+- **Analog Smoke Native** usa un dial negro y agujas marfil, turquesa y coral. Es la base de geometría y formato del proyecto. [Miniarquitectura, herramientas y referencia de formato](docs/native-5.2.154.md).
 
 ## Python 3.12
 
@@ -52,4 +55,4 @@ watchfaces verify out/candidate/analog-smoke.bin out/analog-smoke/analog-smoke.f
 
 ## Instalación manual
 
-Registra el modelo y la versión de firmware del reloj. La validación de escritorio del BIN nativo cubre el perfil de referencia 5.2.154. En Gadgetbridge, usa **File Installer** con el BIN validado y confirma que se identifica como esfera y que el destino es **Redmi Watch 5 Lite**. El propietario verifica en el reloj la hora, el avance de cada aguja, el recorte y la sincronización. El procedimiento y sus fuentes están en la [guía técnica](docs/TECHNICAL.md).
+El [catálogo](bins/README.md#instalación-con-gadgetbridge) reúne los pasos de instalación y el SHA-256 de cada BIN. Para validar un diseño nuevo, registra el modelo y el firmware, y verifica en el reloj la hora, el movimiento de las agujas, el despertar de la pantalla y la sincronización. [Guía técnica](docs/TECHNICAL.md).

@@ -26,11 +26,20 @@ def shape(shape_id: str, name: str, position: tuple[int, int], size: tuple[int, 
                 Height=str(height), Alpha="255", Visible_Src="0")
 
 
-def project_xml(face_id: str, *, native: bool = False) -> ET.Element:
+def uses_native_geometry(root: ET.Element) -> bool:
+    analog = root.find("Screen/Widget[@Shape='27']")
+    return analog is not None and analog.get("HourImage_rotate_yc") == str(CENTER[1])
+
+
+def project_xml(face_id: str, *, native: bool = False, title: str | None = None) -> ET.Element:
     if len(face_id) != 9 or not face_id.isascii() or not face_id.isdecimal():
         raise ValueError("El ID de este proyecto debe tener nueve dígitos ASCII")
+    if title is None:
+        title = NATIVE_TITLE if native else TITLE
+    elif not native or not 1 <= len(title) <= 23 or not title.isascii() or not title.isprintable():
+        raise ValueError("El título nativo admite entre 1 y 23 caracteres ASCII imprimibles")
     root = ET.Element("FaceProject", DeviceType=DEVICE_TYPE, Id=face_id)
-    screen = ET.SubElement(root, "Screen", Title=NATIVE_TITLE if native else TITLE, Bitmap="thumbnail.png")
+    screen = ET.SubElement(root, "Screen", Title=title, Bitmap="thumbnail.png")
     ET.SubElement(screen, "Widget", shape("30", "Background", (0, 0), CANVAS),
                   Bitmap="background.png")
     # Mi Create places the handset axis at the center of the widget rectangle.
@@ -48,8 +57,9 @@ def project_xml(face_id: str, *, native: bool = False) -> ET.Element:
     return root
 
 
-def write_project(directory: Path, face_id: str = DEFAULT_ID, *, native: bool = False) -> Path:
-    root = project_xml(face_id, native=native)
+def write_project(directory: Path, face_id: str = DEFAULT_ID, *, native: bool = False,
+                  title: str | None = None) -> Path:
+    root = project_xml(face_id, native=native, title=title)
     images = directory / "images"
     thumbnail = render(images, PREVIEW_TIMES[-1], native=native).resize(THUMBNAIL, Image.Resampling.LANCZOS)
     # EasyFace rejects thumbnails with more than 256 distinct colors.

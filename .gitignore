@@ -9,6 +9,7 @@ __pycache__/
 *.exe
 *.dll
 *.bin
+!/bins/**/*.bin
 *.face
 *.log
 *.key

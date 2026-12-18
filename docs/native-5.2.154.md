@@ -1,6 +1,6 @@
 # Analog Smoke Native en Redmi Watch 5 Lite
 
-La primera meta del proyecto es una esfera analógica original de 410 × 502 px para Redmi Watch 5 Lite con hora, minuto y segundo gobernados por el reloj. Analog Smoke Native sirve de base para los diseños de tentáculos y póker. [BIN probado](../out/probado-v5.2.154/analog-smoke-native.bin) · [Manifiesto de compilación y prueba](../out/probado-v5.2.154/manifiesto.json)
+La primera meta del proyecto es una esfera analógica original de 410 × 502 px para Redmi Watch 5 Lite con hora, minuto y segundo gobernados por el reloj. Analog Smoke Native sirve de base para Abismo Carmesí y para futuros diseños. [BIN probado](../bins/analog-smoke-native/analog-smoke-native.bin) · [Manifiesto de compilación y prueba](../bins/analog-smoke-native/manifiesto.json)
 
 ## Qué cambió entre las pruebas
 

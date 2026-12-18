@@ -10,7 +10,7 @@ from .build import compile_face, sha256
 from .binary import fix_binary, load_toolkit, verify_binary
 from .preview import write_previews
 from .native import build_native, verify_native
-from .project import DEFAULT_ID, NATIVE_ID, NATIVE_TITLE, write_project
+from .project import DEFAULT_ID, NATIVE_ID, uses_native_geometry, write_project
 from .validate import validate_previews, validate_project
 
 
@@ -43,6 +43,8 @@ def main() -> None:
     native.add_argument("--toolkit", type=Path, required=True)
     native.add_argument("--out", type=Path, required=True)
     native.add_argument("--id", default=NATIVE_ID)
+    native.add_argument("--title", help="Título ASCII de la esfera que verá Gadgetbridge")
+    native.add_argument("--images", type=Path, help="Directorio de los cinco PNG de geometría nativa")
     native.add_argument("--wine", type=Path)
     native.add_argument("--wine-launcher", type=Path)
 
@@ -67,7 +69,7 @@ def main() -> None:
         elif args.command == "verify":
             toolkit = load_toolkit(args.toolkit)
             root = ET.parse(args.project).getroot()
-            if root.find(f"Screen[@Title='{NATIVE_TITLE}']") is not None:
+            if uses_native_geometry(root):
                 face_id = validate_project(args.project)
                 data = args.binary.read_bytes()
                 verify_native(data, args.project, face_id, toolkit)
@@ -77,11 +79,12 @@ def main() -> None:
             print(json.dumps(report, indent=2, ensure_ascii=False))
             return
         elif args.command == "native":
-            candidate = build_native(args.compiler_dir, args.toolkit, args.out, args.id, args.wine, args.wine_launcher)
+            candidate = build_native(args.compiler_dir, args.toolkit, args.out, args.id, args.wine, args.wine_launcher,
+                                     source_images=args.images, title=args.title)
             print(f"VALIDATION_OK {candidate}")
             return
         root = ET.parse(project).getroot()
-        native = root.find(f"Screen[@Title='{NATIVE_TITLE}']") is not None
+        native = uses_native_geometry(root)
         validate_previews(project.parent, native=native)
         print("PREVIEW_OK")
         validate_project(project)
