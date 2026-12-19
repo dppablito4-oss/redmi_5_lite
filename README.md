@@ -5,6 +5,7 @@ Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj
 [Ver las esferas, descargar los BIN e instalarlos con Gadgetbridge](bins/README.md).
 
 - **Abismo Carmesí** combina un bosque oscuro, relámpagos rojos y tres agujas con forma de tentáculo. [Diseño, compilación y prueba física](faces/abismo-carmesi/README.md).
+- **Royal Flush** presenta un dial verde de póker con detalles dorados, abanico de picas y agujas de cartas y ficha. [Diseño, compilación y prueba física](faces/royal-flush/README.md).
 - **Analog Smoke Native** usa un dial negro y agujas marfil, turquesa y coral. Es la base de geometría y formato del proyecto. [Miniarquitectura, herramientas y referencia de formato](docs/native-5.2.154.md).
 
 ## Python 3.12
@@ -41,7 +42,9 @@ El comando `native` genera el FPRJ, los PNG, las vistas previas, la salida origi
 
 ### Flujo de escritorio anterior
 
-Los siguientes comandos son útiles para reproducir el hito anterior. Sus BIN con agujas comprimidas fallaron en las pruebas físicas.
+Los siguientes comandos son útiles para reproducir el hito anterior. Sus BIN con agujas comprimidas fallaron en las pruebas físicas; no deben instalarse en el reloj.
+
+Los archivos `out/prueba-v5.2.153/analog-smoke-prueba-V5.2.153.bin` y `out/analog-smoke-prueba-V5.2.153.zip` se conservan en el repositorio únicamente como referencia forense del reinicio documentado en [docs/firmware-5.2.153.md](docs/firmware-5.2.153.md).
 
 ```text
 watchfaces generate out/analog-smoke

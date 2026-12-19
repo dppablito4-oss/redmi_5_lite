@@ -4,7 +4,8 @@ from pathlib import Path
 
 from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont, ImageOps
 
-from watchfaces.assets import BLACK, CANVAS, CENTER, NATIVE_CAP_SIZE, NATIVE_HANDS
+from watchfaces.assets import BLACK, CANVAS, CENTER, NATIVE_CAP_SIZE, NATIVE_HANDS, quantize_rgba
+from watchfaces.validate import validate_assets
 
 
 SCALE = 3
@@ -31,14 +32,7 @@ def blank(size, mode="RGBA"):
 
 
 def indexed_png(image, size, count):
-    image = image.resize(size, Image.Resampling.LANCZOS)
-    method = Image.Quantize.FASTOCTREE if image.mode == "RGBA" else Image.Quantize.MEDIANCUT
-    result = image.quantize(colors=count, method=method, dither=Image.Dither.NONE).convert("RGBA")
-    if image.mode == "RGBA":
-        # Restore empty margins and fully opaque pivots after palette quantization.
-        result.putalpha(result.getchannel("A").point([0 if v < 5 else 255 if v >= 248 else v
-                                                      for v in range(256)]))
-    return result
+    return quantize_rgba(image.resize(size, Image.Resampling.LANCZOS), count)
 
 
 def suit(draw, kind, x, y, r, color):
@@ -191,6 +185,7 @@ def main():
     hub = blank(NATIVE_CAP_SIZE)
     stack_chip(ImageDraw.Draw(hub), 10, 10, 9.2)
     indexed_png(hub, NATIVE_CAP_SIZE, 96).save(args.out / "center.png")
+    validate_assets(args.out, native=True)
 
 
 if __name__ == "__main__":

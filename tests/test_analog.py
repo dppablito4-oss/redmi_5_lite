@@ -91,3 +91,38 @@ def test_generation_is_reproducible(project, tmp_path):
 def test_invalid_id(project: Path, value: str):
     with pytest.raises(ValueError, match="ID"):
         write_project(project.parent, value)
+
+
+@pytest.mark.parametrize("corner", [(409, 0), (0, 501), (409, 501)])
+def test_non_black_corner_is_rejected(project: Path, corner: tuple[int, int]):
+    images = project.parent / "images"
+    background = read_png(images / "background.png")
+    background.putpixel(corner, (255, 0, 0, 255))
+    background.save(images / "background.png")
+    with pytest.raises(ValueError, match="esquinas"):
+        validate_assets(images)
+
+
+@pytest.mark.parametrize("filename", ["background.png", "hour.png"])
+def test_native_assets_reject_over_256_colors(tmp_path: Path, filename: str):
+    images = tmp_path / "images"
+    make_assets(images, native=True)
+    image = read_png(images / filename)
+    for i in range(260):
+        image.putpixel((1 + (i % (image.width - 2)), 1 + (i // (image.width - 2))),
+                       (i % 256, (i * 7) % 256, 128, 255))
+    image.save(images / filename)
+    with pytest.raises(ValueError, match="256 colores"):
+        validate_assets(images, native=True)
+
+
+def test_cli_generate_invalid_id_leaves_no_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import sys
+    from watchfaces import cli
+
+    target = tmp_path / "should_not_exist"
+    monkeypatch.setattr(sys, "argv", ["watchfaces", "generate", str(target), "--id", "bad"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 1
+    assert not target.exists()

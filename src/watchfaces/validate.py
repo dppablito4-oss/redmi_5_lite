@@ -20,12 +20,22 @@ def check_png(path: Path, size: tuple[int, int], transparent: bool = False) -> I
 
 def validate_assets(directory: Path, *, native: bool = False) -> None:
     background = check_png(directory / "background.png", CANVAS)
-    if background.getpixel((0, 0)) != BLACK or background.getpixel(CENTER) != BLACK:
+    corners = (
+        (0, 0), (CANVAS[0] - 1, 0), (0, CANVAS[1] - 1),
+        (CANVAS[0] - 1, CANVAS[1] - 1), CENTER,
+    )
+    if any(background.getpixel(point) != BLACK for point in corners):
         raise ValueError("El fondo debe ser negro en las esquinas y el centro")
-    check_png(directory / "center.png", NATIVE_CAP_SIZE if native else CAP_SIZE, transparent=True)
+    if native and background.getcolors(maxcolors=256) is None:
+        raise ValueError("background.png: los recursos nativos admiten hasta 256 colores RGBA")
+    center = check_png(directory / "center.png", NATIVE_CAP_SIZE if native else CAP_SIZE, transparent=True)
+    if native and center.getcolors(maxcolors=256) is None:
+        raise ValueError("center.png: los recursos nativos admiten hasta 256 colores RGBA")
     max_radius = min(*CENTER, CANVAS[0] - CENTER[0], CANVAS[1] - CENTER[1])
     for hand in NATIVE_HANDS if native else HANDS:
         image = check_png(directory / hand.filename, hand.size, transparent=True)
+        if native and image.getcolors(maxcolors=256) is None:
+            raise ValueError(f"{hand.filename}: los recursos nativos admiten hasta 256 colores RGBA")
         x, y = hand.pivot
         if not (0 <= x < image.width and 0 <= y < image.height and image.getpixel((x, y))[3] == 255):
             raise ValueError(f"{hand.filename}: pivote fuera de la manecilla")

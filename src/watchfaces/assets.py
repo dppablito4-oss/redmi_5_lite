@@ -44,6 +44,17 @@ def read_png(path: Path) -> Image.Image:
         return image.copy()
 
 
+def quantize_rgba(image: Image.Image, colors: int) -> Image.Image:
+    method = Image.Quantize.FASTOCTREE if image.mode == "RGBA" else Image.Quantize.MEDIANCUT
+    result = image.quantize(colors=colors, method=method, dither=Image.Dither.NONE).convert("RGBA")
+    if image.mode == "RGBA":
+        # Preserve fully empty margins and an opaque pivot after palette quantization.
+        alpha = result.getchannel("A").point([0 if value <= 4 else 255 if value >= 248 else value
+                                              for value in range(256)])
+        result.putalpha(alpha)
+    return result
+
+
 def make_assets(directory: Path, *, native: bool = False) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     background = Image.new("RGBA", CANVAS, BLACK)

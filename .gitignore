@@ -1,6 +1,9 @@
 .venv/
 external/
-out/
+out/*
+# Evidencia forense del fallo con agujas comprimidas en FW 5.2.153 (no instalar).
+!/out/analog-smoke-prueba-V5.2.153.zip
+!/out/prueba-v5.2.153/
 __pycache__/
 .pytest_cache/
 *.egg-info/
@@ -10,6 +13,7 @@ __pycache__/
 *.dll
 *.bin
 !/bins/**/*.bin
+!/out/prueba-v5.2.153/analog-smoke-prueba-V5.2.153.bin
 *.face
 *.log
 *.key

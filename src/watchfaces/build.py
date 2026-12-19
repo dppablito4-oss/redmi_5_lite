@@ -21,11 +21,8 @@ def wine_path(path: Path) -> str:
     return str(PureWindowsPath("Z:/", *path.resolve().parts[1:]))
 
 
-def compile_face(project: Path, compiler_dir: Path, output: Path,
-                 wine: Path | None = None, launcher: Path | None = None,
-                 timeout: int = 120) -> Path:
-    project = project.resolve()
-    face_id = validate_project(project)
+def check_compiler_tools(compiler_dir: Path, wine: Path | None = None,
+                         launcher: Path | None = None) -> tuple[Path, Path]:
     compiler = compiler_dir.resolve() / "Compiler.exe"
     database = compiler.parent / "DeviceInfo.db"
     for path, expected in ((compiler, COMPILER_SHA256), (database, DEVICE_DB_SHA256)):
@@ -37,9 +34,17 @@ def compile_face(project: Path, compiler_dir: Path, output: Path,
         raise ValueError("Especifica la ruta al ejecutable Wine con --wine en Linux")
     if wine is not None and not wine.is_file():
         raise FileNotFoundError(f"Falta Wine: {wine}")
-
     if launcher is not None and (wine is None or not launcher.is_file()):
         raise ValueError("--wine-launcher necesita un ejecutable existente y --wine")
+    return compiler, database
+
+
+def compile_face(project: Path, compiler_dir: Path, output: Path,
+                 wine: Path | None = None, launcher: Path | None = None,
+                 timeout: int = 120) -> Path:
+    project = project.resolve()
+    face_id = validate_project(project)
+    compiler, _ = check_compiler_tools(compiler_dir, wine, launcher)
 
     output = output.resolve()
     if output.is_relative_to(project.parent / "images"):

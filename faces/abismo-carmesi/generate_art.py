@@ -4,7 +4,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
-from watchfaces.assets import BLACK, CANVAS, CENTER, NATIVE_CAP_SIZE, NATIVE_HANDS
+from watchfaces.assets import BLACK, CANVAS, CENTER, NATIVE_CAP_SIZE, NATIVE_HANDS, quantize_rgba
+from watchfaces.validate import validate_assets
 
 
 SCALE = 3
@@ -12,17 +13,6 @@ SCALE = 3
 
 def scaled(points):
     return [(round(x * SCALE), round(y * SCALE)) for x, y in points]
-
-
-def palette_limit(image, colors):
-    method = Image.Quantize.FASTOCTREE if image.mode == "RGBA" else Image.Quantize.MEDIANCUT
-    result = image.quantize(colors=colors, method=method, dither=Image.Dither.NONE).convert("RGBA")
-    if image.mode == "RGBA":
-        # Preserve fully empty margins and an opaque pivot after palette quantization.
-        alpha = result.getchannel("A").point([0 if value <= 4 else 255 if value >= 248 else value
-                                             for value in range(256)])
-        result.putalpha(alpha)
-    return result
 
 
 def dial(art, font_path):
@@ -76,7 +66,7 @@ def dial(art, font_path):
                   stroke_width=1 * SCALE, stroke_fill="#541817")
     draw.ellipse(((cx - 5) * SCALE, (cy - 5) * SCALE, (cx + 5) * SCALE, (cy + 5) * SCALE), fill="#000000")
 
-    layer = palette_limit(layer.resize(CANVAS, Image.Resampling.LANCZOS), 144)
+    layer = quantize_rgba(layer.resize(CANVAS, Image.Resampling.LANCZOS), 144)
     for point in ((0, 0), (CANVAS[0] - 1, 0), (0, CANVAS[1] - 1),
                   (CANVAS[0] - 1, CANVAS[1] - 1), CENTER):
         layer.putpixel(point, BLACK)
@@ -115,7 +105,7 @@ def tendril(hand, length, half_width, bend, twist, colors):
                   fill=edge, width=SCALE)
         draw.line(scaled([track(t + 0.009, -0.67), track(t + 0.005, -0.40)]),
                   fill=light, width=max(1, SCALE // 2))
-    return palette_limit(image.resize(hand.size, Image.Resampling.LANCZOS), 112)
+    return quantize_rgba(image.resize(hand.size, Image.Resampling.LANCZOS), 112)
 
 
 def hub():
@@ -126,7 +116,7 @@ def hub():
         high = round((NATIVE_CAP_SIZE[0] - inset) * SCALE)
         draw.ellipse((low, low, high, high), fill=color)
     draw.line(scaled([(7, 7), (10, 9), (13, 7), (12, 10), (14, 13)]), fill="#ffddae", width=2)
-    return palette_limit(image.resize(NATIVE_CAP_SIZE, Image.Resampling.LANCZOS), 96)
+    return quantize_rgba(image.resize(NATIVE_CAP_SIZE, Image.Resampling.LANCZOS), 96)
 
 
 def main():
@@ -147,6 +137,7 @@ def main():
     for hand, style in zip(NATIVE_HANDS, styles, strict=True):
         tendril(hand, *style).save(args.out / hand.filename)
     hub().save(args.out / "center.png")
+    validate_assets(args.out, native=True)
 
 
 if __name__ == "__main__":

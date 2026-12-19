@@ -9,9 +9,9 @@ from PIL import Image
 
 from .assets import make_assets, read_png
 from .binary import ID_FIELD, NATIVE_LAYOUT, TITLE_FIELD, inspect_layout, load_toolkit, verify_pixels
-from .build import compile_face, sha256
+from .build import check_compiler_tools, compile_face, sha256
 from .preview import write_previews
-from .project import NATIVE_TITLE, write_project
+from .project import NATIVE_TITLE, project_xml, write_project
 from .validate import validate_previews
 
 
@@ -85,7 +85,7 @@ def decode_palette_strips(resource: bytes, toolkit) -> Image.Image:
     length, reserved = struct.unpack_from("<II", body)
     end, codec, w, h, colors, flags = struct.unpack_from(">I4sHHHH", body, 8)
     if (kind != COMPRESSED or size != len(body) or codec != PALETTE_STRIPS or reserved or flags
-            or (w, h) != (width, height) or length != width * height
+            or width == 0 or height == 0 or (w, h) != (width, height) or length != width * height
             or not 1 <= colors <= 256 or not 0 <= len(body) - (8 + end) <= 3):
         raise ValueError("Cabecera de imagen comprimida indexada incorrecta")
     palette_end = 24 + colors * 4
@@ -188,6 +188,14 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
                  wine: Path | None = None, launcher: Path | None = None, *,
                  source_images: Path | None = None, title: str | None = None,
                  thumbnail_colors: int = 256) -> Path:
+    if not 1 <= thumbnail_colors <= 256:
+        raise ValueError("La miniatura admite entre 1 y 256 colores")
+    project_xml(face_id, native=True, title=title)
+    check_compiler_tools(compiler, wine, launcher)
+    if source_images is not None:
+        for name, _ in NATIVE_LAYOUT:
+            if not (source_images / name).is_file():
+                raise FileNotFoundError(f"Falta {source_images / name}")
     toolkit = load_toolkit(toolkit_dir)
     output.mkdir(parents=True, exist_ok=False)
     project_dir = output / "project"

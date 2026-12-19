@@ -5,6 +5,7 @@ Estos BIN se instalaron y probaron en un **Redmi Watch 5 Lite con firmware 5.2.1
 | Vista previa | Esfera | Descargas y documentación |
 | --- | --- | --- |
 | ![Abismo Carmesí](abismo-carmesi/vista-previa.png) | **Abismo Carmesí** · Tentáculos, relámpagos rojos y números serif. En Gadgetbridge aparece como `Abismo Carmesi`. | [BIN](abismo-carmesi/abismo-carmesi-v5.2.154.bin) · [Prueba y SHA-256](abismo-carmesi/manifiesto.json) · [Diseño y código](../faces/abismo-carmesi/README.md) |
+| ![Royal Flush](royal-flush/vista-previa.png) | **Royal Flush** · Fieltro verde de póker, detalles dorados, abanico de picas y agujas de cartas y ficha. En Gadgetbridge aparece como `Royal Flush`. | [BIN](royal-flush/royal-flush-v5.2.154.bin) · [Prueba y SHA-256](royal-flush/manifiesto.json) · [Diseño y código](../faces/royal-flush/README.md) |
 | ![Analog Smoke Native](analog-smoke-native/vista-previa.png) | **Analog Smoke Native** · Dial negro con agujas marfil, turquesa y coral. | [BIN](analog-smoke-native/analog-smoke-native.bin) · [Prueba y SHA-256](analog-smoke-native/manifiesto.json) · [Diseño y arquitectura](../docs/native-5.2.154.md) |
 
 ## Instalación con Gadgetbridge

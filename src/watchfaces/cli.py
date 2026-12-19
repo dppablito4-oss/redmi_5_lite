@@ -10,14 +10,14 @@ from .build import compile_face, sha256
 from .binary import fix_binary, load_toolkit, verify_binary
 from .preview import write_previews
 from .native import build_native, verify_native
-from .project import DEFAULT_ID, NATIVE_ID, uses_native_geometry, write_project
+from .project import DEFAULT_ID, NATIVE_ID, project_xml, uses_native_geometry, write_project
 from .validate import validate_previews, validate_project
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Esfera analógica para Redmi Watch 5 Lite")
     commands = parser.add_subparsers(dest="command", required=True)
-    generate = commands.add_parser("generate", help="Genera PNG, FPRJ y vistas previas")
+    generate = commands.add_parser("generate", help="Flujo heredado de referencia (agujas comprimidas; no instalar en el reloj)")
     generate.add_argument("directory", type=Path)
     generate.add_argument("--id", default=DEFAULT_ID)
     check = commands.add_parser("check", help="Valida los PNG, vistas previas y FPRJ")
@@ -29,7 +29,7 @@ def main() -> None:
     build.add_argument("--wine", type=Path)
     build.add_argument("--wine-launcher", type=Path)
 
-    fix = commands.add_parser("fix", help="Corrige el códec y valida el BIN antes de guardarlo")
+    fix = commands.add_parser("fix", help="Flujo heredado de referencia: corrige el códec con agujas comprimidas (no instalar)")
     fix.add_argument("raw", type=Path)
     fix.add_argument("project", type=Path)
     fix.add_argument("--toolkit", type=Path, required=True)
@@ -52,6 +52,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.command == "generate":
+            project_xml(args.id)
             args.directory.mkdir(parents=True, exist_ok=False)
             images = args.directory / "images"
             make_assets(images)

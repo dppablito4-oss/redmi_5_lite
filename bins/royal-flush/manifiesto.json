@@ -1,0 +1,32 @@
+{
+  "artifact": "royal-flush-v5.2.154.bin",
+  "title": "Royal Flush",
+  "watchface_id": "745600207",
+  "model": "Redmi Watch 5 Lite",
+  "device_type": 3652,
+  "firmware": "5.2.154",
+  "size_bytes": 226300,
+  "sha256": "a0131fc12a9f0b5bb573563251807d939538ebd75854b1595296e27a96e05475",
+  "desktop_validation": {
+    "status": "VALIDATION_OK",
+    "platform": "Windows",
+    "python": "3.12.10",
+    "pillow": "13.0.0",
+    "compiler": "EasyFace 4.51",
+    "toolkit_revision": "305ef1dee1a98cd84f2471b4b378aff318636d15",
+    "raw_indexed_hands": 3,
+    "compressed_palette_layers": 2,
+    "preview_codec": "4c182000",
+    "thumbnail_colors": 72,
+    "preview_size_bytes": 64272,
+    "layer_and_rotation_descriptors_match_analog_smoke_native": true
+  },
+  "device_validation": {
+    "status": "DEVICE_TESTED",
+    "date": "2026-12-18",
+    "confirmed_by_owner": true,
+    "no_crash_or_reboot_confirmed_by_owner": true
+  },
+  "format_reference": "../analog-smoke-native/manifiesto.json",
+  "documentation": "../../faces/royal-flush/README.md"
+}

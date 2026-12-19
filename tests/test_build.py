@@ -57,3 +57,37 @@ def test_existing_build_directory_is_preserved(project, tool_stubs, tmp_path):
     with pytest.raises(FileExistsError):
         build.compile_face(project, compiler_dir, output, wine)
     assert artifact.read_text() == "preserve"
+
+
+def test_windows_compile_error_log_and_success(project, tool_stubs, tmp_path, monkeypatch):
+    compiler_dir, _ = tool_stubs
+    monkeypatch.setattr(build.os, "name", "nt")
+
+    out_err = tmp_path / "win_err"
+
+    def run_err(command, **options):
+        assert command[0] == str(compiler_dir / "Compiler.exe")
+        options["stdout"].write(b"Error: failed")
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(build.subprocess, "run", run_err)
+    with pytest.raises(ValueError, match="Falló EasyFace"):
+        build.compile_face(project, compiler_dir, out_err)
+    report_err = json.loads((out_err / "build.json").read_text())
+    assert report_err["returncode"] == 0
+    assert "error" in report_err
+
+    out_ok = tmp_path / "win_ok"
+
+    def run_ok(command, **options):
+        face_path = out_ok / command[4]
+        face_path.write_bytes(b"fakeface")
+        options["stdout"].write(b"No Errors")
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(build.subprocess, "run", run_ok)
+    face = build.compile_face(project, compiler_dir, out_ok)
+    assert face.is_file()
+    report_ok = json.loads((out_ok / "build.json").read_text())
+    assert report_ok["size"] == 8
+    assert report_ok["sha256"] == build.sha256(face)
