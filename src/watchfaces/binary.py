@@ -11,6 +11,7 @@ from PIL import Image
 
 from .assets import CANVAS, CAP_SIZE, CENTER, HANDS, NATIVE_CAP_SIZE, NATIVE_HANDS, THUMBNAIL, read_png
 from .build import sha256
+from .complications import DATA_ANCHORS, LISTS, NUMBERS, SOURCES
 from .project import TITLE
 from .validate import validate_project
 
@@ -38,7 +39,8 @@ def load_toolkit(directory: Path):
     return module
 
 
-def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_size: bool = True):
+def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_size: bool = True,
+                   complications: bool = False, data_above_hands: bool = False):
     # Container parsing is delegated to the audited toolkit. Section 0/7 fields
     # below describe only the EasyFace 4.51 output of this specific project.
     desc = toolkit._parse_bin_descriptors(data)
@@ -48,11 +50,14 @@ def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_
         raise ValueError("La miniatura excede el máximo de referencia de 65 536 bytes")
     if any(not 0 <= span.start < span.end <= len(data) for span in desc.spans):
         raise ValueError("Bloque fuera de los límites del BIN")
-    if [r.section_idx for r in desc.records] != [0] * 5 + [2] * 5 + [7] * 3:
+    extra = len(SOURCES) if complications else 0
+    list_count = len(LISTS) if complications else 0
+    expected = [0] * (5 + extra) + [2] * 5 + [3] * list_count + [7] * (3 + extra)
+    if [r.section_idx for r in desc.records] != expected:
         raise ValueError("El BIN no tiene la estructura emitida para esta esfera")
-    layers = desc.records[:5]
-    images = desc.records[5:10]
-    pointers = desc.records[10:]
+    layers = [record for record in desc.records if record.section_idx == 0]
+    images = [record for record in desc.records if record.section_idx == 2]
+    pointers = [record for record in desc.records if record.section_idx == 7]
     for rec, (name, size) in zip(images, NATIVE_LAYOUT if native else IMAGE_LAYOUT, strict=True):
         if struct.unpack_from("<HH", data, rec.doff + 4) != size:
             raise ValueError(f"Tamaño inesperado en el recurso compilado {name}")
@@ -60,8 +65,9 @@ def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_
     # The reference probe changed the pivots and observed the local and layer
     # coordinates below move by the expected amounts. See docs/toolchain-lock.md.
     hand_layout = NATIVE_HANDS if native else HANDS
+    hand_offset = 0 if data_above_hands else extra
     for index, (hand, source) in enumerate(zip(hand_layout, ("0811", "1011", "1811"), strict=True)):
-        image, pointer, layer = images[index + 1], pointers[index], layers[index + 1]
+        image, pointer, layer = images[index + 1], pointers[hand_offset + index], layers[hand_offset + index + 1]
         if pointer.dsz != 32 or layer.dsz != 16:
             raise ValueError(f"Descriptor incompleto de {hand.name}")
         image_ref = struct.unpack_from("<I", data, pointer.doff + 8)[0]
@@ -78,6 +84,20 @@ def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_
                                    (layers[-1], images[-1], cap_position)):
         if layer.dsz != 16 or struct.unpack_from("<IHH", data, layer.doff) != (image.rid, *position):
             raise ValueError("Capa estática incorrecta")
+    if complications:
+        image_lists = [record for record in desc.records if record.section_idx == 3]
+        data_offset = len(hand_layout) if data_above_hands else 0
+        for index, (source, position) in enumerate(zip(SOURCES, DATA_ANCHORS, strict=True)):
+            pointer, layer = pointers[data_offset + index], layers[1 + data_offset + index]
+            is_number = index < len(NUMBERS)
+            image_list = image_lists[0 if is_number else 1]
+            if (pointer.dsz != (20 if is_number else 44) or layer.dsz != 16
+                    or data[pointer.doff:pointer.doff + 2] != bytes.fromhex(source.zfill(4))
+                    or struct.unpack_from("<I", data, pointer.doff + 8)[0] != image_list.rid
+                    or struct.unpack_from("<IHH", data, layer.doff) != (pointer.rid, *position)):
+                raise ValueError(f"Fuente, lista o posición incorrecta del indicador {source}")
+            if is_number and data[pointer.doff + 2] != NUMBERS[index].count:
+                raise ValueError(f"Cantidad de cifras incorrecta del indicador {source}")
     return desc
 
 

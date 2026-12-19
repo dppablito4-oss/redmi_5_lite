@@ -5,6 +5,8 @@ from pathlib import Path
 from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from watchfaces.assets import BLACK, CANVAS, CENTER, NATIVE_CAP_SIZE, NATIVE_HANDS, quantize_rgba
+from watchfaces.complications import draw_panels, write_glyphs
+from watchfaces.dial import LONG_HOUR_REACH, LONG_MINUTE_REACH, LONG_SECOND_REACH, dial_arc, dial_point, shorten_hand
 from watchfaces.validate import validate_assets
 
 
@@ -69,7 +71,7 @@ def stack_chip(draw, cx, cy, radius):
     suit(draw, "spade", cx, cy, inner * 0.64, GOLD)
 
 
-def fan(canvas, font_path):
+def fan(canvas, font_path, *, y_offset=0):
     font = ImageFont.truetype(str(font_path), 11 * SCALE)
     for rank, x, y, angle in zip(("10", "J", "Q", "K", "A"), (156, 177, 202, 227, 252),
                                  (392, 384, 380, 383, 391), (28, 17, 5, -10, -24), strict=True):
@@ -82,11 +84,11 @@ def fan(canvas, font_path):
         suit(draw, "spade", 10, 20, 3.2, INK)
         suit(draw, "spade", 21, 31, 7.0, INK)
         rotated = card.rotate(angle, Image.Resampling.BICUBIC, expand=True)
-        px, py = scaled(x, y)
+        px, py = scaled(x, y + y_offset)
         canvas.alpha_composite(rotated, (px - rotated.width // 2, py - rotated.height // 2))
 
 
-def dial(art, font_path):
+def dial(art, font_path, *, rectangular=False):
     surface = ImageOps.fit(art.convert("RGB"), scaled(*CANVAS), Image.Resampling.LANCZOS)
     frame = blank(CANVAS, "L")
     w, h = CANVAS
@@ -98,11 +100,14 @@ def dial(art, font_path):
 
     for ax, ay, color, width in ((188, 228, DARK_GOLD, 5), (186, 226, "#d7a854", 2),
                                  (183, 223, "#ffe5a0", 1), (176, 215, "#607047", 1)):
-        draw.ellipse(box(cx - ax, cy - ay, cx + ax, cy + ay), outline=color, width=width * SCALE)
+        if rectangular:
+            draw.line([scaled(*point) for point in dial_arc(ax, ay)], fill=color, width=width * SCALE)
+        else:
+            draw.ellipse(box(cx - ax, cy - ay, cx + ax, cy + ay), outline=color, width=width * SCALE)
     for minute in range(60):
         t = minute * pi / 30
         if minute % 5 == 0:
-            x, y = cx + 171 * sin(t), cy - 207 * cos(t)
+            x, y = dial_point(t, 171, 207, rectangular=rectangular)
             radial = (sin(t), -cos(t))
             tangent = (cos(t), sin(t))
             points = [(x + dl * radial[0] + dw * tangent[0], y + dl * radial[1] + dw * tangent[1])
@@ -110,20 +115,31 @@ def dial(art, font_path):
             polygon(draw, points, "#b47c36")
             polygon(draw, [points[0], points[1], points[2]], GOLD)
         else:
-            draw.line((scaled(cx + 168 * sin(t), cy - 205 * cos(t)),
-                       scaled(cx + 174 * sin(t), cy - 212 * cos(t))), fill="#bd8e4d", width=SCALE)
+            draw.line((scaled(*dial_point(t, 168, 205, rectangular=rectangular)),
+                       scaled(*dial_point(t, 174, 212, rectangular=rectangular))), fill="#bd8e4d", width=SCALE)
 
-    fan(surface, font_path)
+    fan(surface, font_path, y_offset=-70 if rectangular else 0)
     draw = ImageDraw.Draw(surface)
-    for label, x, y in (("12", 205, 72), ("3", 354, 251), ("6", 205, 443), ("9", 56, 251)):
-        font = ImageFont.truetype(str(font_path), (49 if label == "12" else 46) * SCALE)
+    numerals = (("12", 205, 72, 49), ("3", 354, 251, 46), ("6", 205, 443, 46), ("9", 56, 251, 46))
+    if rectangular:
+        numerals = [
+            (str(hour or 12), *dial_point(hour * pi / 6, 148, 184, rectangular=True), 43 if hour % 3 == 0 else 27)
+            for hour in range(12)
+        ]
+    for label, x, y, points in numerals:
+        font = ImageFont.truetype(str(font_path), points * SCALE)
         draw.text(scaled(x + 1, y + 2), label, fill="#3a2416", font=font, anchor="mm", stroke_width=2 * SCALE)
         draw.text(scaled(x, y), label, fill=GOLD, font=font, anchor="mm",
                   stroke_width=SCALE, stroke_fill=DARK_GOLD)
-    for kind, x, y, color in (("heart", 113, 113, "#d33335"), ("spade", 297, 113, "#161912"),
-                              ("club", 110, 354, "#181912"), ("diamond", 300, 354, "#ba262c")):
-        suit(draw, kind, x, y, 17, GOLD)
-        suit(draw, kind, x, y, 14.4, color)
+    suits = (("heart", 113, 113, "#d33335"), ("spade", 297, 113, "#161912"),
+             ("club", 110, 354, "#181912"), ("diamond", 300, 354, "#ba262c"))
+    for (kind, x, y, color), (new_x, new_y) in zip(suits, ((100, 190), (310, 190), (82, 308), (328, 308)), strict=True):
+        radius = 13 if rectangular else 17
+        x, y = (new_x, new_y) if rectangular else (x, y)
+        suit(draw, kind, x, y, radius, GOLD)
+        suit(draw, kind, x, y, radius - 2.6, color)
+    if rectangular:
+        draw_panels(draw, SCALE, font_path, "#14261e", DARK_GOLD, GOLD)
 
     draw.ellipse(box(cx - 14, cy - 14, cx + 14, cy + 14), outline="#c19444", width=SCALE)
     draw.ellipse(box(cx - 5, cy - 5, cx + 5, cy + 5), fill="#000000")
@@ -158,13 +174,14 @@ def card_hand(hand, rank, length, half, font_path):
     return indexed_png(image, hand.size, 100)
 
 
-def seconds_hand(hand):
+def seconds_hand(hand, *, long_hands=False):
     image = blank(hand.size)
     draw = ImageDraw.Draw(image)
     x, y = hand.pivot
-    polygon(draw, [(x, y - 180), (x + 2, y - 7), (x + 3, y + 15),
+    polygon(draw, [(x, y - LONG_SECOND_REACH), (x + 2, y - 7), (x + 3, y + 15),
                    (x - 3, y + 15), (x - 2, y - 7)], "#a92126")
-    draw.line((scaled(x - 0.4, y - 173), scaled(x - 1, y + 13)), fill="#ff6760", width=SCALE)
+    visible_reach = LONG_SECOND_REACH if long_hands else 173
+    draw.line((scaled(x - 0.4, y - visible_reach), scaled(x - 1, y + 13)), fill="#ff6760", width=SCALE)
     stack_chip(draw, x, y - 166, 6)
     return indexed_png(image, hand.size, 96)
 
@@ -173,19 +190,31 @@ def main():
     parser = argparse.ArgumentParser(description="Genera los cinco PNG de Royal Flush")
     parser.add_argument("art", type=Path)
     parser.add_argument("--font", type=Path, required=True)
+    parser.add_argument("--rectangular", action="store_true", help="Dial rectangular con datos del reloj")
+    parser.add_argument("--long-hands", action="store_true", help="Agujas extendidas para el dial rectangular")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.long_hands and not args.rectangular:
+        parser.error("--long-hands requiere --rectangular")
     args.out.mkdir(parents=True, exist_ok=False)
     with Image.open(args.art) as art:
-        dial(art, args.font).save(args.out / "background.png")
+        dial(art, args.font, rectangular=args.rectangular).save(args.out / "background.png")
     hour, minute, second = NATIVE_HANDS
-    card_hand(hour, "K", 105, 9, args.font).save(args.out / hour.filename)
-    card_hand(minute, "A", 137, 8.3, args.font).save(args.out / minute.filename)
-    seconds_hand(second).save(args.out / second.filename)
+    hands = (
+        card_hand(hour, "K", LONG_HOUR_REACH if args.long_hands else 105, 9, args.font),
+        card_hand(minute, "A", LONG_MINUTE_REACH if args.long_hands else 137, 7.2 if args.long_hands else 8.3, args.font),
+        seconds_hand(second, long_hands=args.long_hands),
+    )
+    for hand, image, reach in zip(NATIVE_HANDS, hands, (108, 120, 131), strict=True):
+        if args.rectangular and not args.long_hands:
+            image = shorten_hand(image, hand, reach)
+        image.save(args.out / hand.filename)
     hub = blank(NATIVE_CAP_SIZE)
     stack_chip(ImageDraw.Draw(hub), 10, 10, 9.2)
     indexed_png(hub, NATIVE_CAP_SIZE, 96).save(args.out / "center.png")
-    validate_assets(args.out, native=True)
+    if args.rectangular:
+        write_glyphs(args.out, args.font, CREAM)
+    validate_assets(args.out, native=True, complications=args.rectangular)
 
 
 if __name__ == "__main__":

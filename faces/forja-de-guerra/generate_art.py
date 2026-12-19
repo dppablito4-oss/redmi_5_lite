@@ -5,6 +5,8 @@ from pathlib import Path
 from PIL import Image, ImageColor, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 from watchfaces.assets import BLACK, CANVAS, CENTER, NATIVE_CAP_SIZE, NATIVE_HANDS, quantize_rgba
+from watchfaces.complications import draw_panels, write_glyphs
+from watchfaces.dial import LONG_HOUR_REACH, LONG_MINUTE_REACH, LONG_SECOND_REACH, dial_arc, dial_point, shorten_hand
 from watchfaces.validate import validate_assets
 
 
@@ -63,7 +65,7 @@ def spartan_crest(draw, cx, cy):
     polygon(draw, [(cx, cy - 13), (cx + 2.2, cy - 10.5), (cx, cy - 8), (cx - 2.2, cy - 10.5)], FROST_CYAN)
 
 
-def dial(art, font_path):
+def dial(art, font_path, *, rectangular=False):
     size = scaled(*CANVAS)
     surface = ImageOps.fit(art.convert("RGB"), size, Image.Resampling.LANCZOS)
     surface = ImageEnhance.Brightness(surface).enhance(0.86)
@@ -92,11 +94,18 @@ def dial(art, font_path):
         (186, 226, BRONZE, 2),
         (178, 217, "#2c3138", 1),
     ):
-        draw.ellipse(box(cx - ax, cy - ay, cx + ax, cy + ay), outline=color, width=width * SCALE)
+        if rectangular:
+            draw.line([scaled(*point) for point in dial_arc(ax, ay)], fill=color, width=width * SCALE)
+        else:
+            draw.ellipse(box(cx - ax, cy - ay, cx + ax, cy + ay), outline=color, width=width * SCALE)
 
     # Dual frost-blue (upper-left) / crimson-ember (lower-right) rim accents.
-    draw.arc(box(cx - 184, cy - 224, cx + 184, cy + 224), 145, 290, fill=FROST_CYAN, width=SCALE)
-    draw.arc(box(cx - 184, cy - 224, cx + 184, cy + 224), 325, 110, fill=EMBER_RED, width=SCALE)
+    if rectangular:
+        for start, end, color in ((235, 380, FROST_CYAN), (415, 560, EMBER_RED)):
+            draw.line([scaled(*point) for point in dial_arc(184, 224, start, end)], fill=color, width=SCALE)
+    else:
+        draw.arc(box(cx - 184, cy - 224, cx + 184, cy + 224), 145, 290, fill=FROST_CYAN, width=SCALE)
+        draw.arc(box(cx - 184, cy - 224, cx + 184, cy + 224), 325, 110, fill=EMBER_RED, width=SCALE)
 
     # 60 forged minute ticks and 12 chiseled spearhead hour markers.
     for minute in range(60):
@@ -105,7 +114,7 @@ def dial(art, font_path):
         tangent = (cos(t), sin(t))
         if minute % 5 == 0:
             cardinal = minute % 15 == 0
-            x, y = cx + 170 * radial[0], cy + 206 * radial[1]
+            x, y = dial_point(t, 170, 206, rectangular=rectangular)
             tip_len = 11 if cardinal else 8
             half_w = 4.6 if cardinal else 3.2
             pts = [
@@ -126,12 +135,12 @@ def dial(art, font_path):
             facet_color = BONE if cardinal else (FROST_CYAN if minute >= 35 or minute <= 5 else EMBER_GOLD)
             polygon(draw, [pts[0], pts[1], pts[2]], facet_color)
         else:
-            p0 = scaled(cx + 168 * radial[0], cy + 204 * radial[1])
-            p1 = scaled(cx + 175 * radial[0], cy + 212 * radial[1])
+            p0 = scaled(*dial_point(t, 168, 204, rectangular=rectangular))
+            p1 = scaled(*dial_point(t, 175, 212, rectangular=rectangular))
             tick_color = "#6f8fa6" if minute >= 35 or minute <= 5 else "#8d5846"
             draw.line((p0, p1), fill=tick_color, width=max(1, round(1.3 * SCALE)))
 
-    spartan_crest(draw, cx, 118)
+    spartan_crest(draw, cx, 320 if rectangular else 118)
 
     # Bold chiseled Roman numerals at the four cardinals.
     numerals = (
@@ -140,6 +149,13 @@ def dial(art, font_path):
         ("VI", 205, 434, 41, EMBER_RED),
         ("IX", 62, 251, 38, FROST_CYAN),
     )
+    if rectangular:
+        roman = ("XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI")
+        numerals = [
+            (text, *dial_point(hour * pi / 6, 145, 177, rectangular=True),
+             38 if hour % 3 == 0 else 24, FROST_CYAN if hour >= 7 else EMBER_RED)
+            for hour, text in enumerate(roman)
+        ]
     halo = blank(CANVAS, "L")
     for text, x, y, size_pt, _ in numerals:
         font = ImageFont.truetype(str(font_path), size_pt * SCALE)
@@ -154,6 +170,8 @@ def dial(art, font_path):
                   stroke_width=2 * SCALE)
         draw.text(scaled(x, y), text, font=font, anchor="mm", fill=BONE,
                   stroke_width=max(1, round(1.1 * SCALE)), stroke_fill=stroke_color)
+    if rectangular:
+        draw_panels(draw, SCALE, font_path, "#17191e", DARK_BRONZE, GOLD)
 
     # Subtle central collar ring and dark center well.
     draw.ellipse(box(cx - 14, cy - 14, cx + 14, cy + 14), outline=BRONZE, width=SCALE)
@@ -172,12 +190,12 @@ def dial(art, font_path):
     return result
 
 
-def frost_axe_hour(hand):
+def frost_axe_hour(hand, length=106):
     # Broad double-bevel frost war-axe / cleaver blade: unmistakable hour hand.
     image = blank(hand.size)
     draw = ImageDraw.Draw(image)
     x, y = hand.pivot
-    top = y - 106
+    top = y - length
     # Dark forged iron outer silhouette + pommel tail.
     polygon(draw, [
         (x, top), (x + 5.5, top + 14), (x + 8.6, top + 34), (x + 7.2, top + 58),
@@ -206,12 +224,12 @@ def frost_axe_hour(hand):
     return quantize_rgba(image.resize(hand.size, Image.Resampling.LANCZOS), 96)
 
 
-def chaos_blade_minute(hand):
+def chaos_blade_minute(hand, length=142):
     # Sleek, elongated molten-ember war-blade: clearly longer and slimmer than hour hand.
     image = blank(hand.size)
     draw = ImageDraw.Draw(image)
     x, y = hand.pivot
-    top = y - 142
+    top = y - length
     # Blackened iron outer blade with bronze cross-guard.
     polygon(draw, [
         (x, top), (x + 4.6, top + 24), (x + 6.4, top + 64), (x + 4.0, y - 16),
@@ -252,7 +270,7 @@ def spartan_spear_second(hand):
     draw.line((scaled(x - 0.4, y - 164), scaled(x - 0.4, y + 14)), fill=BONE, width=max(1, SCALE // 2))
     # Winged Spartan spearhead (half-width <= 6.8 px, length 180 px -> hypot + 2 < 183 < 205).
     polygon(draw, [
-        (x, y - 180), (x + 4.8, y - 162), (x + 6.8, y - 154), (x + 2.4, y - 156),
+        (x, y - LONG_SECOND_REACH), (x + 4.8, y - 162), (x + 6.8, y - 154), (x + 2.4, y - 156),
         (x + 1.6, y - 146), (x - 1.6, y - 146), (x - 2.4, y - 156),
         (x - 6.8, y - 154), (x - 4.8, y - 162),
     ], SPARTAN_DARK)
@@ -297,17 +315,29 @@ def main():
     parser = argparse.ArgumentParser(description="Genera los cinco PNG de Forja de Guerra")
     parser.add_argument("art", type=Path, help="Fondo artistico sin numeracion ni agujas")
     parser.add_argument("--font", type=Path, required=True)
+    parser.add_argument("--rectangular", action="store_true", help="Dial rectangular con datos del reloj")
+    parser.add_argument("--long-hands", action="store_true", help="Agujas extendidas para el dial rectangular")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.long_hands and not args.rectangular:
+        parser.error("--long-hands requiere --rectangular")
     args.out.mkdir(parents=True, exist_ok=False)
     with Image.open(args.art) as art:
-        dial(art, args.font).save(args.out / "background.png")
+        dial(art, args.font, rectangular=args.rectangular).save(args.out / "background.png")
     hour, minute, second = NATIVE_HANDS
-    frost_axe_hour(hour).save(args.out / hour.filename)
-    chaos_blade_minute(minute).save(args.out / minute.filename)
-    spartan_spear_second(second).save(args.out / second.filename)
+    hands = (
+        frost_axe_hour(hour, LONG_HOUR_REACH) if args.long_hands else frost_axe_hour(hour),
+        chaos_blade_minute(minute, LONG_MINUTE_REACH) if args.long_hands else chaos_blade_minute(minute),
+        spartan_spear_second(second),
+    )
+    for hand, image, reach in zip(NATIVE_HANDS, hands, (108, 120, 129), strict=True):
+        if args.rectangular and not args.long_hands:
+            image = shorten_hand(image, hand, reach)
+        image.save(args.out / hand.filename)
     guardian_shield_cap().save(args.out / "center.png")
-    validate_assets(args.out, native=True)
+    if args.rectangular:
+        write_glyphs(args.out, args.font, BONE)
+    validate_assets(args.out, native=True, complications=args.rectangular)
 
 
 if __name__ == "__main__":

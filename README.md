@@ -13,6 +13,8 @@ Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj
 - **Forja de Guerra** combina hierro forjado con escarcha cian, brasas carmesí, números romanos y tres agujas de armas míticas. [Diseño, compilación y prueba física](faces/forja-de-guerra/README.md).
 - **Analog Smoke Native** usa un dial negro y agujas marfil, turquesa y coral. Es la base de geometría y formato del proyecto. [Miniarquitectura, herramientas y referencia de formato](docs/native-5.2.154.md).
 
+[Variantes rectangulares con fecha, día, pasos y calorías activas](docs/esferas-rectangulares.md).
+
 ## Python 3.12
 
 ```bash

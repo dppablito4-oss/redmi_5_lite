@@ -8,6 +8,7 @@ from xml.etree import ElementTree as ET
 from .assets import make_assets
 from .build import compile_face, sha256
 from .binary import fix_binary, load_toolkit, verify_binary
+from .complications import data_over_hands, has_complications
 from .preview import write_previews
 from .native import build_native, verify_native
 from .project import DEFAULT_ID, NATIVE_ID, project_xml, uses_native_geometry, write_project
@@ -45,6 +46,8 @@ def main() -> None:
     native.add_argument("--id", default=NATIVE_ID)
     native.add_argument("--title", help="Título ASCII de la esfera que verá Gadgetbridge")
     native.add_argument("--images", type=Path, help="Directorio de los cinco PNG de geometría nativa")
+    native.add_argument("--complications", action="store_true", help="Añade fecha, día, pasos y kcal activos")
+    native.add_argument("--data-above-hands", action="store_true", help="Dibuja los valores por encima de las agujas")
     native.add_argument("--thumbnail-colors", type=int, default=256, help="Tamaño de la paleta de la miniatura")
     native.add_argument("--wine", type=Path)
     native.add_argument("--wine-launcher", type=Path)
@@ -83,12 +86,14 @@ def main() -> None:
         elif args.command == "native":
             candidate = build_native(args.compiler_dir, args.toolkit, args.out, args.id, args.wine, args.wine_launcher,
                                      source_images=args.images, title=args.title,
-                                     thumbnail_colors=args.thumbnail_colors)
+                                     thumbnail_colors=args.thumbnail_colors, complications=args.complications,
+                                     data_above_hands=args.data_above_hands)
             print(f"VALIDATION_OK {candidate}")
             return
         root = ET.parse(project).getroot()
         native = uses_native_geometry(root)
-        validate_previews(project.parent, native=native)
+        validate_previews(project.parent, native=native, complications=has_complications(root),
+                          data_above_hands=data_over_hands(root))
         print("PREVIEW_OK")
         validate_project(project)
         print(f"PROJECT_OK {project}")

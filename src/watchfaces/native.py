@@ -10,6 +10,7 @@ from PIL import Image
 from .assets import make_assets, read_png
 from .binary import ID_FIELD, NATIVE_LAYOUT, TITLE_FIELD, inspect_layout, load_toolkit, verify_pixels
 from .build import check_compiler_tools, compile_face, sha256
+from .complications import LISTS, SOURCES, data_over_hands, has_complications
 from .preview import write_previews
 from .project import NATIVE_TITLE, project_xml, write_project
 from .validate import validate_previews
@@ -147,7 +148,7 @@ def replace_blocks(data: bytes, layout, replacements: dict[int, bytes]) -> bytes
     return bytes(header) + bytes(body)
 
 
-def inspect_native_layout(data: bytes, toolkit):
+def inspect_native_layout(data: bytes, toolkit, *, complications: bool = False, data_above_hands: bool = False):
     # The toolkit understands this container but recognizes only compressed image
     # wrappers. Normalize the three compatible-size wrapper tags in a temporary
     # copy for its bounds checks. The actual bytes are decoded separately below.
@@ -162,38 +163,73 @@ def inspect_native_layout(data: bytes, toolkit):
         if not table + count * 16 <= offset <= len(data) - size or data[offset:offset + 4] != INDEXED:
             raise ValueError("Una aguja no usa el recurso indexado sin compresión")
         normalized[offset:offset + 4] = COMPRESSED
-    return inspect_layout(bytes(normalized), toolkit, native=True)
+    return inspect_layout(bytes(normalized), toolkit, native=True, complications=complications,
+                          data_above_hands=data_above_hands)
+
+
+def encode_image_list(images: Path, size, names, toolkit) -> bytes:
+    blocks = [toolkit._pad4_block(toolkit.encode_4c18_block(read_png(images / name))) for name in names]
+    sizes = [len(block) for block in blocks]
+    header = struct.pack("<BBBBHHI", 0x28, len(blocks), 0x0C, 0, *size, sum(sizes))
+    return header + struct.pack(f"<{len(blocks)}I", *sizes) + b"".join(blocks)
+
+
+def verify_image_lists(data: bytes, desc, images: Path, toolkit) -> None:
+    records = [record for record in desc.records if record.section_idx == 3]
+    for record, (size, names) in zip(records, LISTS, strict=True):
+        at = record.doff
+        if data[at + 1] != len(names) or struct.unpack_from("<HH", data, at + 4) != size:
+            raise ValueError("Dimensiones o cantidad de imágenes incorrectas en el indicador")
+        sizes = struct.unpack_from(f"<{len(names)}I", data, at + IMAGE_HEADER.size)
+        start = at + IMAGE_HEADER.size + 4 * len(names)
+        if start + sum(sizes) != at + record.dsz:
+            raise ValueError("La lista de imágenes del indicador tiene límites incorrectos")
+        for name, length in zip(names, sizes, strict=True):
+            verify_pixels(data[start:start + length], read_png(images / name), toolkit)
+            start += length
 
 
 def verify_native(data: bytes, project: Path, face_id: str, toolkit):
     if len(data) > toolkit.MAX_WATCHFACE_BIN_BYTES:
         raise ValueError("El BIN supera el tamaño de ranura del perfil")
-    title = ET.parse(project).find("Screen").get("Title", "")
+    root = ET.parse(project).getroot()
+    title = root.find("Screen").get("Title", "")
+    complications = has_complications(root)
     if (data[ID_FIELD].split(b"\0", 1)[0] != face_id.encode()
             or data[TITLE_FIELD].split(b"\0", 1)[0] != title.encode()):
         raise ValueError("El ID o el título del BIN no coincide con el proyecto")
-    desc = inspect_native_layout(data, toolkit)
+    desc = inspect_native_layout(data, toolkit, complications=complications,
+                                 data_above_hands=data_over_hands(root))
     images = project.parent / "images"
-    for i, (record, (name, size)) in enumerate(zip(desc.records[5:10], NATIVE_LAYOUT, strict=True)):
+    records = [record for record in desc.records if record.section_idx == 2]
+    for i, (record, (name, size)) in enumerate(zip(records, NATIVE_LAYOUT, strict=True)):
         block = data[record.doff:record.doff + record.dsz]
         image = decode_indexed(block) if 1 <= i <= 3 else decode_palette_strips(block, toolkit)
         if image.size != size or image.tobytes() != read_png(images / name).tobytes():
             raise ValueError(f"El recurso decodificado no coincide con {name}")
     start, end = desc.preview_span
     verify_pixels(data[start + IMAGE_HEADER.size:end], read_png(images / "thumbnail.png"), toolkit)
+    if complications:
+        verify_image_lists(data, desc, images, toolkit)
     return desc
 
 
 def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
                  wine: Path | None = None, launcher: Path | None = None, *,
                  source_images: Path | None = None, title: str | None = None,
-                 thumbnail_colors: int = 256) -> Path:
+                 thumbnail_colors: int = 256, complications: bool = False,
+                 data_above_hands: bool = False) -> Path:
     if not 1 <= thumbnail_colors <= 256:
         raise ValueError("La miniatura admite entre 1 y 256 colores")
-    project_xml(face_id, native=True, title=title)
+    project_xml(face_id, native=True, title=title, complications=complications, data_above_hands=data_above_hands)
     check_compiler_tools(compiler, wine, launcher)
+    names = [name for name, _ in NATIVE_LAYOUT]
+    if complications:
+        if source_images is None:
+            raise ValueError("Los indicadores requieren --images con sus glifos")
+        names.extend(dict.fromkeys(name for _, glyphs in LISTS for name in glyphs))
     if source_images is not None:
-        for name, _ in NATIVE_LAYOUT:
+        for name in names:
             if not (source_images / name).is_file():
                 raise FileNotFoundError(f"Falta {source_images / name}")
     toolkit = load_toolkit(toolkit_dir)
@@ -204,22 +240,32 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
         make_assets(images, native=True)
     else:
         images.mkdir(parents=True)
-        for name, _ in NATIVE_LAYOUT:
+        for name in names:
             shutil.copyfile(source_images / name, images / name)
-    write_previews(images, project_dir / "previews", native=True)
-    project = write_project(project_dir, face_id, native=True, title=title, thumbnail_colors=thumbnail_colors)
-    validate_previews(project_dir, native=True)
+    write_previews(images, project_dir / "previews", native=True, complications=complications,
+                   data_above_hands=data_above_hands)
+    project = write_project(project_dir, face_id, native=True, title=title,
+                            thumbnail_colors=thumbnail_colors, complications=complications,
+                            data_above_hands=data_above_hands)
+    validate_previews(project_dir, native=True, complications=complications,
+                      data_above_hands=data_above_hands)
     raw_path = compile_face(project, compiler, output / "compiled", wine, launcher)
     raw = raw_path.read_bytes()
     # The compiled thumbnail is discarded. Enforce the selector limit on the
     # re-encoded thumbnail when verifying the final artifact.
-    before = inspect_layout(raw, toolkit, native=True, check_preview_size=False)
+    before = inspect_layout(raw, toolkit, native=True, check_preview_size=False, complications=complications,
+                            data_above_hands=data_above_hands)
 
     replacements = {}
-    for i, (record, (name, _)) in enumerate(zip(before.records[5:10], NATIVE_LAYOUT, strict=True)):
+    records = [record for record in before.records if record.section_idx == 2]
+    for i, (record, (name, _)) in enumerate(zip(records, NATIVE_LAYOUT, strict=True)):
         image = read_png(images / name)
         replacements[record.doff] = (encode_indexed(image) if 1 <= i <= 3
                                      else encode_palette_strips(image, toolkit))
+    if complications:
+        records = [record for record in before.records if record.section_idx == 3]
+        for record, (size, glyphs) in zip(records, LISTS, strict=True):
+            replacements[record.doff] = encode_image_list(images, size, glyphs, toolkit)
     thumb = read_png(images / "thumbnail.png")
     preview = toolkit._pad4_block(toolkit.encode_4c18_block(thumb))
     replacements[before.preview_off] = IMAGE_HEADER.pack(COMPRESSED, *thumb.size, len(preview)) + preview
@@ -242,5 +288,8 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
         "raw_palette_hands": 3, "compressed_palette_images": 2, "preview_codec": "4c182000",
         "device_tested": False,
     }
+    if complications:
+        validation["complication_sources"] = list(SOURCES)
+        validation["data_above_hands"] = data_above_hands
     (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n", encoding="utf-8")
     return path

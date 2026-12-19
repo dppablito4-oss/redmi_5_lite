@@ -5,6 +5,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 from watchfaces.assets import BLACK, CANVAS, CENTER, NATIVE_CAP_SIZE, NATIVE_HANDS, quantize_rgba
+from watchfaces.complications import draw_panels, write_glyphs
+from watchfaces.dial import LONG_HOUR_REACH, LONG_MINUTE_REACH, LONG_SECOND_REACH, dial_point, shorten_hand
 from watchfaces.validate import validate_assets
 
 
@@ -15,7 +17,7 @@ def scaled(points):
     return [(round(x * SCALE), round(y * SCALE)) for x, y in points]
 
 
-def dial(art, font_path, *, stranger_abyss=False):
+def dial(art, font_path, *, stranger_abyss=False, rectangular=False):
     size = tuple(value * SCALE for value in CANVAS)
     layer = ImageOps.fit(art.convert("RGB"), size, Image.Resampling.LANCZOS)
     layer = ImageEnhance.Brightness(layer).enhance(0.9)
@@ -32,7 +34,7 @@ def dial(art, font_path, *, stranger_abyss=False):
         major = minute % 5 == 0
         pin = minute % 15 == 0
         start_x, start_y = (172, 208) if major else (179, 217)
-        points = [(cx + ax * sin(angle), cy - ay * cos(angle))
+        points = [dial_point(angle, ax, ay, rectangular=rectangular)
                   for ax, ay in ((start_x, start_y), (188, 227))]
         color = "#ffdfc1" if pin else "#ed765e" if major else "#9c313a"
         width = 4 if pin else 3 if major else 1
@@ -40,6 +42,8 @@ def dial(art, font_path, *, stranger_abyss=False):
         draw.line(scaled(points), fill=color, width=width * SCALE)
 
     regular_size, cardinal_size = (30, 45) if stranger_abyss else (33, 43)
+    if rectangular:
+        regular_size, cardinal_size = 29, 43
     fonts = {False: ImageFont.truetype(str(font_path), regular_size * SCALE),
              True: ImageFont.truetype(str(font_path), cardinal_size * SCALE)}
     halo = Image.new("L", size)
@@ -53,11 +57,11 @@ def dial(art, font_path, *, stranger_abyss=False):
         radius_x, radius_y = (149, 181)
         if stranger_abyss:
             radius_x, radius_y = (151, 181) if cardinal else (149, 177)
-        x, y = scaled([(cx + radius_x * sin(angle), cy - radius_y * cos(angle))])[0]
+        x, y = scaled([dial_point(angle, radius_x, radius_y, rectangular=rectangular)])[0]
         number = str(hour)
         font = fonts[cardinal]
         color = "#f0bfae" if stranger_abyss and not cardinal else "#ffebd3"
-        if stranger_abyss:
+        if stranger_abyss or rectangular:
             left, top, right, bottom = font.getbbox(number, anchor="mm")
             x -= (left + right) // 2
             y -= (top + bottom) // 2
@@ -74,6 +78,8 @@ def dial(art, font_path, *, stranger_abyss=False):
     for x, y, number, font, color in labels:
         draw.text((x, y), number, font=font, anchor="mm", fill=color,
                   stroke_width=1 * SCALE, stroke_fill="#541817")
+    if rectangular:
+        draw_panels(draw, SCALE, font_path, "#170a12", "#814453", "#e6aca7")
     draw.ellipse(((cx - 5) * SCALE, (cy - 5) * SCALE, (cx + 5) * SCALE, (cy + 5) * SCALE), fill="#000000")
 
     layer = quantize_rgba(layer.resize(CANVAS, Image.Resampling.LANCZOS), 144)
@@ -118,12 +124,18 @@ def tendril(hand, length, half_width, bend, twist, colors):
     return quantize_rgba(image.resize(hand.size, Image.Resampling.LANCZOS), 112)
 
 
-def stranger_tendril(hand):
+def stranger_tendril(hand, *, long_hands=False):
     geometry = {
         "hour": (99, 8.6, 0.55, 1.9, -2.5),
         "minute": (118, 7.1, 0.75, -2.4, 1.6),
         "second": (133, 2.9, 0.78, 8.1, -3.7),
     }
+    if long_hands:
+        geometry = {
+            "hour": (LONG_HOUR_REACH, 9.0, 0.49, 1.8, -1.8),
+            "minute": (LONG_MINUTE_REACH, 7.7, 0.59, -2.2, 1.5),
+            "second": (LONG_SECOND_REACH, 2.9, 0.78, 8.1, -3.7),
+        }
     palettes = {
         "hour": ("#2d0912", "#7e2a3d", "#d67378", "#ffe1c6"),
         "minute": ("#291120", "#754353", "#b78188", "#f9cab8"),
@@ -185,23 +197,32 @@ def main():
     parser = argparse.ArgumentParser(description="Genera los PNG de Abismo Carmesi o Stranger Abyss")
     parser.add_argument("art", type=Path, help="Fondo artístico sin numeración ni agujas")
     parser.add_argument("--stranger-abyss", action="store_true", help="Genera la revisión Stranger Abyss")
+    parser.add_argument("--rectangular", action="store_true", help="Dial rectangular con datos del reloj")
+    parser.add_argument("--long-hands", action="store_true", help="Agujas extendidas para Stranger Abyss")
     parser.add_argument("--font", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.long_hands and not (args.stranger_abyss and args.rectangular):
+        parser.error("--long-hands requiere --stranger-abyss y --rectangular")
     args.out.mkdir(parents=True, exist_ok=False)
     with Image.open(args.art) as art:
-        dial(art, args.font, stranger_abyss=args.stranger_abyss).save(args.out / "background.png")
+        dial(art, args.font, stranger_abyss=args.stranger_abyss,
+             rectangular=args.rectangular).save(args.out / "background.png")
 
     styles = (
         (105, 8.3, 3.0, -3.0, ("#340b13", "#ac4054", "#ffe0cc", "#e67a78")),
         (134, 6.3, -1.9, 1.0, ("#300c1b", "#ad606d", "#ffd7bb", "#e2999a")),
         (184, 3.2, 4.0, -2.3, ("#551220", "#fa4050", "#ffb99a", "#ff7880")),
     )
-    for hand, style in zip(NATIVE_HANDS, styles, strict=True):
-        image = stranger_tendril(hand) if args.stranger_abyss else tendril(hand, *style)
+    for hand, style, reach in zip(NATIVE_HANDS, styles, (108, 120, 131), strict=True):
+        image = stranger_tendril(hand, long_hands=args.long_hands) if args.stranger_abyss else tendril(hand, *style)
+        if args.rectangular and not args.long_hands:
+            image = shorten_hand(image, hand, reach)
         image.save(args.out / hand.filename)
     hub().save(args.out / "center.png")
-    validate_assets(args.out, native=True)
+    if args.rectangular:
+        write_glyphs(args.out, args.font, "#ffddcc")
+    validate_assets(args.out, native=True, complications=args.rectangular)
 
 
 if __name__ == "__main__":

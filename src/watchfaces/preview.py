@@ -4,6 +4,7 @@ from pathlib import Path
 from PIL import Image
 
 from .assets import CANVAS, CAP_SIZE, CENTER, HANDS, NATIVE_CAP_SIZE, NATIVE_HANDS, read_png
+from .complications import render_data
 
 PREVIEW_TIMES = (time(0), time(3, 15, 30), time(6, 30, 45), time(10, 8, 35))
 
@@ -13,8 +14,11 @@ def angles(at: time) -> tuple[float, float, float]:
     return (30 * (h % 12) + 0.5 * m + s / 120, 6 * m + 0.1 * s, 6 * s)
 
 
-def render(directory: Path, at: time, *, native: bool = False) -> Image.Image:
+def render(directory: Path, at: time, *, native: bool = False, complications: bool = False,
+           data_above_hands: bool = False) -> Image.Image:
     canvas = read_png(directory / "background.png")
+    if complications and not data_above_hands:
+        render_data(canvas, directory)
     for hand, angle in zip(NATIVE_HANDS if native else HANDS, angles(at), strict=True):
         layer = Image.new("RGBA", CANVAS)
         layer.alpha_composite(
@@ -24,13 +28,17 @@ def render(directory: Path, at: time, *, native: bool = False) -> Image.Image:
         canvas.alpha_composite(
             layer.rotate(-angle, Image.Resampling.BICUBIC, center=CENTER)
         )
+    if complications and data_above_hands:
+        render_data(canvas, directory)
     cap = read_png(directory / "center.png")
     cap_size = NATIVE_CAP_SIZE if native else CAP_SIZE
     canvas.alpha_composite(cap, (CENTER[0] - cap_size[0] // 2, CENTER[1] - cap_size[1] // 2))
     return canvas
 
 
-def write_previews(images: Path, directory: Path, *, native: bool = False) -> None:
+def write_previews(images: Path, directory: Path, *, native: bool = False, complications: bool = False,
+                   data_above_hands: bool = False) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     for at in PREVIEW_TIMES:
-        render(images, at, native=native).save(directory / f"{at:%H%M%S}.png")
+        image = render(images, at, native=native, complications=complications, data_above_hands=data_above_hands)
+        image.save(directory / f"{at:%H%M%S}.png")

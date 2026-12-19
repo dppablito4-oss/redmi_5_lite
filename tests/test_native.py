@@ -3,9 +3,11 @@ from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
 import pytest
+from PIL import Image
 
 from watchfaces import binary
 from watchfaces.assets import CENTER, NATIVE_HANDS, make_assets, read_png
+from watchfaces.complications import LISTS
 from watchfaces.native import (
     COMPRESSED,
     IMAGE_HEADER,
@@ -43,6 +45,39 @@ def test_native_project_uses_full_height_indexed_hands(tmp_path, title, thumbnai
         encoded = encode_indexed(source)
         assert encoded[:4] == b"\x10\x00\x00\x00"
         assert decode_indexed(encoded).tobytes() == source.tobytes()
+
+
+@pytest.mark.parametrize("data_above_hands", [False, True])
+def test_native_project_binds_date_and_activity(tmp_path, data_above_hands):
+    images = tmp_path / "images"
+    make_assets(images, native=True)
+    for size, names in LISTS:
+        glyph = Image.new("RGBA", size)
+        glyph.putpixel((size[0] // 2, 3), (17, 99, 231, 255))
+        for name in dict.fromkeys(names):
+            glyph.save(images / name)
+
+    project = write_project(tmp_path, NATIVE_ID, native=True, complications=True, data_above_hands=data_above_hands)
+    write_previews(images, tmp_path / "previews", native=True, complications=True, data_above_hands=data_above_hands)
+    assert validate_project(project) == NATIVE_ID
+    validate_previews(tmp_path, native=True, complications=True, data_above_hands=data_above_hands)
+    midnight = read_png(tmp_path / "previews/000000.png")
+    assert (midnight.getpixel((CENTER[0], 150)) == (17, 99, 231, 255)) == data_above_hands
+
+    screen = ET.parse(project).find("Screen")
+    widgets = screen.findall("Widget")
+    first_data = 2 if data_above_hands else 1
+    assert [widget.get("Value_Src") for widget in widgets[first_data:first_data + 4]] == ["1812", "1012", "821", "823"]
+    weekday = widgets[first_data + 4]
+    assert weekday.get("Index_Src") == "2012"
+    assert weekday.get("BitmapList").endswith("(6):weekday-6.png")
+    assert widgets[1 if data_above_hands else 6].get("Shape") == "27"
+
+    tree = ET.parse(project)
+    tree.find("Screen/Widget[@Name='DataSteps']").set("Value_Src", "823")
+    tree.write(project, encoding="utf-8")
+    with pytest.raises(ValueError, match="FPRJ"):
+        validate_project(project)
 
 
 def test_decode_palette_strips_rejects_zero_dimensions():
