@@ -11,7 +11,8 @@ Generar esferas analógicas originales e instalables en un Redmi Watch 5 Lite me
 - Usar `.fprj` como formato inicial, a partir de un ejemplo compatible real. El manifiesto propio, si se necesita, no es formato del fabricante.
 - Separar generación de recursos, previsualización, validación, compilación y corrección del BIN. La compilación puede requerir Windows o Wine; nunca simularla ni producir un BIN ficticio cuando falte el ejecutable.
 - Nunca incluir tokens Bluetooth, MAC, credenciales, logs privados ni ejecutables de terceros sin permiso de redistribución. Mantener herramientas externas y secretos fuera de Git.
-- No modificar firmware, no borrar datos del reloj, no ejecutar APK ni instalar archivos en el reloj automáticamente. La prueba física la realiza el propietario.
+- No modificar firmware, no borrar datos del reloj ni instalar o ejecutar archivos APK.
+- La instalación de esferas en el reloj es manual por defecto. El agente puede abrir por ADB el Gadgetbridge que ya está instalado en el teléfono e instalar una esfera en el reloj si el propietario autoriza explícitamente ese BIN y el archivo tiene estado `VALIDATION_OK`. Si Gadgetbridge muestra un aviso de compatibilidad, el propietario debe confirmarlo antes de que el agente continúe. La prueba física y la confirmación de `DEVICE_TESTED` corresponden al propietario.
 - No añadir dependencias grandes, interfaz gráfica, backend ni servicios externos. No publicar arte protegido de terceros sin autorización; usar arte original en las pruebas públicas.
 
 ## Primer hito
