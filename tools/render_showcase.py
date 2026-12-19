@@ -1,94 +1,80 @@
-"""Regenera la portada con python tools/render_showcase.py --font C:/Windows/Fonts/bahnschrift.ttf."""
+"""Regenera la portada en cuadrícula con los renders y manifiestos del catálogo.
+
+python tools/render_showcase.py --font C:/Windows/Fonts/bahnschrift.ttf --mono-font C:/Windows/Fonts/consola.ttf
+"""
 
 import argparse
+import json
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE_DIR = ROOT / "docs/images"
-SIZE = (1440, 720)
+FEATURED = ("forja-de-guerra", "stranger-abyss", "royal-flush")
+FACE_SIZE = (320, round(320 * 502 / 410))
+CARD_SIZE = (348, 494)
+MARGIN = 54
+GAP = 24
+TOP = 173
 
 
-def atmosphere():
-    background = Image.new("RGB", (360, 180), "#0b1015")
-    for center, radius, color, strength in (
-        ((70, 86), (92, 67), "#254349", 160),
-        ((180, 78), (112, 73), "#632c36", 190),
-        ((287, 88), (83, 64), "#3a4a2a", 160),
-    ):
-        x, y = center
-        rx, ry = radius
-        light = Image.new("L", background.size)
-        ImageDraw.Draw(light).ellipse((x - rx, y - ry, x + rx, y + ry), fill=strength)
-        background = Image.composite(Image.new("RGB", background.size, color), background,
-                                     light.filter(ImageFilter.GaussianBlur(36)))
-    ground = Image.new("L", background.size)
-    draw = ImageDraw.Draw(ground)
-    for y in range(92, 180):
-        draw.line((0, y, 359, y), fill=round(240 * ((y - 92) / 87) ** 1.4))
-    background = Image.composite(Image.new("RGB", background.size, "#0a0d10"), background, ground)
-    return background.resize(SIZE, Image.Resampling.BICUBIC).convert("RGBA")
+def draw_card(canvas, draw, folder, x, name_font, file_font):
+    directory = ROOT / "bins" / folder
+    manifest = json.loads((directory / "manifiesto.json").read_text(encoding="utf-8"))
+    title, filename = manifest["title"], manifest["artifact"]
+    if not (directory / filename).is_file():
+        raise FileNotFoundError(directory / filename)
+
+    card_width, card_height = CARD_SIZE
+    draw.rounded_rectangle((x, TOP, x + card_width - 1, TOP + card_height - 1),
+                           radius=18, fill="#161b22", outline="#30363d", width=2)
+
+    preview_x = x + (card_width - FACE_SIZE[0]) // 2
+    preview_y = TOP + 14
+    with Image.open(directory / "vista-previa.png") as source:
+        preview = ImageOps.contain(source.convert("RGB"), FACE_SIZE, Image.Resampling.LANCZOS)
+    screen = Image.new("RGB", FACE_SIZE, "#07090c")
+    screen.paste(preview, ((screen.width - preview.width) // 2, (screen.height - preview.height) // 2))
+    mask = Image.new("L", FACE_SIZE)
+    border = (0, 0, screen.width - 1, screen.height - 1)
+    ImageDraw.Draw(mask).rounded_rectangle(border, radius=38, fill=255)
+    ImageDraw.Draw(screen).rounded_rectangle(border, radius=38, outline="#30363d", width=2)
+    canvas.paste(screen, (preview_x, preview_y), mask)
+
+    text_y = preview_y + screen.height
+    draw.text((preview_x, text_y + 20), title, fill="#f0f6fc", font=name_font, anchor="lt")
+    draw.text((preview_x, text_y + 55), filename, fill="#a5afb9", font=file_font, anchor="lt")
 
 
-def mount(path, width, tilt, rim):
-    with Image.open(path) as source:
-        height = round(width * source.height / source.width)
-        face = source.convert("RGBA").resize((width, height), Image.Resampling.LANCZOS)
-    border = 12
-    card = Image.new("RGBA", (width + 2 * border, height + 2 * border))
-    right, bottom = card.width - 1, card.height - 1
-    frame = ImageDraw.Draw(card)
-    frame.rounded_rectangle((0, 0, right, bottom), radius=49, fill="#080b0e", outline=rim, width=2)
-    frame.rounded_rectangle((4, 4, right - 4, bottom - 4), radius=46, outline="#353538", width=1)
-    frame.rounded_rectangle((9, 9, right - 9, bottom - 9), radius=41, outline="#14181a", width=2)
-    shape = Image.new("L", face.size)
-    ImageDraw.Draw(shape).rounded_rectangle((0, 0, width - 1, height - 1), radius=38, fill=255)
-    card.paste(face, (border, border), shape)
-    return card.rotate(tilt, resample=Image.Resampling.BICUBIC, expand=True)
-
-
-def place(canvas, card, center):
-    x, y = center
-    left, top = x - card.width // 2, y - card.height // 2
-    mask = Image.new("L", canvas.size)
-    mask.paste(card.getchannel("A"), (left, top + 19))
-    shade = Image.new("RGBA", canvas.size, "#000000")
-    shade.putalpha(mask.filter(ImageFilter.GaussianBlur(27)).point(lambda alpha: 3 * alpha // 4))
-    canvas.alpha_composite(shade)
-    canvas.alpha_composite(card, (left, top))
-
-
-def label(draw, title, center, font, color, tracking):
-    x, y = center
-    widths = [font.getlength(letter) for letter in title]
-    left = x - (sum(widths) + tracking * (len(title) - 1)) / 2
-    for letter, width in zip(title, widths, strict=True):
-        draw.text((left, y), letter, font=font, fill=color, anchor="ls")
-        left += width + tracking
-
-
-def render(font_path):
-    canvas = atmosphere()
-    place(canvas, mount(ROOT / "bins/forja-de-guerra/vista-previa.png", 278, 9, "#687178"), (304, 344))
-    place(canvas, mount(ROOT / "bins/royal-flush/vista-previa.png", 278, -9, "#6b6045"), (1136, 344))
-    place(canvas, mount(ROOT / "bins/stranger-abyss/vista-previa.png", 354, 0, "#9a5b62"), (720, 315))
-
+def render(font_path, mono_font_path):
+    width = 2 * MARGIN + len(FEATURED) * CARD_SIZE[0] + (len(FEATURED) - 1) * GAP
+    canvas = Image.new("RGB", (width, TOP + CARD_SIZE[1] + 44), "#0d1117")
     draw = ImageDraw.Draw(canvas)
-    side = ImageFont.truetype(str(font_path), 25)
-    main = ImageFont.truetype(str(font_path), 33)
-    label(draw, "FORJA DE GUERRA", (304, 618), side, "#d0d7d9", 2.5)
-    label(draw, "STRANGER ABYSS", (720, 618), main, "#fff1df", 3.5)
-    label(draw, "ROYAL FLUSH", (1136, 618), side, "#e1d2ad", 2.5)
-    return canvas.convert("RGB")
+    title_font = ImageFont.truetype(str(font_path), 53)
+    subtitle_font = ImageFont.truetype(str(font_path), 24)
+    name_font = ImageFont.truetype(str(font_path), 29)
+    file_font = ImageFont.truetype(str(mono_font_path), 19)
+
+    draw.text((MARGIN, 42), "Esferas analógicas", fill="#f0f6fc", font=title_font,
+              anchor="lt", stroke_width=1, stroke_fill="#f0f6fc")
+    draw.text((MARGIN, 111), "Redmi Watch 5 Lite  ·  Firmware 5.2.154  ·  Gadgetbridge",
+              fill="#79c0ff", font=subtitle_font, anchor="lt")
+    draw.line((MARGIN, 150, width - MARGIN - 1, 150), fill="#30363d", width=2)
+
+    for index, folder in enumerate(FEATURED):
+        x = MARGIN + index * (CARD_SIZE[0] + GAP)
+        draw_card(canvas, draw, folder, x, name_font, file_font)
+    return canvas
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compone la portada del README con los renders originales")
+    parser = argparse.ArgumentParser(description="Compone la portada del README con los renders del catálogo")
     parser.add_argument("--font", type=Path, required=True)
+    parser.add_argument("--mono-font", type=Path, help="Fuente para los nombres de archivo")
     args = parser.parse_args()
-    render(args.font).save(IMAGE_DIR / "watchface-showcase.webp", "WEBP", quality=89, method=6)
+    output = ROOT / "docs/images/watchface-showcase.webp"
+    render(args.font, args.mono_font or args.font).save(output, "WEBP", quality=89, method=6)
 
 
 if __name__ == "__main__":
