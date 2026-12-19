@@ -6,6 +6,7 @@ Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj
 
 - **Abismo Carmesí** combina un bosque oscuro, relámpagos rojos y tres agujas con forma de tentáculo. [Diseño, compilación y prueba física](faces/abismo-carmesi/README.md).
 - **Royal Flush** presenta un dial verde de póker con detalles dorados, abanico de picas y agujas de cartas y ficha. [Diseño, compilación y prueba física](faces/royal-flush/README.md).
+- **Forja de Guerra** combina hierro forjado con escarcha cian, brasas carmesí, números romanos y tres agujas de armas míticas. [Diseño, compilación y prueba física](faces/forja-de-guerra/README.md).
 - **Analog Smoke Native** usa un dial negro y agujas marfil, turquesa y coral. Es la base de geometría y formato del proyecto. [Miniarquitectura, herramientas y referencia de formato](docs/native-5.2.154.md).
 
 ## Python 3.12

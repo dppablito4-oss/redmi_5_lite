@@ -1,8 +1,10 @@
 # Forja de Guerra
 
-Esfera original inspirada en mitología nórdica y espartana (escarcha y fragua) para Redmi Watch 5 Lite, perfil 3652 y firmware objetivo 5.2.154. Gadgetbridge la muestra como **Forja de Guerra** con el ID `745600208`.
+Esfera original inspirada en mitología nórdica y espartana (escarcha y fragua) para Redmi Watch 5 Lite, perfil 3652 y firmware probado 5.2.154. Gadgetbridge la muestra como **Forja de Guerra** con el ID `745600208`. El BIN verificado mide 260 168 bytes y tiene SHA-256 `445d554639e80634f00c89e2b0d630ae200928c251ee4cf7793e1317eba98117`. [BIN de instalación](../../bins/forja-de-guerra/forja-de-guerra-v5.2.154.bin) · [Manifiesto de prueba](../../bins/forja-de-guerra/manifiesto.json).
 
-**Estado:** `VALIDATION_OK` (prueba física pendiente; no publicada en `bins/` hasta confirmación del propietario).
+**Estado:** `DEVICE_TESTED` (prueba física confirmada por el propietario en firmware 5.2.154).
+
+![Forja de Guerra a las 10:08:35](../../bins/forja-de-guerra/vista-previa.png)
 
 ## Diseño
 
