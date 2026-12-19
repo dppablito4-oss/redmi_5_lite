@@ -15,6 +15,10 @@ Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj
 
 [Variantes rectangulares con fecha, día, pasos y calorías activas](docs/esferas-rectangulares.md).
 
+## Editor visual
+
+[Esfera Studio](editor/README.md) permite importar imágenes, ajustar siete capas y exportar recursos PNG o un proyecto FPRJ para el perfil nativo.
+
 ## Python 3.12
 
 ```bash

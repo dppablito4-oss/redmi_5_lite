@@ -18,3 +18,5 @@ __pycache__/
 *.log
 *.key
 *.pem
+/editor/node_modules/
+/editor/dist/
