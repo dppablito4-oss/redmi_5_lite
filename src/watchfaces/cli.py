@@ -45,6 +45,7 @@ def main() -> None:
     native.add_argument("--id", default=NATIVE_ID)
     native.add_argument("--title", help="Título ASCII de la esfera que verá Gadgetbridge")
     native.add_argument("--images", type=Path, help="Directorio de los cinco PNG de geometría nativa")
+    native.add_argument("--thumbnail-colors", type=int, default=256, help="Tamaño de la paleta de la miniatura")
     native.add_argument("--wine", type=Path)
     native.add_argument("--wine-launcher", type=Path)
 
@@ -80,7 +81,8 @@ def main() -> None:
             return
         elif args.command == "native":
             candidate = build_native(args.compiler_dir, args.toolkit, args.out, args.id, args.wine, args.wine_launcher,
-                                     source_images=args.images, title=args.title)
+                                     source_images=args.images, title=args.title,
+                                     thumbnail_colors=args.thumbnail_colors)
             print(f"VALIDATION_OK {candidate}")
             return
         root = ET.parse(project).getroot()

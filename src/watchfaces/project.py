@@ -58,12 +58,14 @@ def project_xml(face_id: str, *, native: bool = False, title: str | None = None)
 
 
 def write_project(directory: Path, face_id: str = DEFAULT_ID, *, native: bool = False,
-                  title: str | None = None) -> Path:
+                  title: str | None = None, thumbnail_colors: int = 256) -> Path:
+    if not 1 <= thumbnail_colors <= 256:
+        raise ValueError("La miniatura admite entre 1 y 256 colores")
     root = project_xml(face_id, native=native, title=title)
     images = directory / "images"
     thumbnail = render(images, PREVIEW_TIMES[-1], native=native).resize(THUMBNAIL, Image.Resampling.LANCZOS)
     # EasyFace rejects thumbnails with more than 256 distinct colors.
-    thumbnail.convert("RGB").quantize(colors=256).convert("RGBA").save(images / "thumbnail.png")
+    thumbnail.convert("RGB").quantize(colors=thumbnail_colors).convert("RGBA").save(images / "thumbnail.png")
     ET.indent(root)
     project = directory / PROJECT_NAME
     ET.ElementTree(root).write(project, encoding="utf-8", xml_declaration=True)

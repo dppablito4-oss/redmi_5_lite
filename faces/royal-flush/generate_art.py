@@ -1,0 +1,197 @@
+import argparse
+from math import cos, pi, sin
+from pathlib import Path
+
+from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont, ImageOps
+
+from watchfaces.assets import BLACK, CANVAS, CENTER, NATIVE_CAP_SIZE, NATIVE_HANDS
+
+
+SCALE = 3
+GOLD = "#f6d78e"
+DARK_GOLD = "#67431e"
+INK = "#1b1811"
+CREAM = "#f7e7bf"
+
+
+def scaled(x, y):
+    return round(x * SCALE), round(y * SCALE)
+
+
+def box(left, top, right, bottom):
+    return (*scaled(left, top), *scaled(right, bottom))
+
+
+def polygon(draw, points, color):
+    draw.polygon([scaled(x, y) for x, y in points], fill=color)
+
+
+def blank(size, mode="RGBA"):
+    return Image.new(mode, scaled(*size))
+
+
+def indexed_png(image, size, count):
+    image = image.resize(size, Image.Resampling.LANCZOS)
+    method = Image.Quantize.FASTOCTREE if image.mode == "RGBA" else Image.Quantize.MEDIANCUT
+    result = image.quantize(colors=count, method=method, dither=Image.Dither.NONE).convert("RGBA")
+    if image.mode == "RGBA":
+        # Restore empty margins and fully opaque pivots after palette quantization.
+        result.putalpha(result.getchannel("A").point([0 if v < 5 else 255 if v >= 248 else v
+                                                      for v in range(256)]))
+    return result
+
+
+def suit(draw, kind, x, y, r, color):
+    if kind == "diamond":
+        polygon(draw, [(x, y - r), (x + 0.76 * r, y), (x, y + r), (x - 0.76 * r, y)], color)
+        return
+    if kind == "club":
+        for dx, dy in ((0, -0.41), (-0.44, 0.10), (0.44, 0.10)):
+            mx, my = x + dx * r, y + dy * r
+            half = 0.48 * r
+            draw.ellipse(box(mx - half, my - half, mx + half, my + half), fill=color)
+    else:
+        points = []
+        direction = -1 if kind == "heart" else 1
+        for sample in range(48):
+            t = sample * 2 * pi / 48
+            px = sin(t) ** 3
+            py = (13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)) / 18
+            points.append((x + r * px, y + direction * r * py))
+        polygon(draw, points, color)
+    if kind in ("spade", "club"):
+        polygon(draw, [(x - 0.10 * r, y), (x + 0.10 * r, y), (x + 0.39 * r, y + 0.93 * r),
+                       (x - 0.39 * r, y + 0.93 * r)], color)
+
+
+def stack_chip(draw, cx, cy, radius):
+    outer = box(cx - radius, cy - radius, cx + radius, cy + radius)
+    draw.ellipse(outer, fill="#a92325", outline="#7a4025", width=SCALE)
+    for angle in range(0, 360, 60):
+        draw.arc(outer, angle + 3, angle + 24, fill="#ffe2a9", width=max(SCALE, round(radius * SCALE / 3)))
+    inner = radius * 0.56
+    draw.ellipse(box(cx - inner, cy - inner, cx + inner, cy + inner), fill="#182117", outline=GOLD,
+                 width=max(1, SCALE // 2))
+    suit(draw, "spade", cx, cy, inner * 0.64, GOLD)
+
+
+def fan(canvas, font_path):
+    font = ImageFont.truetype(str(font_path), 11 * SCALE)
+    for rank, x, y, angle in zip(("10", "J", "Q", "K", "A"), (156, 177, 202, 227, 252),
+                                 (392, 384, 380, 383, 391), (28, 17, 5, -10, -24), strict=True):
+        card = blank((36, 53))
+        draw = ImageDraw.Draw(card)
+        draw.rounded_rectangle(box(1.8, 1.4, 34.2, 51.5), radius=3 * SCALE, fill=CREAM,
+                               outline=DARK_GOLD, width=SCALE)
+        draw.rounded_rectangle(box(4, 3, 32, 49.5), radius=2 * SCALE, outline="#d0ac69", width=1)
+        draw.text(scaled(6, 5.5), rank, fill=INK, font=font, anchor="lt")
+        suit(draw, "spade", 10, 20, 3.2, INK)
+        suit(draw, "spade", 21, 31, 7.0, INK)
+        rotated = card.rotate(angle, Image.Resampling.BICUBIC, expand=True)
+        px, py = scaled(x, y)
+        canvas.alpha_composite(rotated, (px - rotated.width // 2, py - rotated.height // 2))
+
+
+def dial(art, font_path):
+    surface = ImageOps.fit(art.convert("RGB"), scaled(*CANVAS), Image.Resampling.LANCZOS)
+    frame = blank(CANVAS, "L")
+    w, h = CANVAS
+    ImageDraw.Draw(frame).rounded_rectangle(box(3, 3, w - 4, h - 4), radius=102 * SCALE, fill=255)
+    surface = Image.composite(surface, blank(CANVAS, "RGB"), frame.filter(ImageFilter.GaussianBlur(4 * SCALE)))
+    surface = surface.convert("RGBA")
+    draw = ImageDraw.Draw(surface)
+    cx, cy = CENTER
+
+    for ax, ay, color, width in ((188, 228, DARK_GOLD, 5), (186, 226, "#d7a854", 2),
+                                 (183, 223, "#ffe5a0", 1), (176, 215, "#607047", 1)):
+        draw.ellipse(box(cx - ax, cy - ay, cx + ax, cy + ay), outline=color, width=width * SCALE)
+    for minute in range(60):
+        t = minute * pi / 30
+        if minute % 5 == 0:
+            x, y = cx + 171 * sin(t), cy - 207 * cos(t)
+            radial = (sin(t), -cos(t))
+            tangent = (cos(t), sin(t))
+            points = [(x + dl * radial[0] + dw * tangent[0], y + dl * radial[1] + dw * tangent[1])
+                      for dl, dw in ((-8, 0), (0, 5), (8, 0), (0, -5))]
+            polygon(draw, points, "#b47c36")
+            polygon(draw, [points[0], points[1], points[2]], GOLD)
+        else:
+            draw.line((scaled(cx + 168 * sin(t), cy - 205 * cos(t)),
+                       scaled(cx + 174 * sin(t), cy - 212 * cos(t))), fill="#bd8e4d", width=SCALE)
+
+    fan(surface, font_path)
+    draw = ImageDraw.Draw(surface)
+    for label, x, y in (("12", 205, 72), ("3", 354, 251), ("6", 205, 443), ("9", 56, 251)):
+        font = ImageFont.truetype(str(font_path), (49 if label == "12" else 46) * SCALE)
+        draw.text(scaled(x + 1, y + 2), label, fill="#3a2416", font=font, anchor="mm", stroke_width=2 * SCALE)
+        draw.text(scaled(x, y), label, fill=GOLD, font=font, anchor="mm",
+                  stroke_width=SCALE, stroke_fill=DARK_GOLD)
+    for kind, x, y, color in (("heart", 113, 113, "#d33335"), ("spade", 297, 113, "#161912"),
+                              ("club", 110, 354, "#181912"), ("diamond", 300, 354, "#ba262c")):
+        suit(draw, kind, x, y, 17, GOLD)
+        suit(draw, kind, x, y, 14.4, color)
+
+    draw.ellipse(box(cx - 14, cy - 14, cx + 14, cy + 14), outline="#c19444", width=SCALE)
+    draw.ellipse(box(cx - 5, cy - 5, cx + 5, cy + 5), fill="#000000")
+    reduced = surface.convert("RGB").resize(CANVAS, Image.Resampling.LANCZOS)
+    # Reserve the reds for small suit symbols that the scene-wide palette can wash out.
+    palette = reduced.quantize(colors=124)
+    accent = [channel for color in ("#d33335", "#ba262c", "#741c24", "#da7956")
+              for channel in ImageColor.getrgb(color)]
+    palette.putpalette(palette.getpalette()[:124 * 3] + accent)
+    result = reduced.quantize(palette=palette, dither=Image.Dither.NONE).convert("RGBA")
+    for point in (CENTER, (0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        result.putpixel(point, BLACK)
+    return result
+
+
+def card_hand(hand, rank, length, half, font_path):
+    image = blank(hand.size)
+    draw = ImageDraw.Draw(image)
+    x, y = hand.pivot
+    top = y - length
+    outline = [(x, top), (x + half, top + 15), (x + half - 1, top + 46), (x + 4, y + 9),
+               (x - 4, y + 9), (x - half + 1, top + 46), (x - half, top + 15)]
+    polygon(draw, outline, DARK_GOLD)
+    polygon(draw, [(x, top + 2), (x + half - 1, top + 16), (x + half - 2, top + 46), (x + 3, y + 7),
+                   (x - 3, y + 7), (x - half + 2, top + 46), (x - half + 1, top + 16)], GOLD)
+    polygon(draw, [(x, top + 4), (x + half - 2.2, top + 17), (x + half - 3, top + 44), (x + 2, y - 4),
+                   (x - 2, y - 4), (x - half + 3, top + 44), (x - half + 2.2, top + 17)], CREAM)
+    font = ImageFont.truetype(str(font_path), 12 * SCALE)
+    draw.text(scaled(x, top + 21), rank, font=font, anchor="mm", fill=INK)
+    suit(draw, "spade", x, top + 34, 3.8, INK)
+    draw.line((scaled(x, top + 47), scaled(x, y - 13)), fill="#b58443", width=SCALE)
+    return indexed_png(image, hand.size, 100)
+
+
+def seconds_hand(hand):
+    image = blank(hand.size)
+    draw = ImageDraw.Draw(image)
+    x, y = hand.pivot
+    polygon(draw, [(x, y - 180), (x + 2, y - 7), (x + 3, y + 15),
+                   (x - 3, y + 15), (x - 2, y - 7)], "#a92126")
+    draw.line((scaled(x - 0.4, y - 173), scaled(x - 1, y + 13)), fill="#ff6760", width=SCALE)
+    stack_chip(draw, x, y - 166, 6)
+    return indexed_png(image, hand.size, 96)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Genera los cinco PNG de Royal Flush")
+    parser.add_argument("art", type=Path)
+    parser.add_argument("--font", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=False)
+    with Image.open(args.art) as art:
+        dial(art, args.font).save(args.out / "background.png")
+    hour, minute, second = NATIVE_HANDS
+    card_hand(hour, "K", 105, 9, args.font).save(args.out / hour.filename)
+    card_hand(minute, "A", 137, 8.3, args.font).save(args.out / minute.filename)
+    seconds_hand(second).save(args.out / second.filename)
+    hub = blank(NATIVE_CAP_SIZE)
+    stack_chip(ImageDraw.Draw(hub), 10, 10, 9.2)
+    indexed_png(hub, NATIVE_CAP_SIZE, 96).save(args.out / "center.png")
+
+
+if __name__ == "__main__":
+    main()

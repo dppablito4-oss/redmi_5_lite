@@ -9,14 +9,15 @@ from watchfaces.project import HAND_FIELDS, NATIVE_ID, NATIVE_TITLE, write_proje
 from watchfaces.validate import validate_previews, validate_project
 
 
-@pytest.mark.parametrize("title", [None, "Abismo Carmesi"])
-def test_native_project_uses_full_height_indexed_hands(tmp_path, title):
+@pytest.mark.parametrize(("title", "thumbnail_colors"), [(None, 256), ("Royal Flush", 96)])
+def test_native_project_uses_full_height_indexed_hands(tmp_path, title, thumbnail_colors):
     images = tmp_path / "images"
     make_assets(images, native=True)
     write_previews(images, tmp_path / "previews", native=True)
-    project = write_project(tmp_path, NATIVE_ID, native=True, title=title)
+    project = write_project(tmp_path, NATIVE_ID, native=True, title=title, thumbnail_colors=thumbnail_colors)
     assert validate_project(project) == NATIVE_ID
     validate_previews(tmp_path, native=True)
+    assert read_png(images / "thumbnail.png").getcolors(maxcolors=thumbnail_colors) is not None
 
     screen = ET.parse(project).find("Screen")
     assert screen.get("Title") == (NATIVE_TITLE if title is None else title)

@@ -186,7 +186,8 @@ def verify_native(data: bytes, project: Path, face_id: str, toolkit):
 
 def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
                  wine: Path | None = None, launcher: Path | None = None, *,
-                 source_images: Path | None = None, title: str | None = None) -> Path:
+                 source_images: Path | None = None, title: str | None = None,
+                 thumbnail_colors: int = 256) -> Path:
     toolkit = load_toolkit(toolkit_dir)
     output.mkdir(parents=True, exist_ok=False)
     project_dir = output / "project"
@@ -198,7 +199,7 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
         for name, _ in NATIVE_LAYOUT:
             shutil.copyfile(source_images / name, images / name)
     write_previews(images, project_dir / "previews", native=True)
-    project = write_project(project_dir, face_id, native=True, title=title)
+    project = write_project(project_dir, face_id, native=True, title=title, thumbnail_colors=thumbnail_colors)
     validate_previews(project_dir, native=True)
     raw_path = compile_face(project, compiler, output / "compiled", wine, launcher)
     raw = raw_path.read_bytes()
