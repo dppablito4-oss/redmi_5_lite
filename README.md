@@ -1,10 +1,14 @@
 # Redmi Watch 5 Lite · Esferas personalizadas
 
+[![Forja de Guerra, Stranger Abyss y Royal Flush, tres esferas analógicas para Redmi Watch 5 Lite](docs/images/watchface-showcase.webp)](bins/README.md)
+
+**[Ver catálogo y descargar esferas](bins/README.md)** · [Compilar una esfera](#compilación-y-validación-para-52154)
+
 Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj. Los BIN del catálogo se probaron en un **Redmi Watch 5 Lite con firmware 5.2.154** mediante Gadgetbridge.
 
-[Ver las esferas, descargar los BIN e instalarlos con Gadgetbridge](bins/README.md).
+## Colección
 
-- **Abismo Carmesí** combina un bosque oscuro, relámpagos rojos y tres agujas con forma de tentáculo. [Diseño, compilación y prueba física](faces/abismo-carmesi/README.md).
+- **Abismo Carmesí** combina un bosque oscuro, relámpagos rojos y tres agujas con forma de tentáculo. Su revisión **Stranger Abyss**, pensada para fans del terror sobrenatural de *Stranger Things*, también está probada en 5.2.154 y publicada en `bins/`. [Diseño y compilación de ambas versiones](faces/abismo-carmesi/README.md).
 - **Royal Flush** presenta un dial verde de póker con detalles dorados, abanico de picas y agujas de cartas y ficha. [Diseño, compilación y prueba física](faces/royal-flush/README.md).
 - **Forja de Guerra** combina hierro forjado con escarcha cian, brasas carmesí, números romanos y tres agujas de armas míticas. [Diseño, compilación y prueba física](faces/forja-de-guerra/README.md).
 - **Analog Smoke Native** usa un dial negro y agujas marfil, turquesa y coral. Es la base de geometría y formato del proyecto. [Miniarquitectura, herramientas y referencia de formato](docs/native-5.2.154.md).

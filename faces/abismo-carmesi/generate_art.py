@@ -15,7 +15,7 @@ def scaled(points):
     return [(round(x * SCALE), round(y * SCALE)) for x, y in points]
 
 
-def dial(art, font_path):
+def dial(art, font_path, *, stranger_abyss=False):
     size = tuple(value * SCALE for value in CANVAS)
     layer = ImageOps.fit(art.convert("RGB"), size, Image.Resampling.LANCZOS)
     layer = ImageEnhance.Brightness(layer).enhance(0.9)
@@ -39,30 +39,40 @@ def dial(art, font_path):
         draw.line(scaled(points), fill="#3b1117", width=(width + 2) * SCALE)
         draw.line(scaled(points), fill=color, width=width * SCALE)
 
-    fonts = {
-        False: ImageFont.truetype(str(font_path), 33 * SCALE),
-        True: ImageFont.truetype(str(font_path), 43 * SCALE),
-    }
+    regular_size, cardinal_size = (30, 45) if stranger_abyss else (33, 43)
+    fonts = {False: ImageFont.truetype(str(font_path), regular_size * SCALE),
+             True: ImageFont.truetype(str(font_path), cardinal_size * SCALE)}
     halo = Image.new("L", size)
     glow = Image.new("L", size)
+    halo_draw = ImageDraw.Draw(halo)
+    glow_draw = ImageDraw.Draw(glow)
     labels = []
     for hour in range(1, 13):
         angle = hour * pi / 6
-        x, y = scaled([(cx + 149 * sin(angle), cy - 181 * cos(angle))])[0]
+        cardinal = hour % 3 == 0
+        radius_x, radius_y = (149, 181)
+        if stranger_abyss:
+            radius_x, radius_y = (151, 181) if cardinal else (149, 177)
+        x, y = scaled([(cx + radius_x * sin(angle), cy - radius_y * cos(angle))])[0]
         number = str(hour)
-        font = fonts[hour % 3 == 0]
-        labels.append((x, y, number, font))
-        ImageDraw.Draw(halo).text((x, y), number, font=font, anchor="mm", fill=220,
-                                  stroke_width=5 * SCALE, stroke_fill=220)
-        ImageDraw.Draw(glow).text((x, y), number, font=font, anchor="mm", fill=175,
-                                  stroke_width=2 * SCALE, stroke_fill=175)
+        font = fonts[cardinal]
+        color = "#f0bfae" if stranger_abyss and not cardinal else "#ffebd3"
+        if stranger_abyss:
+            left, top, right, bottom = font.getbbox(number, anchor="mm")
+            x -= (left + right) // 2
+            y -= (top + bottom) // 2
+        labels.append((x, y, number, font, color))
+        halo_draw.text((x, y), number, font=font, anchor="mm", fill=220,
+                       stroke_width=5 * SCALE, stroke_fill=220)
+        glow_draw.text((x, y), number, font=font, anchor="mm", fill=175,
+                       stroke_width=2 * SCALE, stroke_fill=175)
     layer = Image.composite(Image.new("RGB", size, "#120508"), layer,
                             halo.filter(ImageFilter.GaussianBlur(4 * SCALE)))
     layer = Image.composite(Image.new("RGB", size, "#a92429"), layer,
                             glow.filter(ImageFilter.GaussianBlur(2 * SCALE)))
     draw = ImageDraw.Draw(layer)
-    for x, y, number, font in labels:
-        draw.text((x, y), number, font=font, anchor="mm", fill="#ffebd3",
+    for x, y, number, font, color in labels:
+        draw.text((x, y), number, font=font, anchor="mm", fill=color,
                   stroke_width=1 * SCALE, stroke_fill="#541817")
     draw.ellipse(((cx - 5) * SCALE, (cy - 5) * SCALE, (cx + 5) * SCALE, (cy + 5) * SCALE), fill="#000000")
 
@@ -108,6 +118,58 @@ def tendril(hand, length, half_width, bend, twist, colors):
     return quantize_rgba(image.resize(hand.size, Image.Resampling.LANCZOS), 112)
 
 
+def stranger_tendril(hand):
+    geometry = {
+        "hour": (99, 8.6, 0.55, 1.9, -2.5),
+        "minute": (118, 7.1, 0.75, -2.4, 1.6),
+        "second": (133, 2.9, 0.78, 8.1, -3.7),
+    }
+    palettes = {
+        "hour": ("#2d0912", "#7e2a3d", "#d67378", "#ffe1c6"),
+        "minute": ("#291120", "#754353", "#b78188", "#f9cab8"),
+        "second": ("#400e1b", "#8f2630", "#e45153", "#ffd2a5"),
+    }
+    length, half_width, taper, bend, twist = geometry[hand.name]
+    edge, flesh, ridge, glint = palettes[hand.name]
+    px, py = hand.pivot
+    image = Image.new("RGBA", tuple(value * SCALE for value in hand.size))
+    draw = ImageDraw.Draw(image)
+
+    def track(position, side):
+        x = px + bend * sin(pi * position) + twist * sin(2 * pi * position)
+        width = 0.35 + (half_width - 0.35) * (1 - max(0, position)) ** taper
+        return x + side * width, py - position * length
+
+    start = -hand.tail / length
+    samples = [start + (1 - start) * index / 140 for index in range(141)]
+    for left, right, color in ((-1, 1, edge), (-0.82, 0.78, flesh), (-0.80, -0.44, ridge)):
+        outline = [track(t, left) for t in samples] + [track(t, right) for t in reversed(samples)]
+        draw.polygon(scaled(outline), fill=color)
+
+    if hand.name == "hour":
+        for index in range(7):
+            t = 0.13 + 0.098 * index
+            x, y = track(t, 0.14)
+            radius = 2.55 - 1.6 * t
+            bounds = scaled([(x - radius, y - radius), (x + radius, y + radius)])
+            draw.ellipse(bounds, fill=edge, outline=ridge, width=max(1, round(radius * 1.1)))
+            draw.point(scaled([(x - radius / 2, y - radius / 2)])[0], fill=glint)
+        accent = [track(index / 140, -0.65) for index in range(21, 122)]
+    elif hand.name == "minute":
+        for index in range(9):
+            t = 0.15 + 0.078 * index
+            draw.line(scaled([track(t, -0.15), track(t + 0.022, 0.43), track(t + 0.04, 0.62)]),
+                      fill=edge, width=SCALE)
+        accent = [track(index / 140, -0.48) for index in range(19, 127)]
+    else:
+        x, y = track(0.93, 0)
+        draw.polygon(scaled([(x - 1.2, y + 2), (x + 5.3, y - 10),
+                             (x + 2.9, y - 1), (x + 0.2, y + 1)]), fill=ridge)
+        accent = [track(index / 140, -0.36) for index in range(15, 134)]
+    draw.line(scaled(accent), fill=glint, width=max(1, SCALE // 2))
+    return quantize_rgba(image.resize(hand.size, Image.Resampling.LANCZOS), 112)
+
+
 def hub():
     image = Image.new("RGBA", tuple(value * SCALE for value in NATIVE_CAP_SIZE))
     draw = ImageDraw.Draw(image)
@@ -120,14 +182,15 @@ def hub():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Genera los cinco PNG de Abismo Carmesi")
+    parser = argparse.ArgumentParser(description="Genera los PNG de Abismo Carmesi o Stranger Abyss")
     parser.add_argument("art", type=Path, help="Fondo artístico sin numeración ni agujas")
+    parser.add_argument("--stranger-abyss", action="store_true", help="Genera la revisión Stranger Abyss")
     parser.add_argument("--font", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
     with Image.open(args.art) as art:
-        dial(art, args.font).save(args.out / "background.png")
+        dial(art, args.font, stranger_abyss=args.stranger_abyss).save(args.out / "background.png")
 
     styles = (
         (105, 8.3, 3.0, -3.0, ("#340b13", "#ac4054", "#ffe0cc", "#e67a78")),
@@ -135,7 +198,8 @@ def main():
         (184, 3.2, 4.0, -2.3, ("#551220", "#fa4050", "#ffb99a", "#ff7880")),
     )
     for hand, style in zip(NATIVE_HANDS, styles, strict=True):
-        tendril(hand, *style).save(args.out / hand.filename)
+        image = stranger_tendril(hand) if args.stranger_abyss else tendril(hand, *style)
+        image.save(args.out / hand.filename)
     hub().save(args.out / "center.png")
     validate_assets(args.out, native=True)
 

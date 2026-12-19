@@ -4,6 +4,26 @@ Esfera de tentáculos para Redmi Watch 5 Lite, perfil 3652 y firmware probado 5.
 
 ![Abismo Carmesí a las 10:08:35](../../bins/abismo-carmesi/vista-previa.png)
 
+## Stranger Abyss · revisión de Abismo Carmesí
+
+Una esfera original para fans del terror sobrenatural ochentero de *Stranger Things*. Conserva el bosque, la tormenta y los tentáculos de `fondo-maestro.png`. Los doce números se centran por su contorno en dos óvalos cercanos. El 12, 3, 6 y 9 tienen mayor tamaño y contraste.
+
+El horario es un tentáculo ancho de color vino con ventosas. El minutero tiene una cresta malva acanalada. El segundero es un filamento carmesí con la punta bifurcada. Sus tres PNG conservan los pivotes nativos y el largo de las agujas deja libre el anillo de números durante el giro.
+
+Gadgetbridge la identifica como **Stranger Abyss**, con el ID `745600209`. El BIN verificado mide 249 948 bytes y tiene SHA-256 `9d170e42c5b22ed3b36d12a64843696a9656cb4b0678a7182d16f7f4edf8d5eb`. **Estado:** `DEVICE_TESTED` (prueba física confirmada por el propietario en firmware 5.2.154). [BIN de instalación](../../bins/stranger-abyss/stranger-abyss-v5.2.154.bin) · [Manifiesto de prueba](../../bins/stranger-abyss/manifiesto.json).
+
+![Stranger Abyss a las 10:08:35](../../bins/stranger-abyss/vista-previa.png)
+
+```powershell
+$output = 'out/stranger-abyss-v5.2.154'
+$assets = 'out/stranger-abyss-v5.2.154-png'
+python faces/abismo-carmesi/generate_art.py faces/abismo-carmesi/fondo-maestro.png --stranger-abyss --font C:/Windows/Fonts/georgiab.ttf --out $assets
+watchfaces native --compiler-dir external/easyface-4.51 --toolkit external/xiaomi-watchface-toolkit --id 745600209 --title 'Stranger Abyss' --images $assets --thumbnail-colors 72 --out $output
+watchfaces check "$output/project/analog-smoke.fprj"
+Move-Item -LiteralPath "$output/analog-smoke-native.bin" -Destination "$output/stranger-abyss-v5.2.154.bin"
+watchfaces verify "$output/stranger-abyss-v5.2.154.bin" "$output/project/analog-smoke.fprj" --toolkit external/xiaomi-watchface-toolkit
+```
+
 ## Diseño
 
 - El fondo ilustra un bosque oscuro entre relámpagos rojos, con tentáculos en los bordes. El centro a media luz deja espacio para leer las agujas. Los doce números serif y las marcas del dial se dibujan sobre el fondo como una sola capa estática de 410 × 502 px.
