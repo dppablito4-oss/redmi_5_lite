@@ -11,6 +11,7 @@ function App() {
   useEffect(() => {
     fetch('/api/editor').then(checkedResponse).then(response => response.json())
       .then(async (profile: Profile) => {
+        await document.fonts.load('600 24px "Geist Variable"')
         setLoaded({ profile, layers: await Promise.all(profile.layers.map(loadLayer)) })
       })
       .catch((reason: Error) => setError(reason.message))

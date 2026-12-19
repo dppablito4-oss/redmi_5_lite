@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .assets import BLACK, CANVAS, CENTER, NATIVE_GEOMETRY, quantize_rgba
+from .assets import BLACK, CANVAS, CENTER, NATIVE_GEOMETRY, WIDE_GEOMETRY, face_geometry, quantize_rgba
 from .editor_assets import LAYERS, example_images
 from .preview import write_previews
 from .project import write_project
@@ -40,6 +40,10 @@ def bootstrap() -> bytes:
         "canvas": CANVAS,
         "center": CENTER,
         "maxUpload": MAX_UPLOAD,
+        "geometries": {
+            name: {filename.removesuffix(".png"): size for filename, size in geometry.images}
+            for name, geometry in (("standard", NATIVE_GEOMETRY), ("wide", WIDE_GEOMETRY))
+        },
         "layers": [
             {"id": layer.key, "label": layer.label, "size": layer.size, "origin": layer.origin,
              "png": base64.b64encode(png_bytes(images[layer.key])).decode("ascii")}
@@ -71,20 +75,45 @@ def read_layers(payload: dict) -> dict[str, Image.Image]:
         encoded = payload["layers"]
         images = {}
         for layer in LAYERS:
+            # Exports from the original editor did not include an independent tick layer.
+            if layer.key == "ticks" and layer.key not in encoded:
+                continue
             raw = base64.b64decode(encoded[layer.key], validate=True)
             with Image.open(io.BytesIO(raw), formats=("PNG",)) as image:
-                if image.size != layer.size:
+                if layer.key in ("background", "ticks", "numbers", "letters") and image.size != layer.size:
                     raise ValueError(f"{layer.label}: se esperaban {layer.size[0]} × {layer.size[1]} px.")
+                if image.width > CANVAS[0] or image.height > CANVAS[1]:
+                    raise ValueError(f"{layer.label}: el recurso supera el lienzo de 410 × 502 px.")
                 images[layer.key] = image.convert("RGBA")
             images[layer.key].info.clear()
     except (KeyError, TypeError, binascii.Error, OSError, Image.DecompressionBombError) as error:
-        raise ValueError("La exportación requiere las siete capas PNG del editor.") from error
+        raise ValueError("Faltan capas PNG válidas del editor.") from error
     return images
+
+
+def fit_sprite(image: Image.Image, size: tuple[int, int], label: str) -> Image.Image:
+    # Same centered pivot as the authoring sprite, even for odd dimensions.
+    left = image.width // 2 - size[0] // 2
+    top = image.height // 2 - size[1] // 2
+    right, bottom = left + size[0], top + size[1]
+    bounds = image.getchannel("A").getbbox()
+    if bounds and not (left <= bounds[0] and top <= bounds[1]
+                       and bounds[2] <= right and bounds[3] <= bottom):
+        raise ValueError(
+            f"{label}: hay arte fuera del recurso nativo de {size[0]} × {size[1]} px. "
+            "Usa el perfil ancho, ajusta el arte o exporta las capas PNG."
+        )
+    return image.crop((left, top, right, bottom))
 
 
 def project_archive(archive: zipfile.ZipFile, layers: dict[str, Image.Image], payload: dict) -> None:
     hidden = payload.get("hidden", [])
-    required = {hand.name for hand in NATIVE_GEOMETRY.hands} | {"center"}
+    profile = payload.get("geometry", "standard")
+    if profile not in ("standard", "wide"):
+        raise ValueError("Selecciona el perfil estándar o ancho.")
+    wide = profile == "wide"
+    geometry = face_geometry(native=True, wide_hands=wide)
+    required = {hand.name for hand in geometry.hands} | {"center"}
     if not isinstance(hidden, list) or any(not isinstance(name, str) for name in hidden):
         raise ValueError("La lista de capas ocultas no es válida.")
     if required.intersection(hidden):
@@ -94,8 +123,8 @@ def project_archive(archive: zipfile.ZipFile, layers: dict[str, Image.Image], pa
         raise ValueError("Indica un nombre y un ID para el proyecto.")
 
     background = Image.new("RGBA", CANVAS, BLACK)
-    for name in ("background", "numbers", "letters"):
-        if name not in hidden:
+    for name in ("background", "ticks", "numbers", "letters"):
+        if name not in hidden and name in layers:
             background.alpha_composite(layers[name])
     background = quantize_rgba(background, 255)
     width, height = CANVAS
@@ -107,12 +136,16 @@ def project_archive(archive: zipfile.ZipFile, layers: dict[str, Image.Image], pa
         images = directory / "images"
         images.mkdir()
         background.save(images / "background.png", optimize=True)
-        for name in required:
-            quantize_rgba(layers[name], 256).save(images / f"{name}.png", optimize=True)
-        project = write_project(directory, face_id, title=title, native=True)
-        write_previews(images, directory / "previews", native=True)
+        sizes = dict(geometry.images)
+        for layer in LAYERS:
+            if layer.key in required:
+                filename = f"{layer.key}.png"
+                image = fit_sprite(layers[layer.key], sizes[filename], layer.label)
+                quantize_rgba(image, 256).save(images / filename, optimize=True)
+        project = write_project(directory, face_id, title=title, native=True, wide_hands=wide)
+        write_previews(images, directory / "previews", native=True, wide_hands=wide)
         validate_project(project)
-        validate_previews(directory, native=True)
+        validate_previews(directory, native=True, wide_hands=wide)
         for path in sorted(directory.rglob("*")):
             if path.is_file():
                 archive.write(path, path.relative_to(directory).as_posix())
@@ -184,7 +217,7 @@ class EditorHandler(BaseHTTPRequestHandler):
             return self.error(403, "Abre el editor desde la dirección local que indica Python.")
         routes = {
             "/api/import": ("application/octet-stream", MAX_UPLOAD),
-            "/api/export": ("application/json", 8 * 1024 * 1024),
+            "/api/export": ("application/json", 12 * 1024 * 1024),
         }
         if self.path not in routes:
             return self.error(404, "Operación no encontrada.")

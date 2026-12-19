@@ -1,76 +1,193 @@
-import { handAngle, type Layer, type Pair, type Profile } from './model'
+import { drawDial } from './dial'
+import { activeArt, handAngle, type Layer, type Pair, type Profile, type Rect } from './model'
 
+export const margin = 74
+export type EditTool = 'move' | 'crop'
 const sprites = new WeakMap<Layer, HTMLCanvasElement>()
-
-export function sprite(layer: Layer): HTMLCanvasElement {
-  const cached = sprites.get(layer)
-  if (cached) return cached
-  const canvas = document.createElement('canvas')
-  const [width, height] = layer.size
-  canvas.width = width
-  canvas.height = height
-  const context = canvas.getContext('2d', { willReadFrequently: true })!
-  const style = layer.transform
-  context.imageSmoothingQuality = 'high'
-  context.filter = `contrast(${style.contrast}%) saturate(${style.saturation}%)`
-  context.drawImage(
-    layer.source, Math.round((width - style.width) / 2) + style.x,
-    Math.round((height - style.height) / 2) + style.y, style.width, style.height,
-  )
-  sprites.set(layer, canvas)
-  return canvas
-}
 
 export function rotatePoint([x, y]: Pair, angle: number): Pair {
   const radians = angle * Math.PI / 180
   return [x * Math.cos(radians) - y * Math.sin(radians), y * Math.cos(radians) + x * Math.sin(radians)]
 }
 
-function layerTransform(context: CanvasRenderingContext2D, layer: Layer, time: string, [x, y]: Pair) {
+function artCenter(layer: Layer): Pair {
+  return [
+    Math.floor(layer.size[0] / 2) + layer.transform.x,
+    Math.floor(layer.size[1] / 2) + layer.transform.y,
+  ]
+}
+
+function cropRect(layer: Layer, cropped: boolean): Rect {
+  const { width, height, crop } = layer.transform
+  const [left, top, right, bottom] = cropped ? crop : [0, 0, 0, 0]
+  return [
+    width * (left / 100 - .5), height * (top / 100 - .5),
+    width * (1 - (left + right) / 100), height * (1 - (top + bottom) / 100),
+  ]
+}
+
+function drawImage(context: CanvasRenderingContext2D, layer: Layer, image: HTMLImageElement, cropped: boolean) {
+  if (cropped) {
+    context.beginPath()
+    context.rect(...cropRect(layer, true))
+    context.clip()
+  }
+  context.drawImage(image, ...cropRect(layer, false))
+}
+
+function withArt(context: CanvasRenderingContext2D, layer: Layer) {
+  context.translate(...artCenter(layer))
+  context.rotate(layer.transform.rotation * Math.PI / 180)
+}
+
+export function sprite(layer: Layer): HTMLCanvasElement {
+  const cached = sprites.get(layer)
+  if (cached) return cached
+  const canvas = document.createElement('canvas')
+  canvas.width = layer.size[0]
+  canvas.height = layer.size[1]
+  const context = canvas.getContext('2d', { willReadFrequently: true })!
+  const { contrast, saturation, width, height } = layer.transform
+  context.imageSmoothingQuality = 'high'
+  context.filter = 'contrast(' + contrast + '%) saturate(' + saturation + '%)'
+  withArt(context, layer)
+  const art = activeArt(layer)
+  if (art) drawImage(context, layer, art.image, true)
+  else if (layer.dial) {
+    context.scale(width / layer.size[0], height / layer.size[1])
+    drawDial(context, layer)
+  }
+  sprites.set(layer, canvas)
+  return canvas
+}
+
+function placeLayer(context: CanvasRenderingContext2D, layer: Layer, time: string, [x, y]: Pair) {
   context.translate(x, y)
   context.rotate(handAngle(layer.id, time) * Math.PI / 180)
   context.translate(layer.origin[0] - x, layer.origin[1] - y)
 }
 
+function toLayer(point: Pair, center: Pair, layer: Layer, time: string): Pair {
+  const [x, y] = rotatePoint([point[0] - center[0], point[1] - center[1]], -handAngle(layer.id, time))
+  return [x + center[0] - layer.origin[0], y + center[1] - layer.origin[1]]
+}
+
+export function toArt(point: Pair, center: Pair, layer: Layer, time: string): Pair {
+  const [x, y] = toLayer(point, center, layer, time)
+  const [cx, cy] = artCenter(layer)
+  return rotatePoint([x - cx, y - cy], -layer.transform.rotation)
+}
+
+export function handlePoints(layer: Layer, tool: EditTool, unit: number): Pair[] {
+  const [x, y, w, h] = cropRect(layer, tool === 'crop')
+  if (tool === 'crop') return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+  return [[0, y - 25 * unit]]
+}
+
+function ghost(context: CanvasRenderingContext2D, layer: Layer, image: HTMLImageElement) {
+  const { x, y, width, height } = layer.transform
+  const extent = Math.max(...layer.size, width, height) + Math.abs(x) + Math.abs(y)
+  // The rendered pixels stay at full opacity. Only the parts excluded by the frame or crop are ghosted.
+  context.save()
+  context.beginPath()
+  context.rect(-extent, -extent, 2 * extent, 2 * extent)
+  context.rect(0, 0, ...layer.size)
+  context.clip('evenodd')
+  withArt(context, layer)
+  context.globalAlpha = .35
+  drawImage(context, layer, image, false)
+  context.restore()
+
+  context.save()
+  context.beginPath()
+  context.rect(0, 0, ...layer.size)
+  context.clip()
+  withArt(context, layer)
+  context.beginPath()
+  context.rect(...cropRect(layer, false))
+  context.rect(...cropRect(layer, true))
+  context.clip('evenodd')
+  context.globalAlpha = .35
+  drawImage(context, layer, image, false)
+  context.restore()
+}
+
+function guides(context: CanvasRenderingContext2D, layer: Layer, center: Pair, at: string, tool: EditTool, unit: number) {
+  const image = activeArt(layer)?.image
+  context.save()
+  placeLayer(context, layer, at, center)
+  if (image) ghost(context, layer, image)
+  context.strokeStyle = '#5ee6fd'
+  context.lineWidth = unit
+  context.setLineDash([4 * unit, 4 * unit])
+  context.strokeRect(0, 0, ...layer.size)
+  withArt(context, layer)
+  const [x, y, w, h] = cropRect(layer, tool === 'crop')
+  context.setLineDash([])
+  context.strokeStyle = '#dcff57'
+  context.strokeRect(x, y, w, h)
+  const points = handlePoints(layer, tool, unit)
+  if (tool === 'move') {
+    context.beginPath()
+    context.moveTo(0, y)
+    context.lineTo(...points[0])
+    context.stroke()
+  }
+  context.fillStyle = '#dcff57'
+  for (const [px, py] of points) {
+    context.fillRect(px - 4 * unit, py - 4 * unit, 8 * unit, 8 * unit)
+  }
+  context.restore()
+}
+
 export function render(
-  canvas: HTMLCanvasElement, profile: Profile, layers: Layer[], time: string, selection: Layer | undefined,
+  canvas: HTMLCanvasElement, profile: Profile, layers: Layer[], at: string, selected: Layer | undefined,
+  tool: EditTool, unit: number,
 ) {
   const context = canvas.getContext('2d')!
-  context.clearRect(0, 0, ...profile.canvas)
+  const [width, height] = profile.canvas
+  context.clearRect(0, 0, canvas.width, canvas.height)
+  context.save()
+  context.translate(margin, margin)
+  context.save()
+  context.beginPath()
+  context.rect(0, 0, width, height)
+  context.clip()
+  context.fillStyle = '#000'
+  context.fillRect(0, 0, width, height)
   for (const layer of layers) {
     if (!layer.visible) continue
     context.save()
-    layerTransform(context, layer, time, profile.center)
+    placeLayer(context, layer, at, profile.center)
     context.drawImage(sprite(layer), 0, 0)
     context.restore()
   }
-  if (!selection?.visible) return
-  const [width, height] = selection.size
-  const [x, y] = profile.center
-  context.save()
-  layerTransform(context, selection, time, profile.center)
-  context.strokeStyle = 'rgba(190, 173, 255, 0.8)'
-  context.lineWidth = 1
-  context.setLineDash([4, 5])
-  context.strokeRect(1, 1, width - 2, height - 2)
   context.restore()
-  context.strokeStyle = '#c6b6ff'
-  context.lineWidth = 1
-  context.beginPath()
-  context.moveTo(x - 8, y)
-  context.lineTo(x + 8, y)
-  context.moveTo(x, y - 8)
-  context.lineTo(x, y + 8)
-  context.stroke()
+  if (selected?.visible) {
+    guides(context, selected, profile.center, at, tool, unit)
+    const [x, y] = profile.center
+    context.strokeStyle = '#5ee6fd'
+    context.lineWidth = unit
+    context.beginPath()
+    context.moveTo(x - 8 * unit, y)
+    context.lineTo(x + 8 * unit, y)
+    context.moveTo(x, y - 8 * unit)
+    context.lineTo(x, y + 8 * unit)
+    context.stroke()
+  }
+  context.restore()
 }
 
-export function hitLayer(point: Pair, center: Pair, layers: Layer[], time: string): Layer | undefined {
+export function hitLayer(point: Pair, center: Pair, layers: Layer[], at: string, current: Layer | undefined) {
+  if (current?.visible) {
+    const [x, y] = toArt(point, center, current, at)
+    const [left, top, w, h] = cropRect(current, false)
+    if (x >= left && y >= top && x < left + w && y < top + h) return current
+  }
   return [...layers].reverse().find(layer => {
     if (!layer.visible) return false
-    const [x, y] = rotatePoint([point[0] - center[0], point[1] - center[1]], -handAngle(layer.id, time))
-    const column = Math.floor(x + center[0] - layer.origin[0])
-    const row = Math.floor(y + center[1] - layer.origin[1])
-    if (column < 0 || row < 0 || column >= layer.size[0] || row >= layer.size[1]) return false
-    return sprite(layer).getContext('2d')!.getImageData(column, row, 1, 1).data[3] > 16
+    const [x, y] = toLayer(point, center, layer, at)
+    if (x < 0 || y < 0 || x >= layer.size[0] || y >= layer.size[1]) return false
+    return sprite(layer).getContext('2d')!.getImageData(Math.floor(x), Math.floor(y), 1, 1).data[3] > 16
   })
 }

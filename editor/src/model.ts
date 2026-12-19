@@ -1,6 +1,9 @@
 export type Pair = [number, number]
-export type LayerId = 'background' | 'numbers' | 'letters' | 'hour' | 'minute' | 'second' | 'center'
+export type Rect = [number, number, number, number]
+export type LayerId = 'background' | 'ticks' | 'numbers' | 'letters' | 'hour' | 'minute' | 'second' | 'center'
 export type Fit = 'contain' | 'cover' | 'stretch'
+export type Geometry = 'standard' | 'wide'
+export type DialShape = 'circle' | 'ellipse' | 'square'
 
 export interface LayerDefinition {
   id: LayerId
@@ -14,6 +17,7 @@ export interface Profile {
   canvas: Pair
   center: Pair
   maxUpload: number
+  geometries: Record<Geometry, Partial<Record<LayerId, Pair>>>
   layers: LayerDefinition[]
 }
 
@@ -22,31 +26,91 @@ export interface Transform {
   y: number
   width: number
   height: number
-  fit: Fit
+  rotation: number
+  crop: Rect
   contrast: number
   saturation: number
 }
 
+export interface Art {
+  id: string
+  name: string
+  image: HTMLImageElement
+}
+
+export interface Library {
+  entries: Art[]
+  active: string | null
+  placements?: Record<string, { size: Pair; transform: Transform }>
+}
+
+export interface DialStyle {
+  shape: DialShape
+  radiusX: number
+  radiusY: number
+  angle: number
+  angles: Record<number, number>
+  color: string
+  majorColor: string
+  markWidth: number
+  markLength: number
+  majorWidth: number
+  majorLength: number
+  marks: 'every' | 'quarters'
+  font: string
+  fontSize: number
+  text: string
+  letters: 'line' | 'ring'
+}
+
 export interface Layer extends Omit<LayerDefinition, 'png'> {
-  source: HTMLImageElement
-  sourceName: string
   visible: boolean
   transform: Transform
+  libraries: Record<string, Library>
+  dial?: DialStyle
 }
 
 export const initialTime = '10:08:35'
+export const referenceTimes = ['00:00:00', '03:15:30', '06:30:45', initialTime]
 export const isHand = (id: LayerId) => id === 'hour' || id === 'minute' || id === 'second'
+export const customSize = (id: LayerId) => isHand(id) || id === 'center'
+export const fonts = [
+  { family: 'Geist Variable', label: 'Geist' },
+  { family: 'Georgia', label: 'Georgia' },
+  { family: 'Arial', label: 'Arial' },
+  { family: 'Courier New', label: 'Courier New' },
+]
+const emptyLibrary: Library = { entries: [], active: null }
+export const library = (layer: Layer, slot = 'main') => layer.libraries[slot] ?? emptyLibrary
+export const activeArt = (layer: Layer, slot = 'main') => {
+  const { entries, active } = library(layer, slot)
+  return entries.find(art => art.id === active)
+}
 
-export function fitSize(size: Pair, image: HTMLImageElement, fit: Fit): Pair {
+export function fitSize(size: Pair, image: Pick<HTMLImageElement, 'width' | 'height'>, fit: Fit): Pair {
   if (fit === 'stretch') return size
   const ratio = (fit === 'cover' ? Math.max : Math.min)(size[0] / image.width, size[1] / image.height)
   return [Math.max(1, Math.round(image.width * ratio)), Math.max(1, Math.round(image.height * ratio))]
 }
 
-export function defaultTransform(layer: Pick<Layer, 'id' | 'size'>, source: HTMLImageElement): Transform {
-  const fit = layer.id === 'background' ? 'cover' : 'contain'
-  const [width, height] = fitSize(layer.size, source, fit)
-  return { x: 0, y: 0, width, height, fit, saturation: 100, contrast: 100 }
+export function defaultTransform(layer: Pick<Layer, 'id' | 'size'>, source?: HTMLImageElement): Transform {
+  const [width, height] = source ? fitSize(layer.size, source, layer.id === 'background' ? 'cover' : 'contain') : layer.size
+  return { x: 0, y: 0, width, height, rotation: 0, crop: [0, 0, 0, 0], saturation: 100, contrast: 100 }
+}
+
+export function resizeLayer(layer: Layer, size: Pair, [x, y]: Pair): Layer {
+  return { ...layer, size, origin: [x - Math.floor(size[0] / 2), y - Math.floor(size[1] / 2)] }
+}
+
+function dialDefaults(id: LayerId): DialStyle | undefined {
+  if (!['numbers', 'letters', 'ticks'].includes(id)) return
+  return {
+    shape: 'square', radiusX: id === 'ticks' ? 178 : 140, radiusY: id === 'ticks' ? 210 : 166,
+    angle: 0, angles: {}, color: id === 'ticks' ? '#577074' : '#eaf6f2', majorColor: '#81e2d0',
+    markWidth: 1, markLength: 7, majorWidth: 3, majorLength: 13,
+    marks: 'every', font: 'Geist Variable', fontSize: id === 'numbers' ? 25 : 18,
+    text: 'ÓRBITA', letters: 'line',
+  }
 }
 
 export function handAngle(id: LayerId, at: string): number {
@@ -72,18 +136,21 @@ export function decodeImage(url: string): Promise<HTMLImageElement> {
   return image.decode().then(() => image)
 }
 
-export function loadLayer(definition: LayerDefinition): Promise<Layer> {
+export async function loadLayer(definition: LayerDefinition): Promise<Layer> {
   const { png, ...layer } = definition
-  return decodeImage(`data:image/png;base64,${png}`).then(source => ({
-    ...layer, source, sourceName: 'Arte de muestra', visible: true, transform: defaultTransform(layer, source),
-  }))
+  const image = await decodeImage('data:image/png;base64,' + png)
+  const dial = dialDefaults(layer.id)
+  return {
+    ...layer, visible: true, dial, transform: defaultTransform(layer),
+    libraries: { main: { entries: [{ id: 'sample', name: 'Arte de muestra', image }], active: dial ? null : 'sample' } },
+  }
 }
 
 export async function checkedResponse(response: Response): Promise<Response> {
   if (response.ok) return response
   const body = await response.json().catch(() => ({}))
-  throw new Error(body.error ?? `La operación falló (HTTP ${response.status}).`)
+  throw new Error(body.error ?? 'La operación falló (HTTP ' + response.status + ').')
 }
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
-export const formatSize = ([width, height]: Pair) => `${width} × ${height} px`
+export const formatSize = ([width, height]: Pair) => width + ' × ' + height + ' px'

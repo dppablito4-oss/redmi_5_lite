@@ -17,6 +17,7 @@ class Layer:
 CAP = NATIVE_GEOMETRY.cap_size
 LAYERS = (
     Layer("background", "Fondo", CANVAS),
+    Layer("ticks", "Marcas", CANVAS),
     Layer("numbers", "Números", CANVAS),
     Layer("letters", "Letras", CANVAS),
     *(Layer(hand.name, label, hand.size, (CENTER[0] - hand.pivot[0], CENTER[1] - hand.pivot[1]))
@@ -51,10 +52,11 @@ def example_images() -> dict[str, Image.Image]:
     draw.arc((29, 38, 381, 464), 28, 152, fill="#2a4e4f", width=2)
     draw.line((205, 132, 205, 369), fill="#1e3538")
     draw.line((88, 251, 322, 251), fill="#1e3538")
+    ticks = ImageDraw.Draw(images["ticks"])
     for step in range(60):
         major = step % 5 == 0
         angle = step * 6
-        draw.line(
+        ticks.line(
             (dial_point(angle, 164 if major else 171, 195 if major else 205),
              dial_point(angle, 177, 212)),
             fill="#91ccc3" if step % 15 == 0 else "#627a7a" if major else "#354e50",
