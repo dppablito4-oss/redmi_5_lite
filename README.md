@@ -58,4 +58,8 @@ watchfaces verify out/candidate/analog-smoke.bin out/analog-smoke/analog-smoke.f
 
 ## Instalación manual
 
-El [catálogo](bins/README.md#instalación-con-gadgetbridge) reúne los pasos de instalación y el SHA-256 de cada BIN. Para validar un diseño nuevo, registra el modelo y el firmware, y verifica en el reloj la hora, el movimiento de las agujas, el despertar de la pantalla y la sincronización. [Guía técnica](docs/TECHNICAL.md).
+El [catálogo](bins/README.md#instalación-con-gadgetbridge) reúne los pasos de instalación y el SHA-256 de cada BIN.
+
+> **Truco con Gadgetbridge y Mi Fitness:** si Gadgetbridge no detecta el reloj o se queda en «Esperando reconexión», suele ser porque Mi Fitness sigue activa en segundo plano. Fuerza la detención de Mi Fitness (**Ajustes → Aplicaciones → Mi Fitness → Forzar detención**) y vuelve a conectar desde Gadgetbridge.
+
+Para validar un diseño nuevo, registra el modelo y el firmware, y verifica en el reloj la hora, el movimiento de las agujas, el despertar de la pantalla y la sincronización. [Guía técnica](docs/TECHNICAL.md).

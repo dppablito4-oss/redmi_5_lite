@@ -12,9 +12,11 @@ Estos BIN se instalaron y probaron en un **Redmi Watch 5 Lite con firmware 5.2.1
 
 1. Comprueba en el reloj que tienes un **Redmi Watch 5 Lite** con firmware **5.2.154**.
 2. Abre el enlace **BIN** de la esfera y usa **Download raw file** en GitHub para guardarlo en **Descargas** del teléfono.
-3. Abre Gadgetbridge y confirma que el reloj figura como **Conectado**. Si se queda en «Esperando reconexión» después de usar Mi Fitness, forzar la detención de Mi Fitness desde **Ajustes → Aplicaciones** liberó la conexión durante las pruebas de este proyecto.
+3. Abre Gadgetbridge y confirma que el reloj figura como **Conectado** (si no conecta, mira el truco de abajo).
 4. Desde **Descargas**, abre el BIN con **Instalador de FW/App** de Gadgetbridge. Comprueba el nombre de la esfera y el dispositivo antes de pulsar **Instalar**.
 5. Al terminar, mira la hora, el movimiento del segundero y el comportamiento al apagar y despertar la pantalla.
+
+> **Truco si Gadgetbridge no conecta:** Gadgetbridge no detecta si **Mi Fitness** sigue activa en segundo plano reteniendo el reloj. Si se queda en «Esperando reconexión» o no reconoce el reloj, ve a **Ajustes → Aplicaciones → Mi Fitness → Forzar detención** y luego vuelve a conectar desde Gadgetbridge.
 
 Si estás usando ADB desde una PC, también puedes copiar el archivo a Descargas y comparar su hash con el manifiesto. Este ejemplo usa Abismo Carmesí.
 
