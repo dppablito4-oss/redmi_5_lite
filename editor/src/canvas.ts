@@ -1,5 +1,6 @@
+import { renderDataPanelsCanvas, renderDataValuesCanvas } from './data'
 import { drawDial } from './dial'
-import { activeArt, handAngle, type Layer, type Pair, type Profile, type Rect } from './model'
+import { activeArt, handAngle, isData, isHand, type Layer, type Pair, type Profile, type Rect } from './model'
 
 export const margin = 74
 export type EditTool = 'move' | 'crop'
@@ -155,16 +156,46 @@ export function render(
   context.clip()
   context.fillStyle = '#000'
   context.fillRect(0, 0, width, height)
-  for (const layer of layers) {
-    if (!layer.visible) continue
+  const drawLayer = (layer: Layer) => {
+    if (!layer.visible || isData(layer.id)) return
     context.save()
     placeLayer(context, layer, at, profile.center)
     context.drawImage(sprite(layer), 0, 0)
     context.restore()
   }
+  const dataLayer = layers.find(layer => isData(layer.id))
+  for (const layer of layers) {
+    if (!isHand(layer.id) && layer.id !== 'center' && !isData(layer.id)) drawLayer(layer)
+  }
+  if (dataLayer?.visible) {
+    context.drawImage(renderDataPanelsCanvas(dataLayer, profile.complications), 0, 0)
+    if (!dataLayer.data?.aboveHands) {
+      context.drawImage(renderDataValuesCanvas(dataLayer, profile.complications), 0, 0)
+    }
+  }
+  for (const layer of layers) {
+    if (isHand(layer.id)) drawLayer(layer)
+  }
+  if (dataLayer?.visible && dataLayer.data?.aboveHands) {
+    context.drawImage(renderDataValuesCanvas(dataLayer, profile.complications), 0, 0)
+  }
+  for (const layer of layers) {
+    if (layer.id === 'center') drawLayer(layer)
+  }
   context.restore()
   if (selected?.visible) {
-    guides(context, selected, profile.center, at, tool, unit)
+    if (isData(selected.id)) {
+      context.save()
+      context.strokeStyle = '#5ee6fd'
+      context.lineWidth = unit
+      context.setLineDash([4 * unit, 4 * unit])
+      for (const [left, top, right, bottom] of profile.complications.panels) {
+        context.strokeRect(left, top, right - left, bottom - top)
+      }
+      context.restore()
+    } else {
+      guides(context, selected, profile.center, at, tool, unit)
+    }
     const [x, y] = profile.center
     context.strokeStyle = '#5ee6fd'
     context.lineWidth = unit
@@ -179,13 +210,13 @@ export function render(
 }
 
 export function hitLayer(point: Pair, center: Pair, layers: Layer[], at: string, current: Layer | undefined) {
-  if (current?.visible) {
+  if (current?.visible && !isData(current.id)) {
     const [x, y] = toArt(point, center, current, at)
     const [left, top, w, h] = cropRect(current, false)
     if (x >= left && y >= top && x < left + w && y < top + h) return current
   }
   return [...layers].reverse().find(layer => {
-    if (!layer.visible) return false
+    if (!layer.visible || isData(layer.id)) return false
     const [x, y] = toLayer(point, center, layer, at)
     if (x < 0 || y < 0 || x >= layer.size[0] || y >= layer.size[1]) return false
     return sprite(layer).getContext('2d')!.getImageData(Math.floor(x), Math.floor(y), 1, 1).data[3] > 16

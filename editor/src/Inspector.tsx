@@ -1,7 +1,7 @@
 import { Crop, ImagePlus, Link2, SlidersHorizontal, Type } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { EditTool } from './canvas'
-import { activeArt, clamp, customSize, fitSize, formatSize, library, type DialStyle,
+import { activeArt, clamp, customSize, fitSize, formatSize, isData, library, type DataStyle, type DialStyle,
   type Fit, type Layer, type Pair, type Profile, type Rect, type Transform } from './model'
 
 function NumberField({ label, value, min, max, unit = 'px', onChange }: {
@@ -130,16 +130,18 @@ function slots(layer: Layer): [string, string][] {
 }
 
 export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
-  onImport, onChoose, fonts, onFont }: {
+  onData, onToggleVisible, onImport, onChoose, fonts, onFont }: {
   layer: Layer; profile: Profile; working: boolean; tool: EditTool; setTool: (tool: EditTool) => void
   onEdit: (update: Partial<Transform>) => void; onSize: (size: Pair) => void; onReset: () => void
-  onDial: (update: Partial<DialStyle>) => void; onImport: (slot: string, files: File[]) => void
+  onDial: (update: Partial<DialStyle>) => void; onData: (update: Partial<DataStyle>) => void
+  onToggleVisible: () => void; onImport: (slot: string, files: File[]) => void
   onChoose: (slot: string, id: string | null) => void; fonts: { family: string; label: string }[]
   onFont: (file: File) => void
 }) {
   const [tab, setTab] = useState<'art' | 'transform' | 'dial'>('art')
   const [selectedSlot, setSlot] = useState('main')
   const input = useRef<HTMLInputElement>(null)
+  const fontInput = useRef<HTMLInputElement>(null)
   const source = activeArt(layer)
   const { transform, size } = layer
   const canvasSize = profile.canvas
@@ -149,6 +151,60 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
   const slot = options.some(([id]) => id === selectedSlot) ? selectedSlot : 'main'
   const collection = library(layer, slot)
   const canGenerate = slot !== 'main' || layer.dial !== undefined
+
+  if (isData(layer.id) && layer.data) {
+    const data = layer.data
+    return <aside className="inspector panel" aria-label="Propiedades de capa">
+      <div className="panel-heading inspector-heading">
+        <div><h2>{layer.label}</h2><p>Fecha · Pasos · Kcal</p></div>
+      </div>
+      <div className="inspector-body">
+        <section className="property-section">
+          <h3>Indicadores</h3>
+          <label className="checkbox-field">
+            <input type="checkbox" checked={layer.visible} onChange={onToggleVisible} />
+            <span>Activar fecha, día, pasos y calorías</span>
+          </label>
+          <label className="checkbox-field">
+            <input type="checkbox" checked={data.aboveHands}
+              onChange={event => onData({ aboveHands: event.currentTarget.checked })} />
+            <span>Mostrar valores sobre las agujas</span>
+          </label>
+          <p className="property-note">Posiciones fijas verificadas para FW 5.2.154: fecha y día (18/12 · VIE) arriba; pasos y calorías abajo.</p>
+        </section>
+        <section className="property-section">
+          <h3>Tipografía</h3>
+          <label className="wide-field"><span>Fuente</span><select aria-label="Fuente" value={data.font}
+            onChange={event => onData({ font: event.currentTarget.value })}>
+            {fonts.map(font => <option value={font.family} key={font.family}>{font.label}</option>)}
+          </select></label>
+          <button className="secondary-button font-button" type="button" onClick={() => fontInput.current?.click()}>
+            <Type size={14} /> Cargar fuente
+          </button>
+          <input type="file" ref={fontInput} hidden aria-label="Archivo de fuente" accept=".ttf,.otf,.woff,.woff2"
+            onChange={event => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (file) onFont(file)
+            }} />
+          <ColorField label="Color de valores" color={data.valueColor} onChange={valueColor => onData({ valueColor })} />
+          <ColorField label="Color de etiquetas" color={data.labelColor} onChange={labelColor => onData({ labelColor })} />
+        </section>
+        <section className="property-section">
+          <h3>Recuadros</h3>
+          <label className="checkbox-field">
+            <input type="checkbox" checked={data.showPanels}
+              onChange={event => onData({ showPanels: event.currentTarget.checked })} />
+            <span>Mostrar recuadros de fondo</span>
+          </label>
+          {data.showPanels && <>
+            <ColorField label="Fondo del recuadro" color={data.panelFill} onChange={panelFill => onData({ panelFill })} />
+            <ColorField label="Borde del recuadro" color={data.panelBorder} onChange={panelBorder => onData({ panelBorder })} />
+          </>}
+        </section>
+      </div>
+    </aside>
+  }
 
   function fit(fitMode: Fit) {
     if (!source) return

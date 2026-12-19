@@ -17,7 +17,7 @@ Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj
 
 ## Editor visual (prueba experimental)
 
-Solo una prueba, fuera del flujo oficial; ver [AGENTS.md](AGENTS.md). [Esfera Studio](editor/README.md) permite ajustar ocho capas, distribuir números y marcas en el dial y exportar recursos PNG o un FPRJ con agujas estándar o anchas.
+Solo una prueba, fuera del flujo oficial; ver [AGENTS.md](AGENTS.md). [Esfera Studio](editor/README.md) permite ajustar ocho capas de arte más la capa nativa `Datos` (fecha, día, pasos y calorías activas), distribuir números y marcas en el dial, hacer zoom con `Ctrl + rueda`, generar el ID automáticamente desde el nombre y exportar capas PNG, un FPRJ (`PROJECT_OK`) o un `.bin` compilado localmente (`VALIDATION_OK` vía `build_native`).
 
 ## Python 3.12
 

@@ -1,13 +1,22 @@
 import base64
 import http.client
 import io
+import json
 import threading
 import zipfile
 
 import pytest
 from PIL import Image, ImageDraw
 
-from watchfaces.editor import EditorServer, export, png_bytes, prepare_import
+from watchfaces.editor import (
+    CompilerConfig,
+    EditorServer,
+    compiler_status,
+    export,
+    export_artifact,
+    png_bytes,
+    prepare_import,
+)
 from watchfaces.editor_assets import example_images
 from watchfaces.validate import validate_previews, validate_project
 
@@ -114,3 +123,205 @@ def test_server_only_answers_the_local_editor_and_stays_inside_dist(tmp_path):
             assert status("GET", "/assets/..%2f..%2fsecret.txt") == 404
         finally:
             server.shutdown()
+
+
+
+def test_missing_compiler_reports_unavailable_and_returns_503(tmp_path):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("ok", encoding="utf-8")
+    compiler = CompilerConfig(
+        compiler_dir=tmp_path / "no-compiler",
+        toolkit_dir=tmp_path / "no-toolkit",
+        builds_dir=tmp_path / "builds",
+    )
+    status = compiler_status(compiler)
+    assert status["available"] is False
+    assert status["reason"]
+
+    layers = {key: encoded(image) for key, image in example_images().items()}
+    body = json.dumps({
+        "mode": "bin",
+        "geometry": "standard",
+        "title": "Orbita",
+        "faceId": "746000001",
+        "layers": layers,
+    }).encode("utf-8")
+
+    with EditorServer(0, dist, compiler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+            connection.putrequest("POST", "/api/export", skip_host=True)
+            connection.putheader("Host", server.host)
+            connection.putheader("Content-Type", "application/json")
+            connection.putheader("Content-Length", str(len(body)))
+            connection.endheaders()
+            connection.send(body)
+            response = connection.getresponse()
+            error = json.loads(response.read())
+            connection.close()
+            assert response.status == 503
+            assert error["error"]
+            assert not compiler.builds_dir.exists()
+        finally:
+            server.shutdown()
+
+
+def test_export_artifact_bin_invokes_build_native_and_sets_headers(tmp_path, monkeypatch):
+    from watchfaces import editor as editor_module
+
+    fake_bin_content = b"FAKE_VALIDATED_BIN_BYTES"
+    seen = {}
+
+    def fake_build_native(compiler_dir, toolkit_dir, output, face_id, wine=None, launcher=None, *,
+                          source_images=None, title=None, wide_hands=False, **kwargs):
+        seen["compiler_dir"] = compiler_dir
+        seen["toolkit_dir"] = toolkit_dir
+        seen["face_id"] = face_id
+        seen["title"] = title
+        seen["wide_hands"] = wide_hands
+        seen["files"] = sorted(path.name for path in source_images.glob("*.png"))
+        output.mkdir(parents=True, exist_ok=False)
+        bin_path = output / "analog-smoke-native.bin"
+        bin_path.write_bytes(fake_bin_content)
+        return bin_path
+
+    monkeypatch.setattr(editor_module, "compiler_status", lambda _cfg: {"available": True})
+    monkeypatch.setattr(editor_module, "build_native", fake_build_native)
+
+    compiler = CompilerConfig(
+        compiler_dir=tmp_path / "easyface",
+        toolkit_dir=tmp_path / "toolkit",
+        builds_dir=tmp_path / "builds",
+    )
+    layers = {key: encoded(image) for key, image in example_images().items()}
+    data, media_type, headers = export_artifact({
+        "mode": "bin",
+        "geometry": "standard",
+        "title": "Orbita",
+        "faceId": "746000123",
+        "layers": layers,
+    }, compiler)
+
+    assert data == fake_bin_content
+    assert media_type == "application/octet-stream"
+    assert headers["X-Watchface-Status"] == "VALIDATION_OK"
+    assert headers["X-Watchface-Id"] == "746000123"
+    assert len(headers["X-Watchface-Sha256"]) == 64
+    assert seen["face_id"] == "746000123"
+    assert seen["title"] == "Orbita"
+    assert seen["wide_hands"] is False
+    assert seen["files"] == ["background.png", "center.png", "hour.png", "minute.png", "second.png"]
+
+
+
+def _sample_glyphs() -> dict[str, str]:
+    from watchfaces.complications import DIGIT_SIZE, DIGITS, WEEKDAY_SIZE, WEEKDAYS
+
+    glyphs: dict[str, str] = {}
+    for name in DIGITS:
+        img = Image.new("RGBA", DIGIT_SIZE, (0, 0, 0, 0))
+        img.putpixel((DIGIT_SIZE[0] // 2, DIGIT_SIZE[1] // 2), (240, 240, 240, 255))
+        glyphs[name] = encoded(img)
+    for name in WEEKDAYS:
+        img = Image.new("RGBA", WEEKDAY_SIZE, (0, 0, 0, 0))
+        img.putpixel((WEEKDAY_SIZE[0] // 2, WEEKDAY_SIZE[1] // 2), (240, 240, 240, 255))
+        glyphs[name] = encoded(img)
+    return glyphs
+
+
+@pytest.mark.parametrize("data_above_hands", [False, True])
+def test_export_project_with_complications_validates_widgets_and_previews(tmp_path, data_above_hands):
+    from xml.etree import ElementTree as ET
+
+    images = example_images()
+    panels = Image.new("RGBA", (410, 502), (0, 0, 0, 0))
+    panels.putpixel((150, 112), (20, 40, 50, 255))
+    payload = {
+        "mode": "project",
+        "geometry": "standard",
+        "title": "Orbita Data",
+        "faceId": "746000456",
+        "layers": {key: encoded(image) for key, image in images.items()},
+        "complications": True,
+        "dataAboveHands": data_above_hands,
+        "dataPanels": encoded(panels),
+        "glyphs": _sample_glyphs(),
+    }
+    with zipfile.ZipFile(io.BytesIO(export(payload))) as archive:
+        archive.extractall(tmp_path)
+
+    project = tmp_path / "analog-smoke.fprj"
+    assert validate_project(project) == "746000456"
+    validate_previews(tmp_path, native=True, complications=True, data_above_hands=data_above_hands)
+    screen = ET.parse(project).find("Screen")
+    for name in ("DataDay", "DataMonth", "DataWeekday", "DataSteps", "DataCalories"):
+        assert screen.find(f"Widget[@Name='{name}']") is not None
+
+
+def test_export_complications_rejects_missing_or_wrong_size_glyphs():
+    images = example_images()
+    layers = {key: encoded(image) for key, image in images.items()}
+    with pytest.raises(ValueError, match="glifos"):
+        export({
+            "mode": "project",
+            "title": "Orbita Data",
+            "faceId": "746000456",
+            "layers": layers,
+            "complications": True,
+        })
+
+    bad_glyphs = _sample_glyphs()
+    bad_glyphs["data-0.png"] = encoded(Image.new("RGBA", (10, 10), (0, 0, 0, 0)))
+    with pytest.raises(ValueError, match="data-0.png"):
+        export({
+            "mode": "project",
+            "title": "Orbita Data",
+            "faceId": "746000456",
+            "layers": layers,
+            "complications": True,
+            "glyphs": bad_glyphs,
+        })
+
+
+def test_export_artifact_bin_with_complications_forwards_flags_and_22_pngs(tmp_path, monkeypatch):
+    from watchfaces import editor as editor_module
+
+    seen = {}
+
+    def fake_build_native(compiler_dir, toolkit_dir, output, face_id, wine=None, launcher=None, *,
+                          source_images=None, title=None, wide_hands=False,
+                          complications=False, data_above_hands=False, **kwargs):
+        seen["complications"] = complications
+        seen["data_above_hands"] = data_above_hands
+        seen["count"] = len(list(source_images.glob("*.png")))
+        output.mkdir(parents=True, exist_ok=False)
+        bin_path = output / "analog-smoke-native.bin"
+        bin_path.write_bytes(b"COMPLICATIONS_BIN")
+        return bin_path
+
+    monkeypatch.setattr(editor_module, "compiler_status", lambda _cfg: {"available": True})
+    monkeypatch.setattr(editor_module, "build_native", fake_build_native)
+
+    compiler = CompilerConfig(
+        compiler_dir=tmp_path / "easyface",
+        toolkit_dir=tmp_path / "toolkit",
+        builds_dir=tmp_path / "builds",
+    )
+    layers = {key: encoded(image) for key, image in example_images().items()}
+    data, media_type, headers = export_artifact({
+        "mode": "bin",
+        "geometry": "standard",
+        "title": "Orbita Data",
+        "faceId": "746000789",
+        "layers": layers,
+        "complications": True,
+        "dataAboveHands": True,
+        "glyphs": _sample_glyphs(),
+    }, compiler)
+
+    assert data == b"COMPLICATIONS_BIN"
+    assert media_type == "application/octet-stream"
+    assert headers["X-Watchface-Status"] == "VALIDATION_OK"
+    assert seen == {"complications": True, "data_above_hands": True, "count": 22}

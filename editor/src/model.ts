@@ -1,6 +1,6 @@
 export type Pair = [number, number]
 export type Rect = [number, number, number, number]
-export type LayerId = 'background' | 'ticks' | 'numbers' | 'letters' | 'hour' | 'minute' | 'second' | 'center'
+export type LayerId = 'background' | 'ticks' | 'numbers' | 'letters' | 'data' | 'hour' | 'minute' | 'second' | 'center'
 export type Fit = 'contain' | 'cover' | 'stretch'
 export type Geometry = 'standard' | 'wide'
 export type DialShape = 'circle' | 'ellipse' | 'square'
@@ -13,11 +13,41 @@ export interface LayerDefinition {
   png: string
 }
 
+export interface ComplicationNumberSpec {
+  name: string
+  position: Pair
+  count: number
+  preview: string
+}
+
+export interface ComplicationsSpec {
+  digitSize: Pair
+  weekdaySize: Pair
+  weekdayPosition: Pair
+  weekdayPreview: string
+  weekdays: string[]
+  panels: Rect[]
+  labels: { text: string; x: number; y: number }[]
+  numbers: ComplicationNumberSpec[]
+}
+
+export interface DataStyle {
+  aboveHands: boolean
+  showPanels: boolean
+  font: string
+  valueColor: string
+  labelColor: string
+  panelFill: string
+  panelBorder: string
+}
+
 export interface Profile {
   canvas: Pair
   center: Pair
   maxUpload: number
+  compiler: { available: boolean; reason?: string }
   geometries: Record<Geometry, Partial<Record<LayerId, Pair>>>
+  complications: ComplicationsSpec
   layers: LayerDefinition[]
 }
 
@@ -68,11 +98,13 @@ export interface Layer extends Omit<LayerDefinition, 'png'> {
   transform: Transform
   libraries: Record<string, Library>
   dial?: DialStyle
+  data?: DataStyle
 }
 
 export const initialTime = '10:08:35'
 export const referenceTimes = ['00:00:00', '03:15:30', '06:30:45', initialTime]
 export const isHand = (id: LayerId) => id === 'hour' || id === 'minute' || id === 'second'
+export const isData = (id: LayerId) => id === 'data'
 export const customSize = (id: LayerId) => isHand(id) || id === 'center'
 export const fonts = [
   { family: 'Geist Variable', label: 'Geist' },
@@ -146,6 +178,27 @@ export async function loadLayer(definition: LayerDefinition): Promise<Layer> {
   }
 }
 
+export function createDataLayer(canvas: Pair): Layer {
+  return {
+    id: 'data',
+    label: 'Datos',
+    size: canvas,
+    origin: [0, 0],
+    visible: false,
+    transform: defaultTransform({ id: 'data', size: canvas }),
+    libraries: { main: emptyLibrary },
+    data: {
+      aboveHands: true,
+      showPanels: true,
+      font: 'Geist Variable',
+      valueColor: '#eaf6f2',
+      labelColor: '#91ccc3',
+      panelFill: '#0e171a',
+      panelBorder: '#2c494d',
+    },
+  }
+}
+
 export async function checkedResponse(response: Response): Promise<Response> {
   if (response.ok) return response
   const body = await response.json().catch(() => ({}))
@@ -154,3 +207,17 @@ export async function checkedResponse(response: Response): Promise<Response> {
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 export const formatSize = ([width, height]: Pair) => width + ' × ' + height + ' px'
+
+export function faceIdForTitle(title: string): string {
+  const normalized = title.trim().toLowerCase()
+  let hash = 0x811c9dc5
+  for (let index = 0; index < normalized.length; index++) {
+    hash ^= normalized.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return '746' + String(hash % 1_000_000).padStart(6, '0')
+}
+
+export function slugForTitle(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'esfera'
+}

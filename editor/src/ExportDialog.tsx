@@ -1,18 +1,25 @@
 import { ArrowDownToLine, X } from 'lucide-react'
 import { useState, type FormEvent, type RefObject } from 'react'
 import { sprite } from './canvas'
-import { checkedResponse, formatSize, type Geometry, type Layer, type Profile } from './model'
+import { renderComplicationGlyphs, renderDataPanelsCanvas } from './data'
+import { checkedResponse, faceIdForTitle, formatSize, isData, slugForTitle, type Geometry, type Layer, type Profile } from './model'
+
+type ExportMode = 'bin' | 'project' | 'png'
 
 export function ExportDialog({ profile, layers, dialog, blocked, onSuccess }: {
   profile: Profile; layers: Layer[]; dialog: RefObject<HTMLDialogElement | null>; blocked: boolean
   onSuccess: (message: string) => void
 }) {
-  const [mode, setMode] = useState<'project' | 'png'>('project')
+  const compilerReady = profile.compiler.available
+  const [mode, setMode] = useState<ExportMode>(compilerReady ? 'bin' : 'project')
   const [geometry, setGeometry] = useState<Geometry | undefined>()
   const [title, setTitle] = useState('Orbita')
-  const [faceId, setFaceId] = useState(() => String(746000000 + Math.floor(Math.random() * 1000000)))
+  const [customId, setCustomId] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
+  const faceId = customId ?? faceIdForTitle(title)
+  const dataLayer = layers.find(layer => isData(layer.id))
+  const complications = Boolean(dataLayer?.visible && dataLayer.data)
   const wantsWide = layers.some(layer => profile.geometries.standard[layer.id]?.some((value, index) => layer.size[index] > value))
   const selected = geometry ?? (wantsWide ? 'wide' : 'standard')
   const sizes = profile.geometries[selected]
@@ -23,23 +30,39 @@ export function ExportDialog({ profile, layers, dialog, blocked, onSuccess }: {
     setExporting(true)
     setError('')
     try {
-      const images = Object.fromEntries(layers.map(layer => [
+      const cleanTitle = title.trim()
+      const slug = slugForTitle(cleanTitle)
+      const images = Object.fromEntries(layers.filter(layer => !isData(layer.id)).map(layer => [
         layer.id, sprite(layer).toDataURL('image/png').split(',')[1],
       ]))
+      const body: Record<string, unknown> = {
+        mode, geometry: selected, title: cleanTitle, faceId, layers: images,
+        hidden: layers.filter(layer => !layer.visible && !isData(layer.id)).map(layer => layer.id),
+      }
+      if (complications && dataLayer?.data) {
+        body.complications = true
+        body.dataAboveHands = dataLayer.data.aboveHands
+        body.dataPanels = renderDataPanelsCanvas(dataLayer, profile.complications).toDataURL('image/png').split(',')[1]
+        body.glyphs = renderComplicationGlyphs(dataLayer, profile.complications)
+      }
       const response = await checkedResponse(await fetch('/api/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode, geometry: selected, title: title.trim(), faceId, layers: images,
-          hidden: layers.filter(layer => !layer.visible).map(layer => layer.id) }),
+        body: JSON.stringify(body),
       }))
+      const sha = response.headers.get('X-Watchface-Sha256')
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement('a')
       link.href = url
-      link.download = mode === 'project' ? 'esfera-' + faceId + '.zip' : 'capas-esfera.zip'
+      link.download = mode === 'bin'
+        ? slug + '-' + faceId + '.bin'
+        : mode === 'project' ? slug + '-' + faceId + '.zip' : 'capas-' + slug + '.zip'
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       dialog.current?.close()
-      onSuccess(mode === 'project' ? 'PROJECT_OK · FPRJ descargado' : 'Capas PNG descargadas')
+      onSuccess(mode === 'bin'
+        ? 'VALIDATION_OK · BIN descargado' + (sha ? ' · SHA-256 ' + sha.slice(0, 12) : '')
+        : mode === 'project' ? 'PROJECT_OK · FPRJ descargado' : 'Capas PNG descargadas')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No se pudo preparar la descarga.')
     } finally {
@@ -56,15 +79,22 @@ export function ExportDialog({ profile, layers, dialog, blocked, onSuccess }: {
       </div>
       <fieldset disabled={exporting || blocked}>
         <legend>Formato</legend>
+        <label className="export-choice"><input type="radio" name="format" checked={mode === 'bin'}
+          disabled={!compilerReady} onChange={() => { setMode('bin'); setError('') }} />
+          <span><strong>BIN para reloj (.bin)</strong>
+            <small>{compilerReady
+              ? 'Compila con EasyFace 4.51 y valida (VALIDATION_OK)'
+              : 'No disponible: ' + (profile.compiler.reason ?? 'faltan herramientas locales')}</small></span>
+        </label>
         <label className="export-choice"><input type="radio" name="format" checked={mode === 'project'}
           onChange={() => { setMode('project'); setError('') }} />
-          <span><strong>Proyecto FPRJ</strong><small>Proyecto nativo, recursos y vistas previas</small></span>
+          <span><strong>Proyecto FPRJ (.zip)</strong><small>Proyecto nativo, recursos y vistas previas (PROJECT_OK)</small></span>
         </label>
         <label className="export-choice"><input type="radio" name="format" checked={mode === 'png'}
           onChange={() => { setMode('png'); setError('') }} />
-          <span><strong>Capas PNG</strong><small>Incluye las capas ocultas y sus tamaños de edición</small></span>
+          <span><strong>Capas PNG (.zip)</strong><small>Incluye las capas ocultas y sus tamaños de edición</small></span>
         </label>
-        {mode === 'project' && <>
+        {mode !== 'png' && <>
           <label className="wide-field export-profile"><span>Perfil de agujas</span>
             <select value={selected} onChange={event => { setGeometry(event.currentTarget.value as Geometry); setError('') }}>
               <option value="standard">Estándar</option><option value="wide">Ancho</option>
@@ -74,18 +104,30 @@ export function ExportDialog({ profile, layers, dialog, blocked, onSuccess }: {
               <dt>{['Horario', 'Minutero', 'Segundero', 'Tapa'][index]}</dt><dd>{formatSize(sizes[id]!)}</dd>
             </div>)}
           </dl>
-          <p className="export-advice">El FPRJ comprueba que todo el arte cabe en este perfil. Las marcas, números y letras se integran al fondo.</p>
+          <p className="export-advice">
+            {mode === 'bin'
+              ? 'Compila y valida el BIN localmente. Los logs y validation.json se guardan en out/editor-builds/.'
+              : 'El FPRJ comprueba que todo el arte cabe en este perfil. Las marcas, números y letras se integran al fondo.'}
+          </p>
+          {complications && dataLayer?.data && (
+            <p className="export-advice">
+              Indicadores incluidos: fecha, día, pasos y kcal ({dataLayer.data.aboveHands ? 'sobre las agujas' : 'bajo las agujas'}).
+            </p>
+          )}
           <div className="export-fields">
             <label>Nombre sin tildes<input value={title} required maxLength={23} pattern="[ -~]{1,23}"
-              onChange={event => setTitle(event.currentTarget.value)} /></label>
-            <label>ID de la esfera<input required inputMode="numeric" pattern="[0-9]{9}" maxLength={9}
-              value={faceId} onChange={event => setFaceId(event.currentTarget.value)} /></label>
+              onChange={event => { setTitle(event.currentTarget.value); setCustomId(null) }} /></label>
+            <label>ID de la esfera (auto)<input required inputMode="numeric" pattern="[0-9]{9}" maxLength={9}
+              value={faceId} onChange={event => setCustomId(event.currentTarget.value)}
+              onBlur={() => { if (!customId?.trim()) setCustomId(null) }} /></label>
           </div>
         </>}
       </fieldset>
       {error && <p role="alert" className="error-text">{error}</p>}
       <button className="primary-button full" type="submit" disabled={exporting || blocked}>
-        <ArrowDownToLine size={17} /> {exporting ? 'Preparando descarga…' : 'Descargar ZIP'}
+        <ArrowDownToLine size={17} /> {mode === 'bin'
+          ? (exporting ? 'Compilando BIN…' : 'Compilar y descargar BIN')
+          : (exporting ? 'Preparando descarga…' : 'Descargar ZIP')}
       </button>
     </form>
   </dialog>

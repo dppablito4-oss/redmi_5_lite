@@ -34,6 +34,10 @@ NUMBERS = (
     Number("DataCalories", "823", (223, 382), 5, True, "318"),
 )
 WEEKDAY_POSITION = (170, 147)
+PANELS = ((149, 111, 261, 176), (108, 359, 196, 406), (214, 359, 302, 406))
+PANEL_LABELS = (("/", 205, 131), ("PASOS", 152, 374), ("KCAL", 258, 374))
+WEEKDAY_LABELS = ("DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB")
+WEEKDAY_PREVIEW_INDEX = 5
 SOURCES = tuple(number.source for number in NUMBERS) + ("2012",)
 # EasyFace resolves Alignment=1 to the midpoint of the numerical layer in the BIN.
 DATA_ANCHORS = tuple((number.position[0] + number.size[0] // 2, number.position[1])
@@ -67,18 +71,18 @@ def write_widgets(screen: ET.Element) -> None:
 
 
 def draw_panels(draw, scale: int, font_path: Path, fill: str, border: str, ink: str) -> None:
-    for left, top, right, bottom in ((149, 111, 261, 176), (108, 359, 196, 406), (214, 359, 302, 406)):
+    for left, top, right, bottom in PANELS:
         draw.rounded_rectangle(tuple(value * scale for value in (left, top, right, bottom)),
                                radius=8 * scale, fill=fill, outline=border, width=scale)
     font = ImageFont.truetype(str(font_path), 13 * scale)
-    for text, x, y in (("/", 205, 131), ("PASOS", 152, 374), ("KCAL", 258, 374)):
+    for text, x, y in PANEL_LABELS:
         draw.text((x * scale, y * scale), text, font=font, anchor="mm", fill=ink)
 
 
 def write_glyphs(directory: Path, font_path: Path, ink: str) -> None:
     for size, points, names, labels in (
         (DIGIT_SIZE, 18, DIGITS, "0123456789"),
-        (WEEKDAY_SIZE, 14, WEEKDAYS, ("DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB")),
+        (WEEKDAY_SIZE, 14, WEEKDAYS, WEEKDAY_LABELS),
     ):
         width, height = size
         font = ImageFont.truetype(str(font_path), points * 3)
@@ -99,4 +103,4 @@ def render_data(canvas: Image.Image, directory: Path) -> None:
         left = x + (number.count - len(number.preview)) * step // 2
         for index, digit in enumerate(number.preview):
             canvas.alpha_composite(read_png(directory / DIGITS[int(digit)]), (left + index * step, y))
-    canvas.alpha_composite(read_png(directory / WEEKDAYS[5]), WEEKDAY_POSITION)
+    canvas.alpha_composite(read_png(directory / WEEKDAYS[WEEKDAY_PREVIEW_INDEX]), WEEKDAY_POSITION)

@@ -192,6 +192,8 @@ small { font-size: 11px; }
 .color-field { grid-template-columns: 1fr 28px auto; align-items: center; }
 .color-field input { width: 28px; height: 24px; padding: 1px; border: 1px solid var(--line); border-radius: 4px; background: var(--control); }
 .color-field code { font: 10px var(--mono); }
+.checkbox-field { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #cad0df; cursor: pointer; }
+.checkbox-field input { accent-color: var(--accent); margin: 0; }
 .mark-fields { display: grid; gap: 8px; }
 .slider { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px;
   color: #cad0df; font-size: 12px; }
@@ -219,6 +221,7 @@ small { font-size: 11px; }
   border-radius: 6px; margin-bottom: 6px; cursor: pointer;
 }
 .export-choice:has(:checked) { border-color: #65712e; background: #242b15; }
+.export-choice:has(:disabled) { opacity: .55; cursor: not-allowed; }
 .export-choice input { accent-color: var(--accent); }
 .export-choice strong, .export-choice small { display: block; font-size: 13px; }
 .export-choice small { margin-top: 2px; color: #bac1d3; font-size: 11px; }

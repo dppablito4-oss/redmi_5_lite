@@ -1,7 +1,7 @@
 import { Crop, Eye, Focus, Minus, Move, Pause, Play, Plus } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { handlePoints, hitLayer, margin, render, rotatePoint, toArt, type EditTool } from './canvas'
-import { activeArt, clamp, formatSize, handAngle, initialTime, nextSecond, referenceTimes,
+import { activeArt, clamp, formatSize, handAngle, initialTime, isData, nextSecond, referenceTimes,
   type Layer, type LayerId, type Pair, type Profile, type Rect, type Transform } from './model'
 
 type Drag = { kind: 'move' | 'rotate' | 'crop'; layer: Layer; start: Pair; at: string; handle: number; pointer: number }
@@ -69,6 +69,18 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
     return () => window.clearInterval(timer)
   }, [playing])
 
+  useEffect(() => {
+    const viewport = surface.current
+    if (!viewport) return
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.altKey) return
+      event.preventDefault()
+      setManualZoom(current => clamp(Math.round((current ?? fitZoom) + (event.deltaY < 0 ? 10 : -10)), 25, 400))
+    }
+    viewport.addEventListener('wheel', onWheel, { passive: false })
+    return () => viewport.removeEventListener('wheel', onWheel)
+  }, [fitZoom])
+
   useLayoutEffect(() => {
     if (canvas.current) render(canvas.current, profile, layers, at, preview ? undefined : selected, mode, unit)
   }, [profile, layers, at, preview, selected, mode, unit])
@@ -76,11 +88,12 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
   function start(event: PointerEvent<HTMLCanvasElement>) {
     if (preview || event.button !== 0 || drag.current) return
     const point = position(event.currentTarget, event)
+    const canTransformSelected = selected.visible && !isData(selected.id)
     const artPoint = toArt(point, profile.center, selected, at)
-    const handle = selected.visible ? handlePoints(selected, mode, unit).findIndex(([x, y]) =>
+    const handle = canTransformSelected ? handlePoints(selected, mode, unit).findIndex(([x, y]) =>
       Math.hypot(artPoint[0] - x, artPoint[1] - y) <= 10 * unit) : -1
     const layer = handle >= 0 ? selected : hitLayer(point, profile.center, layers, at, event.altKey ? undefined : selected)
-    if (!layer) return
+    if (!layer || isData(layer.id)) return
     onSelect(layer.id)
     setPlaying(false)
     drag.current = { layer, start: point, at, pointer: event.pointerId, handle,
@@ -140,8 +153,6 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
     }} onDrop={event => {
       event.preventDefault()
       if (!preview) onDrop(Array.from(event.dataTransfer.files))
-    }} onWheel={event => {
-      if (event.altKey) setZoom(zoom + (event.deltaY < 0 ? 10 : -10))
     }}>
       <div className="device-zone">
         <div className="work-area" style={{ width: workWidth / unit, height: workHeight / unit }}>
@@ -153,7 +164,7 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
             onKeyDown={event => {
               const directions: Record<string, Pair> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
               const direction = directions[event.key]
-              if (preview || !selected.visible || !direction) return
+              if (preview || !selected.visible || isData(selected.id) || !direction) return
               event.preventDefault()
               const step = event.shiftKey ? 10 : 1
               const [dx, dy] = rotatePoint(direction, -handAngle(selected.id, at))
@@ -186,7 +197,9 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
           onClick={() => setManualZoom(undefined)}><Focus size={16} /></button>
       </div>
     </div>
-    <div className="canvas-hint">{preview ? 'Vista de la composición sin guías' : mode === 'crop'
-      ? 'Mueve las esquinas para recortar la imagen' : 'Arrastra la capa activa para moverla. Usa el tirador superior para girarla.'}</div>
+    <div className="canvas-hint">{preview ? 'Vista de la composición sin guías'
+      : isData(selected.id) ? 'Indicadores fijos (fecha, pasos y calorías). Edítalos en el panel derecho.'
+      : mode === 'crop' ? 'Mueve las esquinas para recortar la imagen'
+      : 'Arrastra la capa activa para moverla. Usa Ctrl + rueda para hacer zoom.'}</div>
   </main>
 }

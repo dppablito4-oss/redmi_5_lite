@@ -1,9 +1,9 @@
 # Esfera Studio
 
 > [!WARNING]
-> **Prueba experimental.** Este editor no forma parte del flujo oficial del repositorio y vive solo en la rama `interface_future_editor`. Ver la excepción en [AGENTS.md](../AGENTS.md). Como máximo produce `PROJECT_OK`; compilar, validar y probar en el reloj siguen el flujo normal.
+> **Prueba experimental.** Este editor no forma parte del flujo oficial del repositorio y vive solo en la rama `interface_future_editor`. Ver la excepción en [AGENTS.md](../AGENTS.md). Puede generar `PROJECT_OK` (FPRJ) o compilar hasta `VALIDATION_OK` invocando el pipeline local real `build_native` (EasyFace 4.51 + toolkit fijado); la instalación y `DEVICE_TESTED` siguen siendo responsabilidad del propietario.
 
-Editor local del prototipo para el Redmi Watch 5 Lite. El lienzo permite diseñar capas analógicas y preparar un FPRJ con el mismo pipeline Python del repositorio.
+Editor local del prototipo para el Redmi Watch 5 Lite. El lienzo permite diseñar capas analógicas, añadir indicadores nativos de fecha y actividad, preparar un FPRJ o compilar un `.bin` validado con el mismo pipeline Python del repositorio.
 
 ## Arranque en Windows
 
@@ -24,7 +24,7 @@ Abre **http://127.0.0.1:8765/**. Si el puerto está ocupado, añade `--port 8766
 - **Capas** muestra el arte activo de cada recurso. En **Recursos**, añade varios PNG, JPEG o WebP a la capa y alterna con sus miniaturas. Las variantes de capa completa recuerdan su transformación durante la sesión. El editor prepara una copia de hasta 2048 px por lado.
 - **Editar** muestra la imagen completa en transparencia mientras la capa elegida está activa. Arrástrala para moverla o usa las flechas con el lienzo enfocado. Gira con el tirador superior. **Recortar** permite mover las esquinas o escribir los márgenes en **Transformar**. El recorte es reversible.
 - **Transformar** distingue el tamaño del arte y el del recurso. En las agujas y la tapa puedes definir el área del recurso en píxeles, hasta el tamaño del lienzo. Para alinear una aguja, elige `00:00:00`, usa arte transparente y coloca la base sobre la cruz cian.
-- **Zoom** va de 25 a 400 %. Usa el deslizador, los botones o Alt con la rueda. **Ajustar lienzo** vuelve al zoom automático. Las cuatro horas de referencia están junto al control de reproducción.
+- **Zoom** va de 25 a 400 %. Usa el deslizador, los botones o **Ctrl** (o Alt) con la rueda del ratón. **Ajustar lienzo** vuelve al zoom automático. Las cuatro horas de referencia están junto al control de reproducción.
 
 ## Números, letras y marcas
 
@@ -33,16 +33,30 @@ Abre **http://127.0.0.1:8765/**. Si el puerto está ocupado, añade `--port 8766
 - **Marcas** genera las divisiones del dial con colores, anchos y largos independientes para la marca de hora y la menor. Puedes elegir imágenes distintas para ambos tipos desde **Recursos**.
 - **Distribución** permite usar una forma circular, ovalada o cuadrada suave, con sus radios y un ángulo inicial. El ángulo de cada posición se mide desde las 12 en sentido horario. Los controles X e Y desplazan el conjunto.
 
+## Indicadores de fecha y actividad (Datos)
+
+- La capa **Datos** añade los cinco campos nativos verificados para FW 5.2.154: día (`1812`), mes (`1012`), día de la semana (`2012`), pasos (`821`) y calorías activas (`823`).
+- Actívala desde **Datos** en **Capas** o con la casilla **Activar fecha, día, pasos y calorías**. Puedes elegir si los valores se dibujan **sobre las agujas** o debajo, mostrar u ocultar los recuadros de fondo y personalizar la fuente y los colores.
+- Las posiciones son fijas para coincidir con el perfil probado (`18/12 · VIE` arriba; `PASOS` y `KCAL` abajo). Los valores de muestra solo se usan en la vista previa y la miniatura.
+
 ## Exportación
 
-**Capas PNG** conserva las ocho capas y sus dimensiones de edición. **Proyecto FPRJ** incorpora los recursos nativos optimizados y las cuatro vistas previas. Las marcas, números y letras visibles se rasterizan sobre el fondo. Las manecillas se mantienen independientes y el reloj las mueve.
+El diálogo **Exportar** ofrece tres formatos:
 
-El diálogo de exportación muestra las medidas de cada perfil (estándar o ancho), tomadas de `src/watchfaces/assets.py`. El FPRJ centra el recurso sin redimensionar el arte y rechaza los píxeles visibles que no caben en el perfil elegido. Si necesitas conservar otras dimensiones, usa Capas PNG. La geometría ancha se apoya en la variante ya probada con el perfil 3652 y firmware 5.2.154. Las nuevas esferas requieren su propia validación y prueba en reloj.
+- **BIN para reloj (`.bin`)**: compila con EasyFace 4.51 y valida el resultado mediante `build_native` (`VALIDATION_OK`). Guarda los artefactos de compilación, logs y `validation.json` en `out/editor-builds/`. Si faltan EasyFace 4.51 o el toolkit fijado, la opción aparece deshabilitada y el servidor responde `503`.
+- **Proyecto FPRJ (`.zip`)**: incorpora los recursos nativos optimizados y las cuatro vistas previas (`PROJECT_OK`).
+- **Capas PNG (`.zip`)**: conserva las ocho capas y sus dimensiones de edición.
 
-Un FPRJ descargado con éxito obtiene **PROJECT_OK**. Para compilarlo, extrae el ZIP y pasa la carpeta `images` al [flujo nativo](../docs/native-5.2.154.md) con el ID, título y perfil del proyecto. Usa `--wide-hands` solo para el perfil ancho:
+El ID numérico de 9 dígitos se actualiza automáticamente a partir del nombre de la esfera (y también puedes editarlo manualmente; al borrarlo vuelve al valor automático). Las marcas, números y letras visibles se rasterizan sobre el fondo. Las manecillas se mantienen independientes y el reloj las mueve.
+
+El servidor acepta las opciones opcionales `--compiler-dir` (por defecto `external/easyface-4.51`), `--toolkit` (por defecto `external/xiaomi-watchface-toolkit`) y `--builds-dir` (por defecto `out/editor-builds`).
+
+El diálogo de exportación muestra las medidas de cada perfil (estándar o ancho), tomadas de `src/watchfaces/assets.py`. El FPRJ y el BIN centran el recurso sin redimensionar el arte y rechazan los píxeles visibles que no caben en el perfil elegido. Si necesitas conservar otras dimensiones, usa Capas PNG. La geometría ancha se apoya en la variante ya probada con el perfil 3652 y firmware 5.2.154. Las nuevas esferas requieren su propia validación y prueba en reloj.
+
+Para compilar un FPRJ descargado por separado, extrae el ZIP y pasa la carpeta `images` al [flujo nativo](../docs/native-5.2.154.md) con el ID, título y perfil del proyecto. Usa `--wide-hands` solo para el perfil ancho:
 
 ```powershell
 .\.venv\Scripts\watchfaces.exe native --compiler-dir external/easyface-4.51 --toolkit external/xiaomi-watchface-toolkit --images out/esfera-746000001/images --id 746000001 --title Orbita --wide-hands --out out/orbita-bin
 ```
 
-La biblioteca, fuentes y ajustes de edición viven en la pestaña. Los ZIP contienen los recursos renderizados.
+La biblioteca, fuentes y ajustes de edición viven en la pestaña. Los ZIP y BIN contienen los recursos renderizados.

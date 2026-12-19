@@ -1,12 +1,13 @@
 import { ArrowDownToLine, Eye, EyeOff, ImagePlus, Layers3, Watch } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { sprite, type EditTool } from './canvas'
+import { dataPreviewSprite } from './data'
 import { ExportDialog } from './ExportDialog'
 import { Inspector } from './Inspector'
 import { Stage } from './Stage'
-import { activeArt, checkedResponse, customSize, decodeImage, defaultTransform, fonts, formatSize,
-  library, resizeLayer, type Art, type DialStyle, type Layer, type LayerId, type Profile,
-  type Rect, type Transform } from './model'
+import { activeArt, checkedResponse, customSize, decodeImage, defaultTransform, fonts, formatSize, isData,
+  library, resizeLayer, type Art, type ComplicationsSpec, type DataStyle, type DialStyle, type Layer,
+  type LayerId, type Profile, type Rect, type Transform } from './model'
 
 function thumbnailBounds(source: HTMLCanvasElement, trim: boolean): Rect {
   const { width, height } = source
@@ -25,19 +26,19 @@ function thumbnailBounds(source: HTMLCanvasElement, trim: boolean): Rect {
   return right > left && bottom > top ? [left, top, right - left, bottom - top] : [0, 0, width, height]
 }
 
-function LayerThumbnail({ layer }: { layer: Layer }) {
+function LayerThumbnail({ layer, complications }: { layer: Layer; complications: ComplicationsSpec }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const context = ref.current?.getContext('2d')
     if (!context) return
-    const source = sprite(layer)
+    const source = isData(layer.id) ? dataPreviewSprite(layer, complications) : sprite(layer)
     const bounds = thumbnailBounds(source, customSize(layer.id))
     const scale = Math.min(49 / bounds[2], 49 / bounds[3])
     const width = bounds[2] * scale
     const height = bounds[3] * scale
     context.clearRect(0, 0, 56, 56)
     context.drawImage(source, ...bounds, (56 - width) / 2, (56 - height) / 2, width, height)
-  }, [layer])
+  }, [layer, complications])
   return <canvas ref={ref} width={56} height={56} aria-hidden="true" />
 }
 
@@ -111,13 +112,17 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
     })
   }
 
+  function editData(id: LayerId, update: Partial<DataStyle>) {
+    changeLayer(id, layer => layer.data ? { ...layer, data: { ...layer.data, ...update } } : layer)
+  }
+
   function chooseMode(mode: EditTool) {
     setTool(mode)
     setPreview(false)
   }
 
   async function importImages(slot: string, files: File[]) {
-    if (busy.current || !files.length) return
+    if (busy.current || !files.length || isData(active.id)) return
     const target = active
     busy.current = true
     setUploading(true)
@@ -168,7 +173,8 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
       const face = new FontFace(font.family, await file.arrayBuffer(), { weight: '600' })
       document.fonts.add(await face.load())
       setFonts(previous => [...previous, font])
-      editDial(target, { font: font.family })
+      if (isData(target)) editData(target, { font: font.family })
+      else editDial(target, { font: font.family })
       setNotice({ text: 'Fuente cargada: ' + file.name, error: false })
     } catch {
       setNotice({ text: 'No se pudo cargar la fuente. Usa un archivo TTF, OTF, WOFF o WOFF2 de hasta 8 MB.', error: true })
@@ -195,15 +201,15 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
       <aside className="layers panel" aria-label="Capas de la esfera">
         <div className="panel-heading"><h2><Layers3 size={17} /> Capas</h2>
           <button type="button" className="icon-button add-layer-art" title="Añadir imágenes a la capa activa"
-            aria-label="Añadir imágenes a la capa activa" disabled={uploading} onClick={() => input.current?.click()}><ImagePlus size={17} /></button>
+            aria-label="Añadir imágenes a la capa activa" disabled={uploading || isData(active.id)} onClick={() => input.current?.click()}><ImagePlus size={17} /></button>
         </div>
         <ul className="layer-list">
           {[...layers].reverse().map(layer => <li key={layer.id}
             className={'layer-row' + (layer.id === selected ? ' selected' : '') + (layer.visible ? '' : ' hidden')}>
             <button type="button" className="layer-select" aria-label={layer.label}
               aria-pressed={layer.id === selected} onClick={() => select(layer.id)}>
-              <span className="layer-icon"><LayerThumbnail layer={layer} /></span>
-              <span className="layer-label"><strong>{layer.label}</strong><small>{formatSize(layer.size)}</small></span>
+              <span className="layer-icon"><LayerThumbnail layer={layer} complications={profile.complications} /></span>
+              <span className="layer-label"><strong>{layer.label}</strong><small>{isData(layer.id) ? 'Fecha · Pasos · Kcal' : formatSize(layer.size)}</small></span>
             </button>
             <button type="button" className="icon-button visibility"
               aria-label={(layer.visible ? 'Ocultar ' : 'Mostrar ') + layer.label.toLowerCase()}
@@ -218,8 +224,8 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
           void importImages('main', Array.from(event.dataTransfer.files))
         }}>
           <ImagePlus size={18} />
-          <button type="button" className="text-button" disabled={uploading} onClick={() => input.current?.click()}>
-            Cargar en {active.label.toLowerCase()}
+          <button type="button" className="text-button" disabled={uploading || isData(active.id)} onClick={() => input.current?.click()}>
+            {isData(active.id) ? 'Capa de indicadores' : 'Cargar en ' + active.label.toLowerCase()}
           </button>
           <small>PNG, JPEG o WebP</small>
           <input ref={input} type="file" hidden multiple aria-label="Imágenes para la capa activa" accept=".png,.jpeg,.jpg,.webp"
@@ -235,7 +241,9 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
       <Inspector key={active.id} layer={active} profile={profile} working={uploading} tool={tool} setTool={chooseMode}
         onEdit={update => edit(selected, update)} onSize={size => changeLayer(selected, layer => resizeLayer(layer, size, profile.center))}
         onReset={() => changeLayer(selected, layer => ({ ...layer, transform: defaultTransform(layer, activeArt(layer)?.image) }))}
-        onDial={update => editDial(selected, update)} onImport={(slot, files) => void importImages(slot, files)}
+        onDial={update => editDial(selected, update)} onData={update => editData(selected, update)}
+        onToggleVisible={() => changeLayer(selected, item => ({ ...item, visible: !item.visible }))}
+        onImport={(slot, files) => void importImages(slot, files)}
         onChoose={(slot, id) => changeLayer(selected, layer => selectVariant(layer, slot, id, profile))}
         fonts={fontOptions} onFont={file => void importFont(file)} />
     </div>

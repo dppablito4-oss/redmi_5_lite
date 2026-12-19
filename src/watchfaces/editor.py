@@ -3,10 +3,16 @@
 import argparse
 import base64
 import binascii
+from dataclasses import dataclass
+from datetime import datetime
 import io
 import json
 import mimetypes
+import re
+import struct
+import subprocess
 import tempfile
+import threading
 import zipfile
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,7 +22,22 @@ from urllib.parse import urlsplit
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .assets import BLACK, CANVAS, CENTER, NATIVE_GEOMETRY, WIDE_GEOMETRY, face_geometry, quantize_rgba
+from .binary import TOOLKIT_SHA256
+from .build import check_compiler_tools, sha256
+from .complications import (
+    DIGIT_SIZE,
+    DIGITS,
+    NUMBERS,
+    PANEL_LABELS,
+    PANELS,
+    WEEKDAY_LABELS,
+    WEEKDAY_POSITION,
+    WEEKDAY_PREVIEW_INDEX,
+    WEEKDAY_SIZE,
+    WEEKDAYS,
+)
 from .editor_assets import LAYERS, example_images
+from .native import build_native
 from .preview import write_previews
 from .project import write_project
 from .validate import validate_previews, validate_project
@@ -25,6 +46,31 @@ MAX_UPLOAD = 32 * 1024 * 1024
 MAX_PIXELS = 64_000_000
 IMPORT_SIZE = (2048, 2048)
 FORMATS = ("PNG", "JPEG", "WEBP")
+_COMPILE_LOCK = threading.Lock()
+
+
+@dataclass(frozen=True)
+class CompilerConfig:
+    compiler_dir: Path = Path("external/easyface-4.51")
+    toolkit_dir: Path = Path("external/xiaomi-watchface-toolkit")
+    builds_dir: Path = Path("out/editor-builds")
+    wine: Path | None = None
+    wine_launcher: Path | None = None
+
+
+def compiler_status(config: CompilerConfig) -> dict[str, object]:
+    try:
+        check_compiler_tools(config.compiler_dir, config.wine, config.wine_launcher)
+        if not __debug__:
+            raise ValueError("El toolkit necesita las aserciones de Python activadas")
+        fixer = config.toolkit_dir / "xiaomi_bin_fixer.py"
+        if not fixer.is_file():
+            raise FileNotFoundError(f"Falta {fixer}")
+        if sha256(fixer) != TOOLKIT_SHA256:
+            raise ValueError("SHA-256 inesperado para xiaomi_bin_fixer.py")
+    except (FileNotFoundError, ValueError, OSError) as error:
+        return {"available": False, "reason": str(error)}
+    return {"available": True}
 
 
 def png_bytes(image: Image.Image) -> bytes:
@@ -34,9 +80,9 @@ def png_bytes(image: Image.Image) -> bytes:
 
 
 @lru_cache(maxsize=1)
-def bootstrap() -> bytes:
+def _bootstrap_data() -> dict:
     images = example_images()
-    return json.dumps({
+    return {
         "canvas": CANVAS,
         "center": CENTER,
         "maxUpload": MAX_UPLOAD,
@@ -44,11 +90,32 @@ def bootstrap() -> bytes:
             name: {filename.removesuffix(".png"): size for filename, size in geometry.images}
             for name, geometry in (("standard", NATIVE_GEOMETRY), ("wide", WIDE_GEOMETRY))
         },
+        "complications": {
+            "digitSize": DIGIT_SIZE,
+            "weekdaySize": WEEKDAY_SIZE,
+            "weekdayPosition": WEEKDAY_POSITION,
+            "weekdayPreview": WEEKDAY_LABELS[WEEKDAY_PREVIEW_INDEX],
+            "weekdays": list(WEEKDAY_LABELS),
+            "panels": [list(rect) for rect in PANELS],
+            "labels": [{"text": text, "x": x, "y": y} for text, x, y in PANEL_LABELS],
+            "numbers": [
+                {"name": number.name, "position": list(number.position), "count": number.count,
+                 "preview": number.preview}
+                for number in NUMBERS
+            ],
+        },
         "layers": [
             {"id": layer.key, "label": layer.label, "size": layer.size, "origin": layer.origin,
              "png": base64.b64encode(png_bytes(images[layer.key])).decode("ascii")}
             for layer in LAYERS
         ],
+    }
+
+
+def bootstrap(compiler: CompilerConfig | None = None) -> bytes:
+    return json.dumps({
+        **_bootstrap_data(),
+        "compiler": compiler_status(compiler or CompilerConfig()),
     }).encode()
 
 
@@ -106,12 +173,65 @@ def fit_sprite(image: Image.Image, size: tuple[int, int], label: str) -> Image.I
     return image.crop((left, top, right, bottom))
 
 
-def project_archive(archive: zipfile.ZipFile, layers: dict[str, Image.Image], payload: dict) -> None:
+def read_glyphs(payload: dict) -> dict[str, Image.Image]:
+    encoded = payload.get("glyphs")
+    if not isinstance(encoded, dict):
+        raise ValueError("Faltan los glifos PNG de fecha, pasos y calorías.")
+    expected = [(name, DIGIT_SIZE) for name in DIGITS] + [(name, WEEKDAY_SIZE) for name in WEEKDAYS]
+    glyphs: dict[str, Image.Image] = {}
+    try:
+        for name, size in expected:
+            raw = base64.b64decode(encoded[name], validate=True)
+            with Image.open(io.BytesIO(raw), formats=("PNG",)) as image:
+                if image.size != size:
+                    raise ValueError(f"{name}: se esperaban {size[0]} × {size[1]} px.")
+                rgba = image.convert("RGBA")
+            rgba.info.clear()
+            quantized = quantize_rgba(rgba, 32)
+            # FASTOCTREE can round anti-aliased glyph peak alpha to ~246-247; stretch it to 255 for validate_assets.
+            alpha = quantized.getchannel("A")
+            min_a, max_a = alpha.getextrema()
+            if 0 < max_a < 255:
+                scale = 255 / max_a
+                quantized.putalpha(alpha.point([0 if v == 0 else min(255, round(v * scale)) for v in range(256)]))
+            elif min_a == max_a == 255:
+                raise ValueError(f"{name}: el glifo debe tener fondo transparente.")
+            glyphs[name] = quantized
+    except (KeyError, TypeError, binascii.Error, OSError, Image.DecompressionBombError) as error:
+        raise ValueError("Faltan glifos PNG válidos para los indicadores.") from error
+    return glyphs
+
+
+def read_panels(payload: dict) -> Image.Image | None:
+    encoded = payload.get("dataPanels")
+    if not encoded:
+        return None
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+        with Image.open(io.BytesIO(raw), formats=("PNG",)) as image:
+            if image.size != CANVAS:
+                raise ValueError(f"Recuadros de datos: se esperaban {CANVAS[0]} × {CANVAS[1]} px.")
+            rgba = image.convert("RGBA")
+    except (TypeError, binascii.Error, OSError, Image.DecompressionBombError) as error:
+        raise ValueError("La capa PNG de recuadros de datos no es válida.") from error
+    rgba.info.clear()
+    return rgba
+
+
+def prepare_native_project(
+    layers: dict[str, Image.Image], payload: dict
+) -> tuple[str, str, bool, bool, bool, dict[str, Image.Image]]:
     hidden = payload.get("hidden", [])
     profile = payload.get("geometry", "standard")
     if profile not in ("standard", "wide"):
         raise ValueError("Selecciona el perfil estándar o ancho.")
     wide = profile == "wide"
+    complications = payload.get("complications", False)
+    data_above_hands = payload.get("dataAboveHands", False)
+    if not isinstance(complications, bool) or not isinstance(data_above_hands, bool):
+        raise ValueError("Las opciones de indicadores no son válidas.")
+    if data_above_hands and not complications:
+        raise ValueError("Los datos sobre las agujas requieren activar los indicadores.")
     geometry = face_geometry(native=True, wide_hands=wide)
     required = {hand.name for hand in geometry.hands} | {"center"}
     if not isinstance(hidden, list) or any(not isinstance(name, str) for name in hidden):
@@ -126,29 +246,94 @@ def project_archive(archive: zipfile.ZipFile, layers: dict[str, Image.Image], pa
     for name in ("background", "ticks", "numbers", "letters"):
         if name not in hidden and name in layers:
             background.alpha_composite(layers[name])
+    glyphs: dict[str, Image.Image] = {}
+    if complications:
+        panels = read_panels(payload)
+        if panels is not None:
+            background.alpha_composite(panels)
+        glyphs = read_glyphs(payload)
     background = quantize_rgba(background, 255)
     width, height = CANVAS
     for point in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1), CENTER):
         background.putpixel(point, BLACK)
 
+    native_images: dict[str, Image.Image] = {"background.png": background}
+    sizes = dict(geometry.images)
+    for layer in LAYERS:
+        if layer.key in required:
+            filename = f"{layer.key}.png"
+            image = fit_sprite(layers[layer.key], sizes[filename], layer.label)
+            native_images[filename] = quantize_rgba(image, 256)
+    native_images.update(glyphs)
+    return face_id, title, wide, complications, data_above_hands, native_images
+
+
+def project_archive(archive: zipfile.ZipFile, layers: dict[str, Image.Image], payload: dict) -> None:
+    face_id, title, wide, complications, data_above_hands, native_images = prepare_native_project(layers, payload)
     with tempfile.TemporaryDirectory(prefix="esfera-studio-") as temp:
         directory = Path(temp)
         images = directory / "images"
         images.mkdir()
-        background.save(images / "background.png", optimize=True)
-        sizes = dict(geometry.images)
-        for layer in LAYERS:
-            if layer.key in required:
-                filename = f"{layer.key}.png"
-                image = fit_sprite(layers[layer.key], sizes[filename], layer.label)
-                quantize_rgba(image, 256).save(images / filename, optimize=True)
-        project = write_project(directory, face_id, title=title, native=True, wide_hands=wide)
-        write_previews(images, directory / "previews", native=True, wide_hands=wide)
+        for filename, image in native_images.items():
+            image.save(images / filename, optimize=True)
+        project = write_project(
+            directory, face_id, title=title, native=True, wide_hands=wide,
+            complications=complications, data_above_hands=data_above_hands,
+        )
+        write_previews(
+            images, directory / "previews", native=True, wide_hands=wide,
+            complications=complications, data_above_hands=data_above_hands,
+        )
         validate_project(project)
-        validate_previews(directory, native=True, wide_hands=wide)
+        validate_previews(
+            directory, native=True, wide_hands=wide,
+            complications=complications, data_above_hands=data_above_hands,
+        )
         for path in sorted(directory.rglob("*")):
             if path.is_file():
                 archive.write(path, path.relative_to(directory).as_posix())
+
+
+def compile_binary(
+    layers: dict[str, Image.Image], payload: dict, compiler: CompilerConfig
+) -> tuple[bytes, dict[str, str]]:
+    face_id, title, wide, complications, data_above_hands, native_images = prepare_native_project(layers, payload)
+    status = compiler_status(compiler)
+    if not status["available"]:
+        raise FileNotFoundError(str(status["reason"]))
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "esfera"
+    compiler.builds_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    base_name = f"{slug}-{face_id}-{stamp}"
+    build_dir = compiler.builds_dir / base_name
+    suffix = 1
+    while build_dir.exists():
+        build_dir = compiler.builds_dir / f"{base_name}-{suffix}"
+        suffix += 1
+    with tempfile.TemporaryDirectory(prefix="esfera-studio-src-") as temp:
+        source_dir = Path(temp)
+        for filename, image in native_images.items():
+            image.save(source_dir / filename, optimize=True)
+        with _COMPILE_LOCK:
+            bin_path = build_native(
+                compiler.compiler_dir,
+                compiler.toolkit_dir,
+                build_dir,
+                face_id,
+                compiler.wine,
+                compiler.wine_launcher,
+                source_images=source_dir,
+                title=title,
+                wide_hands=wide,
+                complications=complications,
+                data_above_hands=data_above_hands,
+            )
+    bin_bytes = bin_path.read_bytes()
+    return bin_bytes, {
+        "X-Watchface-Status": "VALIDATION_OK",
+        "X-Watchface-Sha256": sha256(bin_path),
+        "X-Watchface-Id": face_id,
+    }
 
 
 def export(payload: dict) -> bytes:
@@ -164,14 +349,35 @@ def export(payload: dict) -> bytes:
             project_archive(archive, layers, payload)
         for name, image in layers.items():
             archive.writestr(f"capas/{name}.png", png_bytes(image))
+        if mode == "png" and payload.get("complications"):
+            panels = read_panels(payload)
+            if panels is not None:
+                archive.writestr("capas/data-panels.png", png_bytes(panels))
+            for name, glyph in read_glyphs(payload).items():
+                archive.writestr(f"capas/glyphs/{name}", png_bytes(glyph))
     return data.getvalue()
 
 
+def export_artifact(
+    payload: dict, compiler: CompilerConfig | None = None
+) -> tuple[bytes, str, dict[str, str]]:
+    if not isinstance(payload, dict):
+        raise ValueError("La solicitud de exportación debe ser un objeto JSON.")
+    mode = payload.get("mode")
+    if mode not in ("bin", "project", "png"):
+        raise ValueError("Selecciona BIN, FPRJ o PNG.")
+    if mode == "bin":
+        data, headers = compile_binary(read_layers(payload), payload, compiler or CompilerConfig())
+        return data, "application/octet-stream", headers
+    return export(payload), "application/zip", {}
+
+
 class EditorServer(ThreadingHTTPServer):
-    def __init__(self, port: int, dist: Path):
+    def __init__(self, port: int, dist: Path, compiler: CompilerConfig | None = None):
         super().__init__(("127.0.0.1", port), EditorHandler)
         self.dist = dist.resolve()
         self.host = f"127.0.0.1:{self.server_port}"
+        self.compiler = compiler or CompilerConfig()
 
 
 class EditorHandler(BaseHTTPRequestHandler):
@@ -179,14 +385,23 @@ class EditorHandler(BaseHTTPRequestHandler):
 
     def setup(self):
         super().setup()
-        self.connection.settimeout(45)
+        self.connection.settimeout(150)
 
-    def respond(self, data: bytes, content_type: str, *, status: int = 200):
+    def respond(
+        self,
+        data: bytes,
+        content_type: str,
+        *,
+        status: int = 200,
+        headers: dict[str, str] | None = None,
+    ):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(data)
 
@@ -202,7 +417,7 @@ class EditorHandler(BaseHTTPRequestHandler):
             return self.error(403, "Abre el editor desde la dirección local que indica Python.")
         url = urlsplit(self.path).path
         if url == "/api/editor":
-            return self.respond(bootstrap(), "application/json")
+            return self.respond(bootstrap(self.server.compiler), "application/json")
         relative = "index.html" if url == "/" else url.lstrip("/")
         path = (self.server.dist / relative).resolve()
         if (relative != "index.html" and not relative.startswith("assets/")) or (
@@ -234,22 +449,38 @@ class EditorHandler(BaseHTTPRequestHandler):
             data = self.rfile.read(length)
             if self.path == "/api/import":
                 return self.respond(png_bytes(prepare_import(data)), "image/png")
-            result = export(json.loads(data))
+            result, media_type, headers = export_artifact(json.loads(data), self.server.compiler)
         except json.JSONDecodeError:
             return self.error(422, "La exportación no contiene un JSON válido.")
-        except ValueError as error:
+        except FileNotFoundError as error:
+            return self.error(503, str(error))
+        except subprocess.TimeoutExpired:
+            return self.error(504, "EasyFace excedió el tiempo límite de compilación.")
+        except (ValueError, AssertionError, struct.error) as error:
             return self.error(422, str(error))
-        self.respond(result, "application/zip")
+        self.respond(result, media_type, headers=headers)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Editor visual local para Redmi Watch 5 Lite")
     parser.add_argument("--dist", type=Path, default=Path("editor/dist"))
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--compiler-dir", type=Path, default=Path("external/easyface-4.51"))
+    parser.add_argument("--toolkit", type=Path, default=Path("external/xiaomi-watchface-toolkit"))
+    parser.add_argument("--builds-dir", type=Path, default=Path("out/editor-builds"))
+    parser.add_argument("--wine", type=Path)
+    parser.add_argument("--wine-launcher", type=Path)
     args = parser.parse_args()
     if not (args.dist / "index.html").is_file():
         parser.error("Compila la interfaz con npm --prefix editor run build.")
-    with EditorServer(args.port, args.dist) as server:
+    compiler = CompilerConfig(
+        compiler_dir=args.compiler_dir,
+        toolkit_dir=args.toolkit,
+        builds_dir=args.builds_dir,
+        wine=args.wine,
+        wine_launcher=args.wine_launcher,
+    )
+    with EditorServer(args.port, args.dist, compiler) as server:
         print(f"Esfera Studio: http://{server.host}/", flush=True)
         try:
             server.serve_forever()

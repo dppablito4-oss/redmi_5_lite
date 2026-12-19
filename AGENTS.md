@@ -7,7 +7,7 @@ Generar esferas analógicas originales e instalables en un Redmi Watch 5 Lite me
 - `editor/` y `src/watchfaces/editor.py` son **solo una prueba experimental**, no un producto ni parte del flujo oficial. El flujo oficial sigue siendo código Python → PNG → FPRJ → compilador.
 - Se permite solo en la rama `interface_future_editor` y no debe fusionarse en `main` sin aprobación explícita del propietario.
 - Límites: servidor solo en `127.0.0.1`, sin servicios externos, sin cuentas ni telemetría. Las dependencias de Node quedan confinadas a `editor/` y `node_modules`/`dist` fuera de Git.
-- El editor solo puede llegar a `PROJECT_OK`. Compilación, `VALIDATION_OK` y `DEVICE_TESTED` siguen las reglas de abajo sin excepciones.
+- El editor puede generar `PROJECT_OK` (FPRJ) o compilar hasta `VALIDATION_OK` **solo** llamando al pipeline local real `build_native` (EasyFace 4.51 + toolkit fijado, guardando logs de compilación y `validation.json` en `out/editor-builds/`). Nunca debe simular un BIN si faltan herramientas. La instalación en el reloj y `DEVICE_TESTED` siguen las reglas de abajo sin excepciones.
 - Si la prueba se abandona, se borra la rama; ninguna otra parte del repositorio debe depender del editor.
 
 ## Reglas de trabajo
