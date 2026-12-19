@@ -6,9 +6,9 @@ import { checkedResponse, faceIdForTitle, formatSize, isData, slugForTitle, type
 
 type ExportMode = 'bin' | 'project' | 'png'
 
-export function ExportDialog({ profile, layers, dialog, blocked, onSuccess }: {
+export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, onSuccess }: {
   profile: Profile; layers: Layer[]; dialog: RefObject<HTMLDialogElement | null>; blocked: boolean
-  onSuccess: (message: string) => void
+  pureBlack: number; onSuccess: (message: string) => void
 }) {
   const compilerReady = profile.compiler.available
   const [mode, setMode] = useState<ExportMode>(compilerReady ? 'bin' : 'project')
@@ -96,7 +96,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, onSuccess }: {
         </label>
         {mode !== 'png' && <>
           <label className="wide-field export-profile"><span>Perfil de agujas</span>
-            <select value={selected} onChange={event => { setGeometry(event.currentTarget.value as Geometry); setError('') }}>
+            <select name="geometry" value={selected} onChange={event => { setGeometry(event.currentTarget.value as Geometry); setError('') }}>
               <option value="standard">Estándar</option><option value="wide">Ancho</option>
             </select></label>
           <dl className="export-sizes">
@@ -104,6 +104,9 @@ export function ExportDialog({ profile, layers, dialog, blocked, onSuccess }: {
               <dt>{['Horario', 'Minutero', 'Segundero', 'Tapa'][index]}</dt><dd>{formatSize(sizes[id]!)}</dd>
             </div>)}
           </dl>
+          <p className="export-advice">
+            Negro puro (AMOLED): {pureBlack.toFixed(1)} %.
+          </p>
           <p className="export-advice">
             {mode === 'bin'
               ? 'Compila y valida el BIN localmente. Los logs y validation.json se guardan en out/editor-builds/.'
@@ -115,9 +118,9 @@ export function ExportDialog({ profile, layers, dialog, blocked, onSuccess }: {
             </p>
           )}
           <div className="export-fields">
-            <label>Nombre sin tildes<input value={title} required maxLength={23} pattern="[ -~]{1,23}"
+            <label>Nombre sin tildes<input name="title" value={title} required maxLength={23} pattern="[ -~]{1,23}"
               onChange={event => { setTitle(event.currentTarget.value); setCustomId(null) }} /></label>
-            <label>ID de la esfera (auto)<input required inputMode="numeric" pattern="[0-9]{9}" maxLength={9}
+            <label>ID de la esfera (auto)<input name="faceId" required inputMode="numeric" pattern="[0-9]{9}" maxLength={9}
               value={faceId} onChange={event => setCustomId(event.currentTarget.value)}
               onBlur={() => { if (!customId?.trim()) setCustomId(null) }} /></label>
           </div>

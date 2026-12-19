@@ -21,8 +21,8 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .assets import BLACK, CANVAS, CENTER, NATIVE_GEOMETRY, WIDE_GEOMETRY, face_geometry, quantize_rgba
-from .binary import TOOLKIT_SHA256
+from .assets import BLACK, CANVAS, CENTER, NATIVE_GEOMETRY, THUMBNAIL, WIDE_GEOMETRY, face_geometry, quantize_rgba
+from .binary import TOOLKIT_SHA256, load_toolkit
 from .build import check_compiler_tools, sha256
 from .complications import (
     DIGIT_SIZE,
@@ -38,7 +38,7 @@ from .complications import (
 )
 from .editor_assets import LAYERS, example_images
 from .native import build_native
-from .preview import write_previews
+from .preview import PREVIEW_TIMES, render, write_previews
 from .project import write_project
 from .validate import validate_previews, validate_project
 
@@ -294,6 +294,28 @@ def project_archive(archive: zipfile.ZipFile, layers: dict[str, Image.Image], pa
                 archive.write(path, path.relative_to(directory).as_posix())
 
 
+def choose_thumbnail_colors(
+    source_dir: Path,
+    toolkit_dir: Path,
+    *,
+    wide_hands: bool = False,
+    complications: bool = False,
+    data_above_hands: bool = False,
+) -> int:
+    """Pick the largest thumbnail palette size that fits EasyFace's 65,536-byte selector limit."""
+    base = render(
+        source_dir, PREVIEW_TIMES[-1], native=True,
+        complications=complications, data_above_hands=data_above_hands, wide_hands=wide_hands,
+    ).resize(THUMBNAIL, Image.Resampling.LANCZOS).convert("RGB")
+    toolkit = load_toolkit(toolkit_dir)
+    for colors in (256, 128, 64, 32, 16):
+        quantized = base.quantize(colors=colors).convert("RGBA")
+        encoded = toolkit._pad4_block(toolkit.encode_4c18_block(quantized))
+        if 12 + len(encoded) <= 65536:
+            return colors
+    return 16
+
+
 def compile_binary(
     layers: dict[str, Image.Image], payload: dict, compiler: CompilerConfig
 ) -> tuple[bytes, dict[str, str]]:
@@ -314,6 +336,14 @@ def compile_binary(
         source_dir = Path(temp)
         for filename, image in native_images.items():
             image.save(source_dir / filename, optimize=True)
+        thumb_colors = (
+            choose_thumbnail_colors(
+                source_dir, compiler.toolkit_dir,
+                wide_hands=wide, complications=complications, data_above_hands=data_above_hands,
+            )
+            if (compiler.toolkit_dir / "xiaomi_bin_fixer.py").is_file()
+            else 256
+        )
         with _COMPILE_LOCK:
             bin_path = build_native(
                 compiler.compiler_dir,
@@ -324,6 +354,7 @@ def compile_binary(
                 compiler.wine_launcher,
                 source_images=source_dir,
                 title=title,
+                thumbnail_colors=thumb_colors,
                 wide_hands=wide,
                 complications=complications,
                 data_above_hands=data_above_hands,
@@ -333,6 +364,7 @@ def compile_binary(
         "X-Watchface-Status": "VALIDATION_OK",
         "X-Watchface-Sha256": sha256(bin_path),
         "X-Watchface-Id": face_id,
+        "X-Watchface-Thumb-Colors": str(thumb_colors),
     }
 
 

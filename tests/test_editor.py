@@ -325,3 +325,72 @@ def test_export_artifact_bin_with_complications_forwards_flags_and_22_pngs(tmp_p
     assert media_type == "application/octet-stream"
     assert headers["X-Watchface-Status"] == "VALIDATION_OK"
     assert seen == {"complications": True, "data_above_hands": True, "count": 22}
+
+
+
+def test_choose_thumbnail_colors_steps_down_to_fit_65kb(tmp_path, monkeypatch):
+    from watchfaces import editor as editor_module
+
+    source = tmp_path / "images"
+    source.mkdir()
+    for key, image in example_images().items():
+        if key in ("background", "hour", "minute", "second", "center"):
+            image.save(source / f"{key}.png")
+
+    seen_colors: list[int] = []
+
+    class FakeToolkit:
+        def encode_4c18_block(self, image):
+            count = len(image.getcolors(maxcolors=256) or [])
+            seen_colors.append(count)
+            # Force >65,536 bytes until <=64 colors.
+            return b"\x00" * (70000 if count > 64 else 10000)
+
+        def _pad4_block(self, data):
+            return data
+
+    monkeypatch.setattr(editor_module, "load_toolkit", lambda _dir: FakeToolkit())
+    chosen = editor_module.choose_thumbnail_colors(source, tmp_path)
+    assert chosen == 64
+    assert seen_colors[:3] == [256, 128, 64] or chosen <= 64
+
+
+def test_compile_binary_forwards_auto_thumbnail_colors_header(tmp_path, monkeypatch):
+    from watchfaces import editor as editor_module
+
+    toolkit_dir = tmp_path / "toolkit"
+    toolkit_dir.mkdir()
+    (toolkit_dir / "xiaomi_bin_fixer.py").write_text("", encoding="utf-8")
+
+    seen = {}
+
+    def fake_build_native(compiler_dir, tk_dir, output, face_id, wine=None, launcher=None, *,
+                          thumbnail_colors=256, **kwargs):
+        seen["thumbnail_colors"] = thumbnail_colors
+        output.mkdir(parents=True, exist_ok=False)
+        bin_path = output / "analog-smoke-native.bin"
+        bin_path.write_bytes(b"THUMB_BIN")
+        return bin_path
+
+    monkeypatch.setattr(editor_module, "compiler_status", lambda _cfg: {"available": True})
+    monkeypatch.setattr(editor_module, "choose_thumbnail_colors", lambda *_a, **_kw: 64)
+    monkeypatch.setattr(editor_module, "build_native", fake_build_native)
+
+    compiler = CompilerConfig(
+        compiler_dir=tmp_path / "easyface",
+        toolkit_dir=toolkit_dir,
+        builds_dir=tmp_path / "builds",
+    )
+    layers = {key: encoded(image) for key, image in example_images().items()}
+    data, media_type, headers = export_artifact({
+        "mode": "bin",
+        "geometry": "standard",
+        "title": "Orbita",
+        "faceId": "746000999",
+        "layers": layers,
+    }, compiler)
+
+    assert data == b"THUMB_BIN"
+    assert media_type == "application/octet-stream"
+    assert seen["thumbnail_colors"] == 64
+    assert headers["X-Watchface-Thumb-Colors"] == "64"

@@ -106,7 +106,13 @@ export const referenceTimes = ['00:00:00', '03:15:30', '06:30:45', initialTime]
 export const isHand = (id: LayerId) => id === 'hour' || id === 'minute' || id === 'second'
 export const isData = (id: LayerId) => id === 'data'
 export const customSize = (id: LayerId) => isHand(id) || id === 'center'
-export const fonts = [
+export interface FontOption {
+  family: string
+  label: string
+  data?: string
+}
+
+export const fonts: FontOption[] = [
   { family: 'Geist Variable', label: 'Geist' },
   { family: 'Georgia', label: 'Georgia' },
   { family: 'Arial', label: 'Arial' },

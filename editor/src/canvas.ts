@@ -141,19 +141,10 @@ function guides(context: CanvasRenderingContext2D, layer: Layer, center: Pair, a
   context.restore()
 }
 
-export function render(
-  canvas: HTMLCanvasElement, profile: Profile, layers: Layer[], at: string, selected: Layer | undefined,
-  tool: EditTool, unit: number,
+function drawComposition(
+  context: CanvasRenderingContext2D, profile: Profile, layers: Layer[], at: string,
 ) {
-  const context = canvas.getContext('2d')!
   const [width, height] = profile.canvas
-  context.clearRect(0, 0, canvas.width, canvas.height)
-  context.save()
-  context.translate(margin, margin)
-  context.save()
-  context.beginPath()
-  context.rect(0, 0, width, height)
-  context.clip()
   context.fillStyle = '#000'
   context.fillRect(0, 0, width, height)
   const drawLayer = (layer: Layer) => {
@@ -182,6 +173,41 @@ export function render(
   for (const layer of layers) {
     if (layer.id === 'center') drawLayer(layer)
   }
+}
+
+let measureCanvas: HTMLCanvasElement | undefined
+
+export function measurePureBlack(profile: Profile, layers: Layer[], at: string): number {
+  const [width, height] = profile.canvas
+  if (!measureCanvas || measureCanvas.width !== width || measureCanvas.height !== height) {
+    measureCanvas = document.createElement('canvas')
+    measureCanvas.width = width
+    measureCanvas.height = height
+  }
+  const context = measureCanvas.getContext('2d', { willReadFrequently: true })!
+  drawComposition(context, profile, layers, at)
+  const pixels = context.getImageData(0, 0, width, height).data
+  let pureBlack = 0
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i] === 0 && pixels[i + 1] === 0 && pixels[i + 2] === 0) pureBlack++
+  }
+  return (pureBlack / (width * height)) * 100
+}
+
+export function render(
+  canvas: HTMLCanvasElement, profile: Profile, layers: Layer[], at: string, selected: Layer | undefined,
+  tool: EditTool, unit: number,
+) {
+  const context = canvas.getContext('2d')!
+  const [width, height] = profile.canvas
+  context.clearRect(0, 0, canvas.width, canvas.height)
+  context.save()
+  context.translate(margin, margin)
+  context.save()
+  context.beginPath()
+  context.rect(0, 0, width, height)
+  context.clip()
+  drawComposition(context, profile, layers, at)
   context.restore()
   if (selected?.visible) {
     if (isData(selected.id)) {

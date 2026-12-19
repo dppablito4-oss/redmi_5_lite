@@ -178,9 +178,9 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
       <div className="time-control">
         <button type="button" className="icon-button" aria-label={playing ? 'Pausar hora' : 'Reproducir hora'}
           onClick={() => setPlaying(value => !value)}>{playing ? <Pause size={15} /> : <Play size={15} />}</button>
-        <input aria-label="Hora de vista previa" type="time" step="1" value={at}
+        <input name="preview-time" aria-label="Hora de vista previa" type="time" step="1" value={at}
           onChange={event => { if (event.currentTarget.value) setAt(event.currentTarget.value) }} />
-        <select aria-label="Horas de referencia" value={referenceTimes.includes(at) ? at : ''}
+        <select name="reference-time" aria-label="Horas de referencia" value={referenceTimes.includes(at) ? at : ''}
           onChange={event => { if (event.currentTarget.value) { setAt(event.currentTarget.value); setPlaying(false) } }}>
           <option value="">Referencias</option>
           {referenceTimes.map(time => <option value={time} key={time}>{time}</option>)}
@@ -189,7 +189,7 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
       <div className="zoom-control" aria-label="Zoom del lienzo" role="group">
         <button type="button" className="icon-button" aria-label="Alejar" disabled={zoom <= 25}
           onClick={() => setZoom(zoom - 10)}><Minus size={15} /></button>
-        <input type="range" aria-label="Zoom" min="25" max="400" value={zoom} onChange={event => setZoom(event.currentTarget.valueAsNumber)} />
+        <input name="canvas-zoom" type="range" aria-label="Zoom" min="25" max="400" value={zoom} onChange={event => setZoom(event.currentTarget.valueAsNumber)} />
         <output aria-live="polite">{zoom} %</output>
         <button type="button" className="icon-button" aria-label="Acercar" disabled={zoom >= 400}
           onClick={() => setZoom(zoom + 10)}><Plus size={15} /></button>

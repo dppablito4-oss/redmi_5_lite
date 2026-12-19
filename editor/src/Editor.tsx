@@ -1,13 +1,17 @@
-import { ArrowDownToLine, Eye, EyeOff, ImagePlus, Layers3, Watch } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { sprite, type EditTool } from './canvas'
+import { ArrowDownToLine, Eye, EyeOff, FolderOpen, ImagePlus, Layers3, Redo2, Save, Undo2, Watch } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { measurePureBlack, sprite, type EditTool } from './canvas'
 import { dataPreviewSprite } from './data'
 import { ExportDialog } from './ExportDialog'
 import { Inspector } from './Inspector'
 import { Stage } from './Stage'
-import { activeArt, checkedResponse, customSize, decodeImage, defaultTransform, fonts, formatSize, isData,
-  library, resizeLayer, type Art, type ComplicationsSpec, type DataStyle, type DialStyle, type Layer,
+import { activeArt, checkedResponse, customSize, decodeImage, defaultTransform, fonts, formatSize, initialTime, isData,
+  library, resizeLayer, type Art, type ComplicationsSpec, type DataStyle, type DialStyle, type FontOption, type Layer,
   type LayerId, type Profile, type Rect, type Transform } from './model'
+import { bytesToBase64, parseProject, serializeProject } from './projectFile'
+
+const MAX_HISTORY = 40
+const MAX_PROJECT_BYTES = 32 * 1024 * 1024
 
 function thumbnailBounds(source: HTMLCanvasElement, trim: boolean): Rect {
   const { width, height } = source
@@ -69,16 +73,23 @@ function selectVariant(layer: Layer, slot: string, id: string | null, profile: P
 }
 
 export function Editor({ profile, initialLayers }: { profile: Profile; initialLayers: Layer[] }) {
-  const [layers, setLayers] = useState(initialLayers)
-  const [selected, select] = useState<LayerId>('background')
+  const [history, setHistory] = useState<{ past: Layer[][]; present: Layer[]; future: Layer[][] }>({
+    past: [], present: initialLayers, future: [],
+  })
+  const layers = history.present
+  const [selected, setSelected] = useState<LayerId>('background')
   const [tool, setTool] = useState<EditTool>('move')
   const [preview, setPreview] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [fontOptions, setFonts] = useState(fonts)
+  const [fontOptions, setFonts] = useState<FontOption[]>(fonts)
   const [notice, setNotice] = useState({ text: '', error: false })
+  const [pureBlack, setPureBlack] = useState(() => measurePureBlack(profile, initialLayers, initialTime))
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  const projectInput = useRef<HTMLInputElement>(null)
   const busy = useRef(false)
+  const baseLayersRef = useRef(initialLayers)
+  const coalesceRef = useRef<{ key: string; at: number }>({ key: '', at: 0 })
   const assetUrls = useRef(new Set<string>())
   const active = layers.find(layer => layer.id === selected)!
 
@@ -87,15 +98,88 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
     return () => { for (const url of urls) URL.revokeObjectURL(url) }
   }, [])
 
-  function changeLayer(id: LayerId, update: (layer: Layer) => Layer) {
-    setLayers(previous => previous.map(layer => layer.id === id ? update(layer) : layer))
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setPureBlack(measurePureBlack(profile, layers, initialTime))
+    }, 150)
+    return () => window.clearTimeout(timer)
+  }, [profile, layers])
+
+  const commitLayers = useCallback((update: (previous: Layer[]) => Layer[], coalesceKey?: string) => {
+    setHistory(current => {
+      const next = update(current.present)
+      if (next === current.present) return current
+      const now = Date.now()
+      if (coalesceKey && coalesceRef.current.key === coalesceKey && now - coalesceRef.current.at < 600) {
+        coalesceRef.current.at = now
+        return { ...current, present: next }
+      }
+      coalesceRef.current = { key: coalesceKey ?? '', at: now }
+      const past = current.past.length >= MAX_HISTORY
+        ? [...current.past.slice(current.past.length - MAX_HISTORY + 1), current.present]
+        : [...current.past, current.present]
+      return { past, present: next, future: [] }
+    })
+  }, [])
+
+  const undo = useCallback(() => {
+    coalesceRef.current = { key: '', at: 0 }
+    setNotice(prev => prev.error ? prev : { text: '', error: false })
+    setHistory(current => {
+      if (!current.past.length) return current
+      const previous = current.past[current.past.length - 1]
+      return { past: current.past.slice(0, -1), present: previous, future: [current.present, ...current.future] }
+    })
+  }, [])
+
+  const redo = useCallback(() => {
+    coalesceRef.current = { key: '', at: 0 }
+    setNotice(prev => prev.error ? prev : { text: '', error: false })
+    setHistory(current => {
+      if (!current.future.length) return current
+      const next = current.future[0]
+      return { past: [...current.past, current.present], present: next, future: current.future.slice(1) }
+    })
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((!event.ctrlKey && !event.metaKey) || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.tagName === 'TEXTAREA' || (target.tagName === 'INPUT' && ['text', 'number', 'time', 'search'].includes((target as HTMLInputElement).type)))) {
+        return
+      }
+      const key = event.key.toLowerCase()
+      if (key === 'z' && !event.shiftKey) {
+        event.preventDefault()
+        undo()
+      } else if (key === 'y' || (key === 'z' && event.shiftKey)) {
+        event.preventDefault()
+        redo()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [undo, redo])
+
+  function select(id: LayerId) {
+    setSelected(id)
+    setNotice(prev => prev.error ? prev : { text: '', error: false })
+  }
+
+  function changeLayer(id: LayerId, update: (layer: Layer) => Layer, coalesceKey?: string) {
+    commitLayers(previous => previous.map(layer => layer.id === id ? update(layer) : layer), coalesceKey)
   }
 
   function edit(id: LayerId, update: Partial<Transform>) {
-    changeLayer(id, layer => ({ ...layer, transform: { ...layer.transform, ...update } }))
+    setNotice(prev => prev.error ? prev : { text: '', error: false })
+    const key = 'transform:' + id + ':' + Object.keys(update).sort().join(',')
+    changeLayer(id, layer => ({ ...layer, transform: { ...layer.transform, ...update } }), key)
   }
 
   function editDial(id: LayerId, update: Partial<DialStyle>) {
+    setNotice(prev => prev.error ? prev : { text: '', error: false })
+    const key = 'dial:' + id + ':' + Object.keys(update).sort().join(',')
     changeLayer(id, layer => {
       if (!layer.dial) return layer
       const { text } = update
@@ -109,11 +193,13 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
         return before[index] === after[index]
       }))
       return { ...layer, libraries, dial: { ...layer.dial, ...update } }
-    })
+    }, key)
   }
 
   function editData(id: LayerId, update: Partial<DataStyle>) {
-    changeLayer(id, layer => layer.data ? { ...layer, data: { ...layer.data, ...update } } : layer)
+    setNotice(prev => prev.error ? prev : { text: '', error: false })
+    const key = 'data:' + id + ':' + Object.keys(update).sort().join(',')
+    changeLayer(id, layer => layer.data ? { ...layer, data: { ...layer.data, ...update } } : layer, key)
   }
 
   function chooseMode(mode: EditTool) {
@@ -165,12 +251,17 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
   async function importFont(file: File) {
     if (busy.current) return
     const target = active.id
-    const font = { family: 'esfera-font-' + crypto.randomUUID(), label: file.name }
     busy.current = true
     setUploading(true)
     try {
       if (file.size > 8 * 1024 * 1024) throw new Error('La fuente supera los 8 MB.')
-      const face = new FontFace(font.family, await file.arrayBuffer(), { weight: '600' })
+      const buffer = await file.arrayBuffer()
+      const font: FontOption = {
+        family: 'esfera-font-' + crypto.randomUUID(),
+        label: file.name,
+        data: bytesToBase64(buffer),
+      }
+      const face = new FontFace(font.family, buffer, { weight: '600' })
       document.fonts.add(await face.load())
       setFonts(previous => [...previous, font])
       if (isData(target)) editData(target, { font: font.family })
@@ -178,6 +269,41 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
       setNotice({ text: 'Fuente cargada: ' + file.name, error: false })
     } catch {
       setNotice({ text: 'No se pudo cargar la fuente. Usa un archivo TTF, OTF, WOFF o WOFF2 de hasta 8 MB.', error: true })
+    } finally {
+      busy.current = false
+      setUploading(false)
+    }
+  }
+
+  function saveProject() {
+    try {
+      const json = serializeProject(layers, fontOptions)
+      const blob = new Blob([json], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'proyecto-esfera.esfera.json'
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setNotice({ text: 'Proyecto guardado: proyecto-esfera.esfera.json', error: false })
+    } catch (reason) {
+      setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo guardar el proyecto.', error: true })
+    }
+  }
+
+  async function openProject(file: File) {
+    if (busy.current) return
+    busy.current = true
+    setUploading(true)
+    try {
+      if (file.size > MAX_PROJECT_BYTES) throw new Error('El proyecto supera los 32 MB.')
+      const raw = await file.text()
+      const loaded = await parseProject(raw, baseLayersRef.current, profile)
+      setFonts(loaded.fonts)
+      commitLayers(() => loaded.layers)
+      setNotice({ text: 'Proyecto cargado: ' + file.name, error: false })
+    } catch (reason) {
+      setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo abrir el proyecto.', error: true })
     } finally {
       busy.current = false
       setUploading(false)
@@ -192,6 +318,22 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
       </div>
       <span className="device-profile">Redmi Watch 5 Lite <span>3652</span></span>
       <div className="header-actions">
+        <button className="icon-button" type="button" aria-label="Deshacer" title="Deshacer (Ctrl+Z)"
+          disabled={!history.past.length || uploading} onClick={undo}><Undo2 size={17} /></button>
+        <button className="icon-button" type="button" aria-label="Rehacer" title="Rehacer (Ctrl+Y)"
+          disabled={!history.future.length || uploading} onClick={redo}><Redo2 size={17} /></button>
+        <button className="secondary-button" type="button" disabled={uploading} onClick={() => projectInput.current?.click()}>
+          <FolderOpen size={15} /> Abrir
+        </button>
+        <button className="secondary-button" type="button" disabled={uploading} onClick={saveProject}>
+          <Save size={15} /> Guardar
+        </button>
+        <input ref={projectInput} name="project-file" type="file" hidden aria-label="Abrir proyecto"
+          accept=".json,.esfera.json" onChange={event => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            if (file) void openProject(file)
+          }} />
         <button className="primary-button" type="button" disabled={uploading} onClick={() => dialog.current?.showModal()}>
           <ArrowDownToLine size={17} /> Exportar
         </button>
@@ -228,7 +370,7 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
             {isData(active.id) ? 'Capa de indicadores' : 'Cargar en ' + active.label.toLowerCase()}
           </button>
           <small>PNG, JPEG o WebP</small>
-          <input ref={input} type="file" hidden multiple aria-label="Imágenes para la capa activa" accept=".png,.jpeg,.jpg,.webp"
+          <input ref={input} name="layer-images" type="file" hidden multiple aria-label="Imágenes para la capa activa" accept=".png,.jpeg,.jpg,.webp"
             onChange={event => {
               const files = Array.from(event.currentTarget.files ?? [])
               event.currentTarget.value = ''
@@ -249,9 +391,12 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
     </div>
     <footer className="app-footer">
       <span className={notice.error ? 'error-text' : ''} role="status">{notice.text || 'Editor local'}</span>
-      <span>Firmware de referencia 5.2.154</span>
+      <span className="footer-meta">
+        <span>Negro puro: {pureBlack.toFixed(1)} %</span>
+        <span>Firmware de referencia 5.2.154</span>
+      </span>
     </footer>
-    <ExportDialog profile={profile} layers={layers} dialog={dialog} blocked={uploading}
+    <ExportDialog profile={profile} layers={layers} dialog={dialog} blocked={uploading} pureBlack={pureBlack}
       onSuccess={text => setNotice({ text, error: false })} />
   </div>
 }

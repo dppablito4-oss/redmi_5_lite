@@ -4,6 +4,10 @@ import type { EditTool } from './canvas'
 import { activeArt, clamp, customSize, fitSize, formatSize, isData, library, type DataStyle, type DialStyle,
   type Fit, type Layer, type Pair, type Profile, type Rect, type Transform } from './model'
 
+function fieldName(label: string): string {
+  return label.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+}
+
 function NumberField({ label, value, min, max, unit = 'px', onChange }: {
   label: string; value: number; min: number; max: number; unit?: string; onChange: (value: number) => void
 }) {
@@ -11,7 +15,7 @@ function NumberField({ label, value, min, max, unit = 'px', onChange }: {
   return <label className="number-field">
     <span>{label}</span>
     <span className="number-value">
-      <input type="number" min={min} max={max} value={draft ?? value}
+      <input name={fieldName(label)} type="number" min={min} max={max} value={draft ?? value}
         onChange={event => {
           const input = event.currentTarget
           setDraft(input.value)
@@ -28,7 +32,7 @@ function NumberField({ label, value, min, max, unit = 'px', onChange }: {
 }
 
 function ColorField({ label, color, onChange }: { label: string; color: string; onChange: (value: string) => void }) {
-  return <label className="color-field"><span>{label}</span><input type="color" value={color}
+  return <label className="color-field"><span>{label}</span><input name={fieldName(label)} type="color" value={color}
     onChange={event => onChange(event.currentTarget.value)} /><code>{color.toUpperCase()}</code></label>
 }
 
@@ -46,7 +50,7 @@ function DialControls({ layer, onDial, fonts, onFont }: {
     <section className="property-section">
       <h3>{isTick ? 'Marcas del dial' : 'Tipografía'}</h3>
       {isLetter && <label className="wide-field"><span>Texto</span>
-        <input type="text" value={dial.text} maxLength={80}
+        <input name="dial-text" type="text" value={dial.text} maxLength={80}
           onChange={event => onDial({ text: event.currentTarget.value })} /></label>}
       {isTick ? <>
         <div className="mark-fields">
@@ -62,13 +66,13 @@ function DialControls({ layer, onDial, fonts, onFont }: {
           </div>
         </div>
       </> : <>
-        <label className="wide-field"><span>Fuente</span><select aria-label="Fuente" value={dial.font} onChange={event => onDial({ font: event.currentTarget.value })}>
+        <label className="wide-field"><span>Fuente</span><select name="dial-font" aria-label="Fuente" value={dial.font} onChange={event => onDial({ font: event.currentTarget.value })}>
           {fonts.map(font => <option value={font.family} key={font.family}>{font.label}</option>)}
         </select></label>
         <button className="secondary-button font-button" type="button" onClick={() => fontInput.current?.click()}>
           <Type size={14} /> Cargar fuente
         </button>
-        <input type="file" ref={fontInput} hidden aria-label="Archivo de fuente" accept=".ttf,.otf,.woff,.woff2"
+        <input name="dial-font-file" type="file" ref={fontInput} hidden aria-label="Archivo de fuente" accept=".ttf,.otf,.woff,.woff2"
           onChange={event => {
             const file = event.currentTarget.files?.[0]
             event.currentTarget.value = ''
@@ -81,16 +85,16 @@ function DialControls({ layer, onDial, fonts, onFont }: {
     </section>
     <section className="property-section">
       <h3>Distribución</h3>
-      {isNumber && <label className="wide-field"><span>Numeración</span><select value={dial.marks}
+      {isNumber && <label className="wide-field"><span>Numeración</span><select name="dial-marks" value={dial.marks}
         onChange={event => onDial({ marks: event.currentTarget.value as DialStyle['marks'] })}>
         <option value="every">Las 12 horas</option><option value="quarters">Solo 12, 3, 6 y 9</option>
       </select></label>}
-      {isLetter && <label className="wide-field"><span>Disposición del texto</span><select value={dial.letters}
+      {isLetter && <label className="wide-field"><span>Disposición del texto</span><select name="dial-letters" value={dial.letters}
         onChange={event => onDial({ letters: event.currentTarget.value as DialStyle['letters'] })}>
         <option value="line">En línea</option><option value="ring">Alrededor del dial</option>
       </select></label>}
       {(!isLetter || dial.letters === 'ring') ? <>
-        <label className="wide-field"><span>Forma del recorrido</span><select value={dial.shape}
+        <label className="wide-field"><span>Forma del recorrido</span><select name="dial-shape" value={dial.shape}
           onChange={event => onDial({ shape: event.currentTarget.value as DialStyle['shape'] })}>
           <option value="circle">Circular</option><option value="ellipse">Ovalada</option><option value="square">Cuadrada suave</option>
         </select></label>
@@ -103,7 +107,7 @@ function DialControls({ layer, onDial, fonts, onFont }: {
             onChange={angle => onDial({ angle })} />
         </div>
         {isNumber && <>
-          <label className="wide-field"><span>Número para ajuste individual</span><select value={hour}
+          <label className="wide-field"><span>Número para ajuste individual</span><select name="dial-hour" value={hour}
             onChange={event => setHour(Number(event.currentTarget.value))}>
             {Array.from({ length: 12 }, (_, index) => <option key={index} value={index}>{index || 12}</option>)}
           </select></label>
@@ -162,11 +166,11 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
         <section className="property-section">
           <h3>Indicadores</h3>
           <label className="checkbox-field">
-            <input type="checkbox" checked={layer.visible} onChange={onToggleVisible} />
+            <input name="data-enabled" type="checkbox" checked={layer.visible} onChange={onToggleVisible} />
             <span>Activar fecha, día, pasos y calorías</span>
           </label>
           <label className="checkbox-field">
-            <input type="checkbox" checked={data.aboveHands}
+            <input name="data-above-hands" type="checkbox" checked={data.aboveHands}
               onChange={event => onData({ aboveHands: event.currentTarget.checked })} />
             <span>Mostrar valores sobre las agujas</span>
           </label>
@@ -174,14 +178,14 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
         </section>
         <section className="property-section">
           <h3>Tipografía</h3>
-          <label className="wide-field"><span>Fuente</span><select aria-label="Fuente" value={data.font}
+          <label className="wide-field"><span>Fuente</span><select name="data-font" aria-label="Fuente" value={data.font}
             onChange={event => onData({ font: event.currentTarget.value })}>
             {fonts.map(font => <option value={font.family} key={font.family}>{font.label}</option>)}
           </select></label>
           <button className="secondary-button font-button" type="button" onClick={() => fontInput.current?.click()}>
             <Type size={14} /> Cargar fuente
           </button>
-          <input type="file" ref={fontInput} hidden aria-label="Archivo de fuente" accept=".ttf,.otf,.woff,.woff2"
+          <input name="data-font-file" type="file" ref={fontInput} hidden aria-label="Archivo de fuente" accept=".ttf,.otf,.woff,.woff2"
             onChange={event => {
               const file = event.currentTarget.files?.[0]
               event.currentTarget.value = ''
@@ -193,7 +197,7 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
         <section className="property-section">
           <h3>Recuadros</h3>
           <label className="checkbox-field">
-            <input type="checkbox" checked={data.showPanels}
+            <input name="data-show-panels" type="checkbox" checked={data.showPanels}
               onChange={event => onData({ showPanels: event.currentTarget.checked })} />
             <span>Mostrar recuadros de fondo</span>
           </label>
@@ -230,13 +234,13 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
     </div>
     <div className="inspector-body">
       {tab === 'art' && <section className="property-section library-section">
-        {options.length > 1 && <label className="wide-field"><span>Destino de la imagen</span><select value={slot}
+        {options.length > 1 && <label className="wide-field"><span>Destino de la imagen</span><select name="art-slot" value={slot}
           onChange={event => setSlot(event.currentTarget.value)}>
           {options.map(([key, name]) => <option value={key} key={key}>{name}</option>)}
         </select></label>}
         <button type="button" className="secondary-button import-button" disabled={working}
           onClick={() => input.current?.click()}><ImagePlus size={17} /> {working ? 'Importando…' : 'Añadir imágenes'}</button>
-        <input type="file" ref={input} hidden multiple aria-label="Archivos de imagen" accept=".png,.jpg,.jpeg,.webp"
+        <input name="art-images" type="file" ref={input} hidden multiple aria-label="Archivos de imagen" accept=".png,.jpg,.jpeg,.webp"
           onChange={event => {
             const files = Array.from(event.currentTarget.files ?? [])
             event.currentTarget.value = ''
@@ -299,7 +303,7 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
           {(['contrast', 'saturation'] as const).map(key => <label className="slider" key={key}>
             <span>{key === 'contrast' ? 'Contraste' : 'Saturación'}</span>
             <span className="slider-value" aria-hidden="true">{transform[key]} %</span>
-            <input type="range" min="0" max="200" value={transform[key]}
+            <input name={key} type="range" min="0" max="200" value={transform[key]}
               onChange={event => onEdit({ [key]: event.currentTarget.valueAsNumber })} />
           </label>)}
           <button type="button" className="text-button" onClick={onReset}>Restablecer transformación</button>
