@@ -6,14 +6,14 @@ import { checkedResponse, faceIdForTitle, formatSize, isData, slugForTitle, type
 
 type ExportMode = 'bin' | 'project' | 'png'
 
-export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, onSuccess }: {
+export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defaultTitle, onSuccess }: {
   profile: Profile; layers: Layer[]; dialog: RefObject<HTMLDialogElement | null>; blocked: boolean
-  pureBlack: number; onSuccess: (message: string) => void
+  pureBlack: number; defaultTitle: string; onSuccess: (message: string) => void
 }) {
   const compilerReady = profile.compiler.available
   const [mode, setMode] = useState<ExportMode>(compilerReady ? 'bin' : 'project')
   const [geometry, setGeometry] = useState<Geometry | undefined>()
-  const [title, setTitle] = useState('Orbita')
+  const [title, setTitle] = useState(defaultTitle)
   const [customId, setCustomId] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')

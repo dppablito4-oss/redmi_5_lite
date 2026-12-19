@@ -1,17 +1,33 @@
-import { ArrowDownToLine, Eye, EyeOff, FolderOpen, ImagePlus, Layers3, Redo2, Save, Undo2, Watch } from 'lucide-react'
+import { ArrowDownToLine, Eye, EyeOff, FilePlus2, FolderOpen, ImagePlus, Layers3, Redo2, Save, Sparkles, Undo2, Watch, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { measurePureBlack, sprite, type EditTool } from './canvas'
 import { dataPreviewSprite } from './data'
 import { ExportDialog } from './ExportDialog'
 import { Inspector } from './Inspector'
 import { Stage } from './Stage'
-import { activeArt, checkedResponse, customSize, decodeImage, defaultTransform, fonts, formatSize, initialTime, isData,
-  library, resizeLayer, type Art, type ComplicationsSpec, type DataStyle, type DialStyle, type FontOption, type Layer,
+import { activeArt, asciiTitle, checkedResponse, createBlankLayers, customSize, decodeImage, defaultTransform,
+  formatSize, initialTime, isData, library, makeTabId, resizeLayer, slugForTitle,
+  type Art, type ComplicationsSpec, type DataStyle, type DialStyle, type FontOption, type Layer,
   type LayerId, type Profile, type Rect, type Transform } from './model'
 import { bytesToBase64, parseProject, serializeProject } from './projectFile'
 
 const MAX_HISTORY = 40
 const MAX_PROJECT_BYTES = 32 * 1024 * 1024
+
+export interface InitialTab {
+  id: string
+  name: string
+  layers: Layer[]
+}
+
+interface TabDoc {
+  id: string
+  name: string
+  selected: LayerId
+  past: Layer[][]
+  present: Layer[]
+  future: Layer[][]
+}
 
 function thumbnailBounds(source: HTMLCanvasElement, trim: boolean): Rect {
   const { width, height } = source
@@ -72,26 +88,56 @@ function selectVariant(layer: Layer, slot: string, id: string | null, profile: P
   return { ...variant, transform: defaultTransform(variant, image) }
 }
 
-export function Editor({ profile, initialLayers }: { profile: Profile; initialLayers: Layer[] }) {
-  const [history, setHistory] = useState<{ past: Layer[][]; present: Layer[]; future: Layer[][] }>({
-    past: [], present: initialLayers, future: [],
-  })
-  const layers = history.present
-  const [selected, setSelected] = useState<LayerId>('background')
+function nextTabName(prefix: string, tabs: TabDoc[]): string {
+  const used = new Set(tabs.map(tab => tab.name))
+  let index = 1
+  while (used.has(prefix + ' ' + index)) index++
+  return prefix + ' ' + index
+}
+
+export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, initialFonts, restored }: {
+  profile: Profile
+  sampleLayers: Layer[]
+  initialTabs: InitialTab[]
+  initialActiveId: string
+  initialFonts: FontOption[]
+  restored: boolean
+}) {
+  const [tabs, setTabs] = useState<TabDoc[]>(() => initialTabs.map(tab => ({
+    id: tab.id, name: tab.name, selected: 'background', past: [], present: tab.layers, future: [],
+  })))
+  const [activeTabId, setActiveTabId] = useState(initialActiveId)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
   const [tool, setTool] = useState<EditTool>('move')
   const [preview, setPreview] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [fontOptions, setFonts] = useState<FontOption[]>(fonts)
+  const [fontOptions, setFonts] = useState<FontOption[]>(initialFonts)
   const [notice, setNotice] = useState({ text: '', error: false })
-  const [pureBlack, setPureBlack] = useState(() => measurePureBlack(profile, initialLayers, initialTime))
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved')
+
+  const activeTab = tabs.find(tab => tab.id === activeTabId) ?? tabs[0]
+  const layers = activeTab.present
+  const selected = activeTab.selected
+  const active = layers.find(layer => layer.id === selected) ?? layers[0]
+  const [pureBlack, setPureBlack] = useState(() => measurePureBlack(profile, layers, initialTime))
+
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLInputElement>(null)
   const busy = useRef(false)
-  const baseLayersRef = useRef(initialLayers)
+  const sampleLayersRef = useRef(sampleLayers)
   const coalesceRef = useRef<{ key: string; at: number }>({ key: '', at: 0 })
   const assetUrls = useRef(new Set<string>())
-  const active = layers.find(layer => layer.id === selected)!
+  const dirtyTabsRef = useRef<Set<string>>(new Set(restored ? [] : [initialActiveId]))
+  const tabsRef = useRef(tabs)
+  const activeTabIdRef = useRef(activeTab.id)
+  const fontsRef = useRef(fontOptions)
+  const saveTimerRef = useRef<number | undefined>(undefined)
+
+  tabsRef.current = tabs
+  activeTabIdRef.current = activeTab.id
+  fontsRef.current = fontOptions
 
   useEffect(() => {
     const urls = assetUrls.current
@@ -105,42 +151,141 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
     return () => window.clearTimeout(timer)
   }, [profile, layers])
 
+  const persistWorkspace = useCallback(async (list: TabDoc[], currentId: string) => {
+    try {
+      await checkedResponse(await fetch('/api/projects/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          activeId: currentId,
+          tabs: list.map(tab => ({ id: tab.id, name: tab.name })),
+        }),
+      }))
+    } catch {
+      setSaveState('error')
+    }
+  }, [])
+
+  const persistTab = useCallback(async (tab: TabDoc, fontsToSave: FontOption[]) => {
+    try {
+      const json = serializeProject(tab.present, fontsToSave, tab.name)
+      await checkedResponse(await fetch('/api/projects/' + encodeURIComponent(tab.id), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: json,
+      }))
+      dirtyTabsRef.current.delete(tab.id)
+      if (!dirtyTabsRef.current.size) setSaveState('saved')
+    } catch {
+      setSaveState('error')
+    }
+  }, [])
+
+  const flushDirty = useCallback(async () => {
+    if (saveTimerRef.current !== undefined) {
+      window.clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = undefined
+    }
+    const ids = Array.from(dirtyTabsRef.current)
+    if (!ids.length) return
+    setSaveState('saving')
+    for (const id of ids) {
+      const tab = tabsRef.current.find(item => item.id === id)
+      if (tab) await persistTab(tab, fontsRef.current)
+      else dirtyTabsRef.current.delete(id)
+    }
+    await persistWorkspace(tabsRef.current, activeTabIdRef.current)
+  }, [persistTab, persistWorkspace])
+
+  const scheduleSave = useCallback((tabId: string) => {
+    dirtyTabsRef.current.add(tabId)
+    setSaveState('saving')
+    if (saveTimerRef.current !== undefined) window.clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = undefined
+      void flushDirty()
+    }, 700)
+  }, [flushDirty])
+
+  useEffect(() => {
+    if (!restored) {
+      void flushDirty()
+    }
+    // Only persist initial default tab once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const flushBeacon = () => {
+      const ids = Array.from(dirtyTabsRef.current)
+      if (!ids.length || typeof navigator.sendBeacon !== 'function') return
+      for (const id of ids) {
+        const tab = tabsRef.current.find(item => item.id === id)
+        if (!tab) continue
+        const json = serializeProject(tab.present, fontsRef.current, tab.name)
+        navigator.sendBeacon('/api/projects/' + encodeURIComponent(id), new Blob([json], { type: 'application/json' }))
+      }
+      const indexJson = JSON.stringify({
+        activeId: activeTabIdRef.current,
+        tabs: tabsRef.current.map(tab => ({ id: tab.id, name: tab.name })),
+      })
+      navigator.sendBeacon('/api/projects/workspace', new Blob([indexJson], { type: 'application/json' }))
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushBeacon()
+    }
+    window.addEventListener('beforeunload', flushBeacon)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('beforeunload', flushBeacon)
+      document.removeEventListener('visibilitychange', onVisibility)
+      if (saveTimerRef.current !== undefined) window.clearTimeout(saveTimerRef.current)
+    }
+  }, [])
+
   const commitLayers = useCallback((update: (previous: Layer[]) => Layer[], coalesceKey?: string) => {
-    setHistory(current => {
-      const next = update(current.present)
-      if (next === current.present) return current
+    const tabId = activeTabIdRef.current
+    setTabs(previousTabs => previousTabs.map(tab => {
+      if (tab.id !== tabId) return tab
+      const next = update(tab.present)
+      if (next === tab.present) return tab
       const now = Date.now()
       if (coalesceKey && coalesceRef.current.key === coalesceKey && now - coalesceRef.current.at < 600) {
         coalesceRef.current.at = now
-        return { ...current, present: next }
+        return { ...tab, present: next }
       }
       coalesceRef.current = { key: coalesceKey ?? '', at: now }
-      const past = current.past.length >= MAX_HISTORY
-        ? [...current.past.slice(current.past.length - MAX_HISTORY + 1), current.present]
-        : [...current.past, current.present]
-      return { past, present: next, future: [] }
-    })
-  }, [])
+      const past = tab.past.length >= MAX_HISTORY
+        ? [...tab.past.slice(tab.past.length - MAX_HISTORY + 1), tab.present]
+        : [...tab.past, tab.present]
+      return { ...tab, past, present: next, future: [] }
+    }))
+    scheduleSave(tabId)
+  }, [scheduleSave])
 
   const undo = useCallback(() => {
+    const tabId = activeTabIdRef.current
     coalesceRef.current = { key: '', at: 0 }
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    setHistory(current => {
-      if (!current.past.length) return current
-      const previous = current.past[current.past.length - 1]
-      return { past: current.past.slice(0, -1), present: previous, future: [current.present, ...current.future] }
-    })
-  }, [])
+    setTabs(previousTabs => previousTabs.map(tab => {
+      if (tab.id !== tabId || !tab.past.length) return tab
+      const previous = tab.past[tab.past.length - 1]
+      return { ...tab, past: tab.past.slice(0, -1), present: previous, future: [tab.present, ...tab.future] }
+    }))
+    scheduleSave(tabId)
+  }, [scheduleSave])
 
   const redo = useCallback(() => {
+    const tabId = activeTabIdRef.current
     coalesceRef.current = { key: '', at: 0 }
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    setHistory(current => {
-      if (!current.future.length) return current
-      const next = current.future[0]
-      return { past: [...current.past, current.present], present: next, future: current.future.slice(1) }
-    })
-  }, [])
+    setTabs(previousTabs => previousTabs.map(tab => {
+      if (tab.id !== tabId || !tab.future.length) return tab
+      const next = tab.future[0]
+      return { ...tab, past: [...tab.past, tab.present], present: next, future: tab.future.slice(1) }
+    }))
+    scheduleSave(tabId)
+  }, [scheduleSave])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -163,7 +308,8 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
   }, [undo, redo])
 
   function select(id: LayerId) {
-    setSelected(id)
+    const tabId = activeTabIdRef.current
+    setTabs(previousTabs => previousTabs.map(tab => tab.id === tabId ? { ...tab, selected: id } : tab))
     setNotice(prev => prev.error ? prev : { text: '', error: false })
   }
 
@@ -173,13 +319,13 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
 
   function edit(id: LayerId, update: Partial<Transform>) {
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    const key = 'transform:' + id + ':' + Object.keys(update).sort().join(',')
+    const key = 'transform:' + activeTabIdRef.current + ':' + id + ':' + Object.keys(update).sort().join(',')
     changeLayer(id, layer => ({ ...layer, transform: { ...layer.transform, ...update } }), key)
   }
 
   function editDial(id: LayerId, update: Partial<DialStyle>) {
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    const key = 'dial:' + id + ':' + Object.keys(update).sort().join(',')
+    const key = 'dial:' + activeTabIdRef.current + ':' + id + ':' + Object.keys(update).sort().join(',')
     changeLayer(id, layer => {
       if (!layer.dial) return layer
       const { text } = update
@@ -198,13 +344,96 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
 
   function editData(id: LayerId, update: Partial<DataStyle>) {
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    const key = 'data:' + id + ':' + Object.keys(update).sort().join(',')
+    const key = 'data:' + activeTabIdRef.current + ':' + id + ':' + Object.keys(update).sort().join(',')
     changeLayer(id, layer => layer.data ? { ...layer, data: { ...layer.data, ...update } } : layer, key)
   }
 
   function chooseMode(mode: EditTool) {
     setTool(mode)
     setPreview(false)
+  }
+
+  function switchTab(id: string) {
+    if (id === activeTab.id) return
+    coalesceRef.current = { key: '', at: 0 }
+    setRenamingId(null)
+    setActiveTabId(id)
+    setNotice(prev => prev.error ? prev : { text: '', error: false })
+    void flushDirty().then(() => persistWorkspace(tabsRef.current, id))
+  }
+
+  async function addTab(kind: 'blank' | 'template') {
+    if (busy.current) return
+    busy.current = true
+    setUploading(true)
+    try {
+      const nextLayers = kind === 'blank' ? await createBlankLayers(profile) : sampleLayersRef.current
+      const name = nextTabName(kind === 'blank' ? 'Lienzo' : 'Orbita', tabsRef.current)
+      const newTab: TabDoc = { id: makeTabId(), name, selected: 'background', past: [], present: nextLayers, future: [] }
+      const nextTabs = [...tabsRef.current, newTab]
+      tabsRef.current = nextTabs
+      activeTabIdRef.current = newTab.id
+      setTabs(nextTabs)
+      setActiveTabId(newTab.id)
+      setPreview(false)
+      setTool('move')
+      dirtyTabsRef.current.add(newTab.id)
+      await persistTab(newTab, fontsRef.current)
+      await persistWorkspace(nextTabs, newTab.id)
+      setNotice({ text: (kind === 'blank' ? 'Nuevo lienzo en blanco: ' : 'Nueva plantilla: ') + name, error: false })
+    } catch (reason) {
+      setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo crear la pestaña.', error: true })
+    } finally {
+      busy.current = false
+      setUploading(false)
+    }
+  }
+
+  async function closeTab(id: string) {
+    if (busy.current) return
+    busy.current = true
+    setUploading(true)
+    try {
+      dirtyTabsRef.current.delete(id)
+      const remaining = tabsRef.current.filter(tab => tab.id !== id)
+      await fetch('/api/projects/' + encodeURIComponent(id), { method: 'DELETE' }).catch(() => undefined)
+      if (!remaining.length) {
+        const blankLayers = await createBlankLayers(profile)
+        const replacement: TabDoc = {
+          id: makeTabId(), name: 'Lienzo 1', selected: 'background', past: [], present: blankLayers, future: [],
+        }
+        remaining.push(replacement)
+        dirtyTabsRef.current.add(replacement.id)
+        await persistTab(replacement, fontsRef.current)
+      }
+      const nextActiveId = activeTabIdRef.current === id ? remaining[remaining.length - 1].id : activeTabIdRef.current
+      tabsRef.current = remaining
+      activeTabIdRef.current = nextActiveId
+      setTabs(remaining)
+      setActiveTabId(nextActiveId)
+      setRenamingId(null)
+      await persistWorkspace(remaining, nextActiveId)
+    } finally {
+      busy.current = false
+      setUploading(false)
+    }
+  }
+
+  function startRename(tab: TabDoc) {
+    setRenamingId(tab.id)
+    setRenameDraft(tab.name)
+  }
+
+  function commitRename(id: string) {
+    const trimmed = renameDraft.trim().slice(0, 60)
+    setRenamingId(null)
+    if (!trimmed) return
+    const nextTabs = tabsRef.current.map(tab => tab.id === id ? { ...tab, name: trimmed } : tab)
+    tabsRef.current = nextTabs
+    setTabs(nextTabs)
+    dirtyTabsRef.current.add(id)
+    scheduleSave(id)
+    void persistWorkspace(nextTabs, activeTabIdRef.current)
   }
 
   async function importImages(slot: string, files: File[]) {
@@ -277,15 +506,18 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
 
   function saveProject() {
     try {
-      const json = serializeProject(layers, fontOptions)
+      const json = serializeProject(layers, fontOptions, activeTab.name)
+      const filename = slugForTitle(activeTab.name) + '.esfera.json'
       const blob = new Blob([json], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = 'proyecto-esfera.esfera.json'
+      link.download = filename
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      setNotice({ text: 'Proyecto guardado: proyecto-esfera.esfera.json', error: false })
+      dirtyTabsRef.current.add(activeTab.id)
+      void flushDirty()
+      setNotice({ text: 'Proyecto guardado: ' + filename, error: false })
     } catch (reason) {
       setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo guardar el proyecto.', error: true })
     }
@@ -298,10 +530,31 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
     try {
       if (file.size > MAX_PROJECT_BYTES) throw new Error('El proyecto supera los 32 MB.')
       const raw = await file.text()
-      const loaded = await parseProject(raw, baseLayersRef.current, profile)
-      setFonts(loaded.fonts)
-      commitLayers(() => loaded.layers)
-      setNotice({ text: 'Proyecto cargado: ' + file.name, error: false })
+      const loaded = await parseProject(raw, sampleLayersRef.current, profile)
+      const mergedFonts = [...fontsRef.current]
+      for (const font of loaded.fonts) {
+        if (font.data && !mergedFonts.some(item => item.family === font.family)) mergedFonts.push(font)
+      }
+      setFonts(mergedFonts)
+      fontsRef.current = mergedFonts
+      const baseName = loaded.name || file.name.replace(/(\.esfera)?\.json$/i, '').trim() || 'Proyecto'
+      const newTab: TabDoc = {
+        id: makeTabId(),
+        name: baseName.slice(0, 60),
+        selected: 'background',
+        past: [],
+        present: loaded.layers,
+        future: [],
+      }
+      const nextTabs = [...tabsRef.current, newTab]
+      tabsRef.current = nextTabs
+      activeTabIdRef.current = newTab.id
+      setTabs(nextTabs)
+      setActiveTabId(newTab.id)
+      dirtyTabsRef.current.add(newTab.id)
+      await persistTab(newTab, mergedFonts)
+      await persistWorkspace(nextTabs, newTab.id)
+      setNotice({ text: 'Proyecto abierto en nueva pestaña: ' + newTab.name, error: false })
     } catch (reason) {
       setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo abrir el proyecto.', error: true })
     } finally {
@@ -309,6 +562,8 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
       setUploading(false)
     }
   }
+
+  const saveLabel = saveState === 'saving' ? 'Guardando…' : saveState === 'error' ? 'Error al guardar' : 'Guardado local'
 
   return <div className="studio">
     <header className="app-header">
@@ -319,9 +574,9 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
       <span className="device-profile">Redmi Watch 5 Lite <span>3652</span></span>
       <div className="header-actions">
         <button className="icon-button" type="button" aria-label="Deshacer" title="Deshacer (Ctrl+Z)"
-          disabled={!history.past.length || uploading} onClick={undo}><Undo2 size={17} /></button>
+          disabled={!activeTab.past.length || uploading} onClick={undo}><Undo2 size={17} /></button>
         <button className="icon-button" type="button" aria-label="Rehacer" title="Rehacer (Ctrl+Y)"
-          disabled={!history.future.length || uploading} onClick={redo}><Redo2 size={17} /></button>
+          disabled={!activeTab.future.length || uploading} onClick={redo}><Redo2 size={17} /></button>
         <button className="secondary-button" type="button" disabled={uploading} onClick={() => projectInput.current?.click()}>
           <FolderOpen size={15} /> Abrir
         </button>
@@ -339,6 +594,60 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
         </button>
       </div>
     </header>
+    <div className="tab-bar" role="navigation" aria-label="Pestañas de esferas">
+      <div className="tab-list" role="tablist">
+        {tabs.map(tab => {
+          const isActive = tab.id === activeTab.id
+          return <div key={tab.id} className={'tab-item' + (isActive ? ' active' : '')} role="presentation">
+            {renamingId === tab.id ? (
+              <input
+                name="tab-rename"
+                className="tab-rename"
+                autoFocus
+                maxLength={60}
+                value={renameDraft}
+                onChange={event => setRenameDraft(event.currentTarget.value)}
+                onBlur={() => commitRename(tab.id)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter') commitRename(tab.id)
+                  else if (event.key === 'Escape') setRenamingId(null)
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className="tab-select"
+                title="Doble clic para renombrar"
+                onClick={() => switchTab(tab.id)}
+                onDoubleClick={() => startRename(tab)}
+              >
+                {tab.name}
+              </button>
+            )}
+            <button
+              type="button"
+              className="tab-close"
+              aria-label={'Cerrar pestaña ' + tab.name}
+              title="Cerrar pestaña"
+              disabled={uploading}
+              onClick={() => void closeTab(tab.id)}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        })}
+      </div>
+      <div className="tab-actions">
+        <button type="button" className="secondary-button tab-new" disabled={uploading} onClick={() => void addTab('blank')}>
+          <FilePlus2 size={14} /> En blanco
+        </button>
+        <button type="button" className="secondary-button tab-new" disabled={uploading} onClick={() => void addTab('template')}>
+          <Sparkles size={14} /> Plantilla
+        </button>
+      </div>
+    </div>
     <div className="editor-grid">
       <aside className="layers panel" aria-label="Capas de la esfera">
         <div className="panel-heading"><h2><Layers3 size={17} /> Capas</h2>
@@ -380,7 +689,7 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
       </aside>
       <Stage profile={profile} layers={layers} selected={active} tool={tool} setTool={setTool} preview={preview}
         setPreview={setPreview} onSelect={select} onEdit={edit} onDrop={files => void importImages('main', files)} />
-      <Inspector key={active.id} layer={active} profile={profile} working={uploading} tool={tool} setTool={chooseMode}
+      <Inspector key={activeTab.id + ':' + active.id} layer={active} profile={profile} working={uploading} tool={tool} setTool={chooseMode}
         onEdit={update => edit(selected, update)} onSize={size => changeLayer(selected, layer => resizeLayer(layer, size, profile.center))}
         onReset={() => changeLayer(selected, layer => ({ ...layer, transform: defaultTransform(layer, activeArt(layer)?.image) }))}
         onDial={update => editDial(selected, update)} onData={update => editData(selected, update)}
@@ -392,11 +701,13 @@ export function Editor({ profile, initialLayers }: { profile: Profile; initialLa
     <footer className="app-footer">
       <span className={notice.error ? 'error-text' : ''} role="status">{notice.text || 'Editor local'}</span>
       <span className="footer-meta">
+        <span>{saveLabel}</span>
         <span>Negro puro: {pureBlack.toFixed(1)} %</span>
         <span>Firmware de referencia 5.2.154</span>
       </span>
     </footer>
-    <ExportDialog profile={profile} layers={layers} dialog={dialog} blocked={uploading} pureBlack={pureBlack}
+    <ExportDialog key={activeTab.id} profile={profile} layers={layers} dialog={dialog} blocked={uploading}
+      pureBlack={pureBlack} defaultTitle={asciiTitle(activeTab.name)}
       onSuccess={text => setNotice({ text, error: false })} />
   </div>
 }

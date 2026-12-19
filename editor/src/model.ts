@@ -227,3 +227,94 @@ export function faceIdForTitle(title: string): string {
 export function slugForTitle(title: string): string {
   return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'esfera'
 }
+
+export function asciiTitle(name: string): string {
+  const cleaned = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^ -~]/g, '')
+    .trim()
+    .slice(0, 23)
+  return cleaned || 'Orbita'
+}
+
+export function makeTabId(): string {
+  return 'esfera-' + crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+}
+
+async function canvasToImage([width, height]: Pair, draw: (context: CanvasRenderingContext2D) => void): Promise<HTMLImageElement> {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  draw(canvas.getContext('2d')!)
+  return decodeImage(canvas.toDataURL('image/png'))
+}
+
+export async function createBlankLayers(profile: Profile): Promise<Layer[]> {
+  const [, centerY] = profile.center
+  const bg = await canvasToImage(profile.canvas, context => {
+    context.fillStyle = '#000000'
+    context.fillRect(0, 0, profile.canvas[0], profile.canvas[1])
+  })
+  const hourSize = profile.geometries.standard.hour ?? [20, profile.canvas[1]]
+  const minuteSize = profile.geometries.standard.minute ?? [20, profile.canvas[1]]
+  const secondSize = profile.geometries.standard.second ?? [44, profile.canvas[1]]
+  const capSize = profile.geometries.standard.center ?? [20, 20]
+
+  const hourImg = await canvasToImage(hourSize, context => {
+    const cx = Math.floor(hourSize[0] / 2)
+    context.fillStyle = '#f2f4f0'
+    context.fillRect(cx - 3, centerY - 92, 6, 108)
+  })
+  const minuteImg = await canvasToImage(minuteSize, context => {
+    const cx = Math.floor(minuteSize[0] / 2)
+    context.fillStyle = '#c8d1d9'
+    context.fillRect(cx - 2, centerY - 142, 4, 162)
+  })
+  const secondImg = await canvasToImage(secondSize, context => {
+    const cx = Math.floor(secondSize[0] / 2)
+    context.fillStyle = '#ff6b57'
+    context.fillRect(cx - 1, centerY - 168, 2, 194)
+  })
+  const capImg = await canvasToImage(capSize, context => {
+    const cx = capSize[0] / 2
+    const cy = capSize[1] / 2
+    context.beginPath()
+    context.arc(cx, cy, 5, 0, Math.PI * 2)
+    context.fillStyle = '#161a1f'
+    context.fill()
+    context.lineWidth = 2
+    context.strokeStyle = '#d7dde3'
+    context.stroke()
+  })
+
+  const makeArtLayer = (id: LayerId, label: string, size: Pair, origin: Pair, image: HTMLImageElement): Layer => ({
+    id, label, size, origin, visible: true, transform: defaultTransform({ id, size }),
+    libraries: { main: { entries: [{ id: 'blank', name: 'Base en blanco', image }], active: 'blank' } },
+  })
+  const makeDialLayer = (id: LayerId, label: string): Layer => {
+    const dial = dialDefaults(id)!
+    if (id === 'letters') dial.text = ''
+    return {
+      id, label, size: profile.canvas, origin: [0, 0], visible: false, dial,
+      transform: defaultTransform({ id, size: profile.canvas }),
+      libraries: { main: emptyLibrary },
+    }
+  }
+  const centeredOrigin = (size: Pair): Pair => [
+    profile.center[0] - Math.floor(size[0] / 2),
+    profile.center[1] - Math.floor(size[1] / 2),
+  ]
+
+  return [
+    makeArtLayer('background', 'Fondo', profile.canvas, [0, 0], bg),
+    makeDialLayer('ticks', 'Marcas'),
+    makeDialLayer('numbers', 'Números'),
+    makeDialLayer('letters', 'Letras'),
+    createDataLayer(profile.canvas),
+    makeArtLayer('hour', 'Horario', hourSize, centeredOrigin(hourSize), hourImg),
+    makeArtLayer('minute', 'Minutero', minuteSize, centeredOrigin(minuteSize), minuteImg),
+    makeArtLayer('second', 'Segundero', secondSize, centeredOrigin(secondSize), secondImg),
+    makeArtLayer('center', 'Tapa del eje', capSize, centeredOrigin(capSize), capImg),
+  ]
+}

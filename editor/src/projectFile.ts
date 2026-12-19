@@ -25,6 +25,7 @@ interface SavedLayer {
 
 interface ProjectFile {
   version: 1
+  name?: string
   fonts: { family: string; label: string; data: string }[]
   layers: SavedLayer[]
 }
@@ -55,7 +56,7 @@ function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
-export function serializeProject(layers: Layer[], fontOptions: FontOption[]): string {
+export function serializeProject(layers: Layer[], fontOptions: FontOption[], name?: string): string {
   const savedFonts = fontOptions
     .filter((font): font is { family: string; label: string; data: string } => Boolean(font.data))
     .map(({ family, label, data }) => ({ family, label, data }))
@@ -82,13 +83,13 @@ export function serializeProject(layers: Layer[], fontOptions: FontOption[]): st
     }
   })
 
-  const payload: ProjectFile = { version: 1, fonts: savedFonts, layers: savedLayers }
+  const payload: ProjectFile = { version: 1, name, fonts: savedFonts, layers: savedLayers }
   return JSON.stringify(payload)
 }
 
 export async function parseProject(
   raw: string, baseLayers: Layer[], profile: Profile,
-): Promise<{ layers: Layer[]; fonts: FontOption[]; assetUrls: string[] }> {
+): Promise<{ name?: string; layers: Layer[]; fonts: FontOption[]; assetUrls: string[] }> {
   let parsed: ProjectFile
   try {
     parsed = JSON.parse(raw) as ProjectFile
@@ -165,5 +166,6 @@ export async function parseProject(
       libraries: Object.keys(libraries).length ? libraries : base.libraries,
     })
   }
-  return { layers, fonts: nextFonts, assetUrls }
+  return { name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : undefined,
+    layers, fonts: nextFonts, assetUrls }
 }

@@ -43,10 +43,158 @@ from .project import write_project
 from .validate import validate_previews, validate_project
 
 MAX_UPLOAD = 32 * 1024 * 1024
+MAX_PROJECT_SAVE = 32 * 1024 * 1024
 MAX_PIXELS = 64_000_000
 IMPORT_SIZE = (2048, 2048)
 FORMATS = ("PNG", "JPEG", "WEBP")
+PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _COMPILE_LOCK = threading.Lock()
+_WORKSPACE_LOCK = threading.Lock()
+
+
+def valid_project_id(project_id: str) -> bool:
+    return bool(PROJECT_ID_RE.fullmatch(project_id))
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def list_workspace(projects_dir: Path) -> dict:
+    with _WORKSPACE_LOCK:
+        if not projects_dir.exists():
+            return {"activeId": None, "tabs": []}
+        tabs: list[dict[str, str]] = []
+        seen: set[str] = set()
+        active_id: str | None = None
+        index_path = projects_dir / "workspace.json"
+        if index_path.is_file():
+            try:
+                index = json.loads(index_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                index = {}
+            if isinstance(index, dict):
+                raw_active = index.get("activeId")
+                if isinstance(raw_active, str) and valid_project_id(raw_active):
+                    active_id = raw_active
+                raw_tabs = index.get("tabs")
+                if isinstance(raw_tabs, list):
+                    for item in raw_tabs:
+                        if not isinstance(item, dict):
+                            continue
+                        tab_id, tab_name = item.get("id"), item.get("name")
+                        if not (isinstance(tab_id, str) and valid_project_id(tab_id)):
+                            continue
+                        if tab_id in seen or not (projects_dir / f"{tab_id}.esfera.json").is_file():
+                            continue
+                        name = tab_name.strip()[:60] if isinstance(tab_name, str) and tab_name.strip() else tab_id
+                        tabs.append({"id": tab_id, "name": name})
+                        seen.add(tab_id)
+        for path in sorted(projects_dir.glob("*.esfera.json")):
+            tab_id = path.name.removesuffix(".esfera.json")
+            if not valid_project_id(tab_id) or tab_id in seen:
+                continue
+            name = tab_id
+            try:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                raw_name = doc.get("name") if isinstance(doc, dict) else None
+                if isinstance(raw_name, str) and raw_name.strip():
+                    name = raw_name.strip()[:60]
+            except (OSError, json.JSONDecodeError):
+                continue
+            tabs.append({"id": tab_id, "name": name})
+            seen.add(tab_id)
+        if active_id not in seen:
+            active_id = tabs[0]["id"] if tabs else None
+        return {"activeId": active_id, "tabs": tabs}
+
+
+def save_workspace(projects_dir: Path, payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise ValueError("El índice del espacio de trabajo debe ser un objeto JSON.")
+    raw_tabs = payload.get("tabs")
+    if not isinstance(raw_tabs, list):
+        raise ValueError("La lista de pestañas no es válida.")
+    tabs: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in raw_tabs:
+        if not isinstance(item, dict):
+            raise ValueError("Pestaña inválida.")
+        tab_id, tab_name = item.get("id"), item.get("name")
+        if not (isinstance(tab_id, str) and valid_project_id(tab_id)):
+            raise ValueError("ID de pestaña inválido.")
+        if not (isinstance(tab_name, str) and 1 <= len(tab_name.strip()) <= 60):
+            raise ValueError("Nombre de pestaña inválido.")
+        if tab_id not in seen:
+            tabs.append({"id": tab_id, "name": tab_name.strip()})
+            seen.add(tab_id)
+    raw_active = payload.get("activeId")
+    if raw_active is not None and not (isinstance(raw_active, str) and valid_project_id(raw_active)):
+        raise ValueError("ID de pestaña activa inválido.")
+    active_id = raw_active if raw_active in seen else (tabs[0]["id"] if tabs else None)
+    data = {"activeId": active_id, "tabs": tabs}
+    with _WORKSPACE_LOCK:
+        projects_dir.mkdir(parents=True, exist_ok=True)
+        _write_atomic(projects_dir / "workspace.json", json.dumps(data, ensure_ascii=False).encode("utf-8"))
+    return data
+
+
+def read_saved_project(projects_dir: Path, project_id: str) -> bytes:
+    if not valid_project_id(project_id):
+        raise ValueError("ID de proyecto inválido.")
+    base = projects_dir.resolve()
+    path = (base / f"{project_id}.esfera.json").resolve()
+    if not path.is_relative_to(base) or not path.is_file():
+        raise FileNotFoundError("Proyecto no encontrado.")
+    return path.read_bytes()
+
+
+def write_saved_project(projects_dir: Path, project_id: str, raw: bytes) -> dict:
+    if not valid_project_id(project_id):
+        raise ValueError("ID de proyecto inválido.")
+    try:
+        doc = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise ValueError("El proyecto no contiene un JSON válido.") from error
+    if not (isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get("layers"), list)):
+        raise ValueError("Formato de proyecto no compatible.")
+    with _WORKSPACE_LOCK:
+        projects_dir.mkdir(parents=True, exist_ok=True)
+        base = projects_dir.resolve()
+        path = (base / f"{project_id}.esfera.json").resolve()
+        if not path.is_relative_to(base):
+            raise ValueError("ID de proyecto inválido.")
+        _write_atomic(path, raw)
+    return {"ok": True, "id": project_id}
+
+
+def delete_saved_project(projects_dir: Path, project_id: str) -> dict:
+    if not valid_project_id(project_id):
+        raise ValueError("ID de proyecto inválido.")
+    with _WORKSPACE_LOCK:
+        base = projects_dir.resolve()
+        path = (base / f"{project_id}.esfera.json").resolve()
+        if not path.is_relative_to(base):
+            raise ValueError("ID de proyecto inválido.")
+        path.unlink(missing_ok=True)
+        index_path = base / "workspace.json"
+        if index_path.is_file():
+            try:
+                index = json.loads(index_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                index = None
+            if isinstance(index, dict) and isinstance(index.get("tabs"), list):
+                tabs = [item for item in index["tabs"] if isinstance(item, dict) and item.get("id") != project_id]
+                active_id = index.get("activeId")
+                if active_id == project_id:
+                    active_id = tabs[0].get("id") if tabs else None
+                _write_atomic(
+                    index_path,
+                    json.dumps({"activeId": active_id, "tabs": tabs}, ensure_ascii=False).encode("utf-8"),
+                )
+    return {"ok": True, "id": project_id}
 
 
 @dataclass(frozen=True)
@@ -405,11 +553,18 @@ def export_artifact(
 
 
 class EditorServer(ThreadingHTTPServer):
-    def __init__(self, port: int, dist: Path, compiler: CompilerConfig | None = None):
+    def __init__(
+        self,
+        port: int,
+        dist: Path,
+        compiler: CompilerConfig | None = None,
+        projects_dir: Path | None = None,
+    ):
         super().__init__(("127.0.0.1", port), EditorHandler)
         self.dist = dist.resolve()
         self.host = f"127.0.0.1:{self.server_port}"
         self.compiler = compiler or CompilerConfig()
+        self.projects_dir = (projects_dir or Path("out/editor-projects")).resolve()
 
 
 class EditorHandler(BaseHTTPRequestHandler):
@@ -450,6 +605,16 @@ class EditorHandler(BaseHTTPRequestHandler):
         url = urlsplit(self.path).path
         if url == "/api/editor":
             return self.respond(bootstrap(self.server.compiler), "application/json")
+        if url == "/api/projects":
+            return self.respond(json.dumps(list_workspace(self.server.projects_dir)).encode("utf-8"), "application/json")
+        if url.startswith("/api/projects/"):
+            project_id = url.removeprefix("/api/projects/")
+            try:
+                return self.respond(read_saved_project(self.server.projects_dir, project_id), "application/json")
+            except ValueError as error:
+                return self.error(400, str(error))
+            except FileNotFoundError as error:
+                return self.error(404, str(error))
         relative = "index.html" if url == "/" else url.lstrip("/")
         path = (self.server.dist / relative).resolve()
         if (relative != "index.html" and not relative.startswith("assets/")) or (
@@ -459,27 +624,59 @@ class EditorHandler(BaseHTTPRequestHandler):
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         self.respond(path.read_bytes(), mime)
 
+    def _read_body(self, content_type: str, limit: int) -> bytes | None:
+        if self.headers.get_content_type() != content_type:
+            self.error(415, "El tipo de archivo de la solicitud no es válido.")
+            return None
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.error(400, "Tamaño de solicitud inválido.")
+            return None
+        if length <= 0 or length > limit:
+            self.error(413, f"La solicitud supera el límite de {limit // 1024 // 1024} MB o está vacía.")
+            return None
+        return self.rfile.read(length)
+
     def do_POST(self):
         if not self.from_local_editor():
             return self.error(403, "Abre el editor desde la dirección local que indica Python.")
+        url = urlsplit(self.path).path
+        if url == "/api/projects/workspace":
+            data = self._read_body("application/json", 256 * 1024)
+            if data is None:
+                return
+            try:
+                result = save_workspace(self.server.projects_dir, json.loads(data))
+            except json.JSONDecodeError:
+                return self.error(422, "El índice no contiene un JSON válido.")
+            except ValueError as error:
+                return self.error(422, str(error))
+            return self.respond(json.dumps(result).encode("utf-8"), "application/json")
+        if url.startswith("/api/projects/"):
+            project_id = url.removeprefix("/api/projects/")
+            if not valid_project_id(project_id):
+                return self.error(400, "ID de proyecto inválido.")
+            data = self._read_body("application/json", MAX_PROJECT_SAVE)
+            if data is None:
+                return
+            try:
+                result = write_saved_project(self.server.projects_dir, project_id, data)
+            except ValueError as error:
+                return self.error(422, str(error))
+            return self.respond(json.dumps(result).encode("utf-8"), "application/json")
         routes = {
             "/api/import": ("application/octet-stream", MAX_UPLOAD),
             "/api/export": ("application/json", 12 * 1024 * 1024),
         }
-        if self.path not in routes:
+        if url not in routes:
             return self.error(404, "Operación no encontrada.")
-        content_type, limit = routes[self.path]
-        if self.headers.get_content_type() != content_type:
-            return self.error(415, "El tipo de archivo de la solicitud no es válido.")
+        content_type, limit = routes[url]
+        data = self._read_body(content_type, limit)
+        if data is None:
+            return
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            return self.error(400, "Tamaño de solicitud inválido.")
-        if length <= 0 or length > limit:
-            return self.error(413, f"La solicitud supera el límite de {limit // 1024 // 1024} MB o está vacía.")
-        try:
-            data = self.rfile.read(length)
-            if self.path == "/api/import":
+            if url == "/api/import":
                 return self.respond(png_bytes(prepare_import(data)), "image/png")
             result, media_type, headers = export_artifact(json.loads(data), self.server.compiler)
         except json.JSONDecodeError:
@@ -492,6 +689,19 @@ class EditorHandler(BaseHTTPRequestHandler):
             return self.error(422, str(error))
         self.respond(result, media_type, headers=headers)
 
+    def do_DELETE(self):
+        if not self.from_local_editor():
+            return self.error(403, "Abre el editor desde la dirección local que indica Python.")
+        url = urlsplit(self.path).path
+        if not url.startswith("/api/projects/"):
+            return self.error(404, "Operación no encontrada.")
+        project_id = url.removeprefix("/api/projects/")
+        try:
+            result = delete_saved_project(self.server.projects_dir, project_id)
+        except ValueError as error:
+            return self.error(400, str(error))
+        self.respond(json.dumps(result).encode("utf-8"), "application/json")
+
 
 def main():
     parser = argparse.ArgumentParser(description="Editor visual local para Redmi Watch 5 Lite")
@@ -500,6 +710,7 @@ def main():
     parser.add_argument("--compiler-dir", type=Path, default=Path("external/easyface-4.51"))
     parser.add_argument("--toolkit", type=Path, default=Path("external/xiaomi-watchface-toolkit"))
     parser.add_argument("--builds-dir", type=Path, default=Path("out/editor-builds"))
+    parser.add_argument("--projects-dir", type=Path, default=Path("out/editor-projects"))
     parser.add_argument("--wine", type=Path)
     parser.add_argument("--wine-launcher", type=Path)
     args = parser.parse_args()
@@ -512,7 +723,7 @@ def main():
         wine=args.wine,
         wine_launcher=args.wine_launcher,
     )
-    with EditorServer(args.port, args.dist, compiler) as server:
+    with EditorServer(args.port, args.dist, compiler, args.projects_dir) as server:
         print(f"Esfera Studio: http://{server.host}/", flush=True)
         try:
             server.serve_forever()

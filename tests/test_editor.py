@@ -394,3 +394,72 @@ def test_compile_binary_forwards_auto_thumbnail_colors_header(tmp_path, monkeypa
     assert media_type == "application/octet-stream"
     assert seen["thumbnail_colors"] == 64
     assert headers["X-Watchface-Thumb-Colors"] == "64"
+
+
+
+def test_workspace_http_round_trip_and_security(tmp_path):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("ok", encoding="utf-8")
+    projects_dir = tmp_path / "projects"
+
+    with EditorServer(0, dist, projects_dir=projects_dir) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            def req(method: str, path: str, body: bytes | None = None, **headers: str):
+                connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                connection.putrequest(method, path, skip_host=True)
+                req_headers = {"Host": server.host, **headers}
+                if body is not None:
+                    req_headers.setdefault("Content-Type", "application/json")
+                    req_headers["Content-Length"] = str(len(body))
+                for name, value in req_headers.items():
+                    connection.putheader(name, value)
+                connection.endheaders()
+                if body is not None:
+                    connection.send(body)
+                response = connection.getresponse()
+                data = response.read()
+                connection.close()
+                return response.status, data
+
+            # Initially empty workspace
+            code, data = req("GET", "/api/projects")
+            assert code == 200
+            assert json.loads(data) == {"activeId": None, "tabs": []}
+
+            # Save a project and workspace index
+            project_body = json.dumps({"version": 1, "name": "Mi Esfera", "fonts": [], "layers": []}).encode("utf-8")
+            code, _ = req("POST", "/api/projects/tab-1", project_body)
+            assert code == 200
+            index_body = json.dumps({"activeId": "tab-1", "tabs": [{"id": "tab-1", "name": "Mi Esfera"}]}).encode("utf-8")
+            code, _ = req("POST", "/api/projects/workspace", index_body)
+            assert code == 200
+
+            # Read back listing and project
+            code, data = req("GET", "/api/projects")
+            assert code == 200
+            assert json.loads(data) == {"activeId": "tab-1", "tabs": [{"id": "tab-1", "name": "Mi Esfera"}]}
+            code, data = req("GET", "/api/projects/tab-1")
+            assert code == 200
+            assert json.loads(data)["name"] == "Mi Esfera"
+
+            # Reject invalid/traversal IDs
+            assert req("GET", "/api/projects/../secret")[0] in (400, 404)
+            assert req("GET", "/api/projects/BAD_ID")[0] == 400
+            assert req("POST", "/api/projects/BAD_ID", project_body)[0] == 400
+            assert req("DELETE", "/api/projects/BAD_ID")[0] == 400
+
+            # Reject foreign Host/Origin
+            assert req("GET", "/api/projects", Host="evil.example")[0] == 403
+            assert req("POST", "/api/projects/tab-1", project_body, Origin="http://evil.example")[0] == 403
+            assert req("DELETE", "/api/projects/tab-1", Origin="http://evil.example")[0] == 403
+
+            # Delete project and confirm 404
+            assert req("DELETE", "/api/projects/tab-1")[0] == 200
+            assert req("GET", "/api/projects/tab-1")[0] == 404
+            code, data = req("GET", "/api/projects")
+            assert code == 200
+            assert json.loads(data) == {"activeId": None, "tabs": []}
+        finally:
+            server.shutdown()
