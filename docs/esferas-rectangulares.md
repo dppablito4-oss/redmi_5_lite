@@ -48,3 +48,5 @@ Stranger Abyss Info, Forja de Guerra Info y Royal Flush Info tienen una revisió
 Los valores de fecha, día y actividad se dibujan sobre las agujas en esta revisión para que se puedan leer cuando una aguja pasa por el recuadro. Los tres BIN corregidos usan el mismo ID que su edición Info y llevan el sufijo `-info-v2-v5.2.154.bin` para distinguirlos en Descargas.
 
 Para reproducir esta revisión, usa los mismos nombres, IDs, fuentes y fondos de la tabla. Añade `--long-hands` al generador, `--data-above-hands` a `watchfaces native` y sustituye `out/esferas-info/` por `out/esferas-info-v2/` en las rutas de salida. Al renombrar y verificar el BIN generado, usa el sufijo de la revisión.
+
+**Stranger Abyss Info XL** conserva el ID `745600210` y el orden de capas de Info v2. Usa una variante nativa con lienzos de agujas de 64, 80 y 44 px de ancho y un núcleo de 56 px. Gadgetbridge completó la instalación y el propietario confirmó que el segundero avanzaba y la pantalla despertaba sin reiniciar en firmware 5.2.154. [BIN y manifiesto](../bins/README.md) · [Generación y medidas](../faces/abismo-carmesi/README.md#revisión-de-mayor-volumen).

@@ -52,6 +52,58 @@ watchfaces verify out/abismo-carmesi/analog-smoke-native.bin out/abismo-carmesi/
 
 El [BIN de distribución](../../bins/abismo-carmesi/abismo-carmesi-v5.2.154.bin) contiene el resultado exacto que se instaló en el reloj.
 
+## Stranger Abyss Info v2 con agujas biomecánicas
+
+El horario imita un cuerno segmentado de color vino, el minutero se ramifica como una raíz y el segundero es un relámpago rojo con halo. [El generador de Pillow](generate_biomechanical_hands.py) escribe solo `hour.png`, `minute.png` y `second.png`. Los tres PNG son RGBA, apuntan a las 12 y giran en torno al centro de pantalla (205, 251).
+
+| Recurso | Lienzo | Pivote local |
+|---|---:|---:|
+| Horario | 20 × 502 px | (10, 251) |
+| Minutero | 20 × 502 px | (10, 251) |
+| Segundero | 44 × 502 px | (22, 251) |
+
+La variante toma como base Stranger Abyss Info v2 con dial rectangular, agujas largas e ID `745600210`. Conserva el fondo con sus cifras y paneles, la tapa del eje y los glifos dinámicos de fecha, día, pasos y kcal. El FPRJ es idéntico al de la base y los valores siguen dibujándose encima de las agujas. El compilador actualiza la miniatura con las agujas nuevas.
+
+```powershell
+$assets = 'out/stranger-abyss-info-biomecanica-png'
+$output = 'out/stranger-abyss-info-biomecanica'
+python faces/abismo-carmesi/generate_art.py faces/abismo-carmesi/fondo-maestro.png --stranger-abyss --rectangular --long-hands --font C:/Windows/Fonts/georgiab.ttf --out $assets
+python faces/abismo-carmesi/generate_biomechanical_hands.py --out $assets
+watchfaces native --compiler-dir external/easyface-4.51 --toolkit external/xiaomi-watchface-toolkit --id 745600210 --title 'Stranger Abyss Info' --images $assets --thumbnail-colors 64 --complications --data-above-hands --out $output
+watchfaces check "$output/project/analog-smoke.fprj"
+watchfaces verify "$output/analog-smoke-native.bin" "$output/project/analog-smoke.fprj" --toolkit external/xiaomi-watchface-toolkit
+```
+
+La compilación obtuvo estado `VALIDATION_OK` para Redmi Watch 5 Lite, perfil 3652 y firmware 5.2.154. En el barrido de escritorio a intervalos de 1°, el límite superior de superficie de cada panel cubierta por las agujas con alfa de al menos 128 fue del 10,2 % (fecha y día), 8,6 % (pasos) y 8,5 % (kcal). La medición suma la cobertura máxima individual de cada aguja.
+
+**Prueba física en 5.2.154 (`DEVICE_TESTED`).** Tras activar temporalmente Forja de Guerra Info, Gadgetbridge retiró el Stranger Abyss Info anterior e instaló el BIN de agujas biomecánicas. El reloj siguió conectado. El propietario confirmó que el segundero rojo avanzaba y que la pantalla despertaba sin reiniciar. El SHA-256 del BIN probado es `844e4294e29f2647da7ca86ee29bcaa6d5674578d7956c06c645ff960a92f8e7`.
+
+### Revisión de mayor volumen
+
+El [generador de la revisión](generate_wide_biomechanical_hands.py) escribe cuatro PNG RGBA. El horario tiene un cuerno segmentado de 120 px, con 38 px en la sección más gruesa y 7 px a 5 px del extremo afilado. El minutero mide 168 px, afina el tallo de 18 a 5 px y lleva seis brotes de 17 a 24 px hacia los lados. El segundero mide 185 px y combina un trazo de 4 px con un halo de 4 px por lado. Sus quiebres llegan a 12 px a cada lado del eje. El núcleo mide 56 × 56 px y se ubica en (177, 223).
+
+| Aguja | Lienzo | Pivote local |
+|---|---:|---:|
+| Horario | 64 × 502 px | (32, 251) |
+| Minutero | 80 × 502 px | (40, 251) |
+| Segundero | 44 × 502 px | (22, 251) |
+
+El eje de pantalla sigue en (205, 251). EasyFace genera los descriptores con los pivotes locales de los lienzos ampliados. La validación comprueba la posición global de cada eje y decodifica las tres agujas indexadas sin compresión para compararlas píxel por píxel con los PNG. Se conservan el fondo, los números y los indicadores, con los valores dinámicos encima de las agujas.
+
+Usa los recursos de Stranger Abyss Info v2 generados con `--stranger-abyss --rectangular --long-hands` como en el ejemplo anterior. Sustituye el paso de las agujas por el nuevo generador y añade `--wide-hands` a la compilación.
+
+```powershell
+$output = 'out/stranger-abyss-info-biomecanica-xl'
+python faces/abismo-carmesi/generate_wide_biomechanical_hands.py --out $assets
+watchfaces native --compiler-dir external/easyface-4.51 --toolkit external/xiaomi-watchface-toolkit --id 745600210 --title 'Stranger Abyss Info' --images $assets --thumbnail-colors 64 --complications --data-above-hands --wide-hands --out $output
+watchfaces check "$output/project/analog-smoke.fprj"
+watchfaces verify "$output/analog-smoke-native.bin" "$output/project/analog-smoke.fprj" --toolkit external/xiaomi-watchface-toolkit
+```
+
+La revisión obtuvo `VALIDATION_OK` en escritorio para el perfil 3652. En el barrido de 1° no hubo recortes. El SHA-256 es `77b280491fc181a034047e1ab86aca15eadc606cc0afa25f69a025c90ea8fe2c`.
+
+**Prueba física en 5.2.154 (`DEVICE_TESTED`).** El 18 de diciembre de 2026, Gadgetbridge retiró la revisión anterior del mismo ID e instaló el BIN XL. El reloj siguió conectado. El propietario comprobó el avance del segundero y confirmó que la pantalla despertaba sin reiniciar. [BIN probado](../../bins/stranger-abyss-info-xl/stranger-abyss-info-v2-biomecanica-xl-v5.2.154.bin) · [Manifiesto de prueba](../../bins/stranger-abyss-info-xl/manifiesto.json).
+
 ## Instrucción usada para el fondo artístico
 
 ```text

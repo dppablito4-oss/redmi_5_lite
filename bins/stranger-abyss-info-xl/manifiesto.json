@@ -1,0 +1,36 @@
+{
+  "artifact": "stranger-abyss-info-v2-biomecanica-xl-v5.2.154.bin",
+  "title": "Stranger Abyss Info",
+  "watchface_id": "745600210",
+  "model": "Redmi Watch 5 Lite",
+  "device_type": 3652,
+  "firmware": "5.2.154",
+  "size_bytes": 300040,
+  "sha256": "77b280491fc181a034047e1ab86aca15eadc606cc0afa25f69a025c90ea8fe2c",
+  "desktop_validation": {
+    "status": "VALIDATION_OK",
+    "platform": "Windows",
+    "python": "3.12.10",
+    "pillow": "13.0.0",
+    "compiler": "EasyFace 4.51",
+    "toolkit_revision": "305ef1dee1a98cd84f2471b4b378aff318636d15",
+    "raw_indexed_hands": 3,
+    "compressed_palette_layers": 2,
+    "preview_codec": "4c182000",
+    "thumbnail_colors": 64,
+    "preview_size_bytes": 55128,
+    "screen_pivot": [205, 251],
+    "data_above_hands": true
+  },
+  "device_validation": {
+    "status": "DEVICE_TESTED",
+    "date": "2026-12-18",
+    "confirmed_by_owner": true,
+    "installer": "Gadgetbridge",
+    "installed": true,
+    "second_hand_advances": true,
+    "wakes_without_restart": true
+  },
+  "format_reference": "../analog-smoke-native/manifiesto.json",
+  "documentation": "../../faces/abismo-carmesi/README.md#revisión-de-mayor-volumen"
+}

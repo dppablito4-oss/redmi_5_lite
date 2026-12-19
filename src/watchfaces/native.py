@@ -7,12 +7,12 @@ import zlib
 
 from PIL import Image
 
-from .assets import make_assets, read_png
-from .binary import ID_FIELD, NATIVE_LAYOUT, TITLE_FIELD, inspect_layout, load_toolkit, verify_pixels
+from .assets import face_geometry, make_assets, read_png
+from .binary import ID_FIELD, TITLE_FIELD, inspect_layout, load_toolkit, verify_pixels
 from .build import check_compiler_tools, compile_face, sha256
 from .complications import LISTS, SOURCES, data_over_hands, has_complications
 from .preview import write_previews
-from .project import NATIVE_TITLE, project_xml, write_project
+from .project import NATIVE_TITLE, project_xml, uses_wide_hands, write_project
 from .validate import validate_previews
 
 
@@ -148,14 +148,15 @@ def replace_blocks(data: bytes, layout, replacements: dict[int, bytes]) -> bytes
     return bytes(header) + bytes(body)
 
 
-def inspect_native_layout(data: bytes, toolkit, *, complications: bool = False, data_above_hands: bool = False):
+def inspect_native_layout(data: bytes, toolkit, *, complications: bool = False, data_above_hands: bool = False,
+                          wide_hands: bool = False):
     # The toolkit understands this container but recognizes only compressed image
     # wrappers. Normalize the three compatible-size wrapper tags in a temporary
     # copy for its bounds checks. The actual bytes are decoded separately below.
     if len(data) < 0x100 or struct.unpack_from("<H", data, 0x1C)[0] != 1:
         raise ValueError("Se esperaba una sola pantalla activa")
     count, table = struct.unpack_from("<II", data, 0xA8 + 8 + 2 * 8)
-    if count != len(NATIVE_LAYOUT) or not 0x100 <= table <= len(data) - count * 16:
+    if count != len(face_geometry(True, wide_hands).images) or not 0x100 <= table <= len(data) - count * 16:
         raise ValueError("Tabla de imágenes del prototipo fuera de los límites")
     normalized = bytearray(data)
     for i in range(1, 4):
@@ -164,7 +165,7 @@ def inspect_native_layout(data: bytes, toolkit, *, complications: bool = False, 
             raise ValueError("Una aguja no usa el recurso indexado sin compresión")
         normalized[offset:offset + 4] = COMPRESSED
     return inspect_layout(bytes(normalized), toolkit, native=True, complications=complications,
-                          data_above_hands=data_above_hands)
+                          data_above_hands=data_above_hands, wide_hands=wide_hands)
 
 
 def encode_image_list(images: Path, size, names, toolkit) -> bytes:
@@ -195,14 +196,15 @@ def verify_native(data: bytes, project: Path, face_id: str, toolkit):
     root = ET.parse(project).getroot()
     title = root.find("Screen").get("Title", "")
     complications = has_complications(root)
+    wide_hands = uses_wide_hands(root)
     if (data[ID_FIELD].split(b"\0", 1)[0] != face_id.encode()
             or data[TITLE_FIELD].split(b"\0", 1)[0] != title.encode()):
         raise ValueError("El ID o el título del BIN no coincide con el proyecto")
     desc = inspect_native_layout(data, toolkit, complications=complications,
-                                 data_above_hands=data_over_hands(root))
+                                 data_above_hands=data_over_hands(root), wide_hands=wide_hands)
     images = project.parent / "images"
     records = [record for record in desc.records if record.section_idx == 2]
-    for i, (record, (name, size)) in enumerate(zip(records, NATIVE_LAYOUT, strict=True)):
+    for i, (record, (name, size)) in enumerate(zip(records, face_geometry(True, wide_hands).images, strict=True)):
         block = data[record.doff:record.doff + record.dsz]
         image = decode_indexed(block) if 1 <= i <= 3 else decode_palette_strips(block, toolkit)
         if image.size != size or image.tobytes() != read_png(images / name).tobytes():
@@ -218,12 +220,16 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
                  wine: Path | None = None, launcher: Path | None = None, *,
                  source_images: Path | None = None, title: str | None = None,
                  thumbnail_colors: int = 256, complications: bool = False,
-                 data_above_hands: bool = False) -> Path:
+                 data_above_hands: bool = False, wide_hands: bool = False) -> Path:
     if not 1 <= thumbnail_colors <= 256:
         raise ValueError("La miniatura admite entre 1 y 256 colores")
-    project_xml(face_id, native=True, title=title, complications=complications, data_above_hands=data_above_hands)
+    project_xml(face_id, native=True, title=title, complications=complications,
+                data_above_hands=data_above_hands, wide_hands=wide_hands)
     check_compiler_tools(compiler, wine, launcher)
-    names = [name for name, _ in NATIVE_LAYOUT]
+    image_layout = face_geometry(True, wide_hands).images
+    names = [name for name, _ in image_layout]
+    if wide_hands and source_images is None:
+        raise ValueError("Las agujas anchas requieren --images con sus sprites")
     if complications:
         if source_images is None:
             raise ValueError("Los indicadores requieren --images con sus glifos")
@@ -243,22 +249,22 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
         for name in names:
             shutil.copyfile(source_images / name, images / name)
     write_previews(images, project_dir / "previews", native=True, complications=complications,
-                   data_above_hands=data_above_hands)
+                   data_above_hands=data_above_hands, wide_hands=wide_hands)
     project = write_project(project_dir, face_id, native=True, title=title,
                             thumbnail_colors=thumbnail_colors, complications=complications,
-                            data_above_hands=data_above_hands)
+                            data_above_hands=data_above_hands, wide_hands=wide_hands)
     validate_previews(project_dir, native=True, complications=complications,
-                      data_above_hands=data_above_hands)
+                      data_above_hands=data_above_hands, wide_hands=wide_hands)
     raw_path = compile_face(project, compiler, output / "compiled", wine, launcher)
     raw = raw_path.read_bytes()
     # The compiled thumbnail is discarded. Enforce the selector limit on the
     # re-encoded thumbnail when verifying the final artifact.
     before = inspect_layout(raw, toolkit, native=True, check_preview_size=False, complications=complications,
-                            data_above_hands=data_above_hands)
+                            data_above_hands=data_above_hands, wide_hands=wide_hands)
 
     replacements = {}
     records = [record for record in before.records if record.section_idx == 2]
-    for i, (record, (name, _)) in enumerate(zip(records, NATIVE_LAYOUT, strict=True)):
+    for i, (record, (name, _)) in enumerate(zip(records, image_layout, strict=True)):
         image = read_png(images / name)
         replacements[record.doff] = (encode_indexed(image) if 1 <= i <= 3
                                      else encode_palette_strips(image, toolkit))

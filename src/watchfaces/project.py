@@ -3,7 +3,7 @@ from xml.etree import ElementTree as ET
 
 from PIL import Image
 
-from .assets import CANVAS, CAP_SIZE, CENTER, HANDS, NATIVE_CAP_SIZE, NATIVE_HANDS, THUMBNAIL
+from .assets import CANVAS, CENTER, THUMBNAIL, WIDE_HANDS, face_geometry
 from .complications import write_widgets
 from .preview import PREVIEW_TIMES, render
 
@@ -32,8 +32,15 @@ def uses_native_geometry(root: ET.Element) -> bool:
     return analog is not None and analog.get("HourImage_rotate_yc") == str(CENTER[1])
 
 
+def uses_wide_hands(root: ET.Element) -> bool:
+    analog = root.find("Screen/Widget[@Shape='27']")
+    return uses_native_geometry(root) and analog.get("HourImage_rotate_xc") == str(WIDE_HANDS[0].pivot[0])
+
+
 def project_xml(face_id: str, *, native: bool = False, title: str | None = None,
-                complications: bool = False, data_above_hands: bool = False) -> ET.Element:
+                complications: bool = False, data_above_hands: bool = False,
+                wide_hands: bool = False) -> ET.Element:
+    geometry = face_geometry(native, wide_hands)
     if len(face_id) != 9 or not face_id.isascii() or not face_id.isdecimal():
         raise ValueError("El ID de este proyecto debe tener nueve dígitos ASCII")
     if title is None:
@@ -54,13 +61,13 @@ def project_xml(face_id: str, *, native: bool = False, title: str | None = None,
     analog = ET.SubElement(screen, "Widget", shape("27", "Analog", (0, 0), CANVAS),
                            HourHandCorrection_En="1", MinuteHandCorrection_En="1",
                            Background_ImageName="", BgImage_rotate_xc="0", BgImage_rotate_yc="0")
-    for hand, (image_field, pivot_prefix) in zip(NATIVE_HANDS if native else HANDS, HAND_FIELDS, strict=True):
+    for hand, (image_field, pivot_prefix) in zip(geometry.hands, HAND_FIELDS, strict=True):
         analog.set(image_field, hand.filename)
         analog.set(f"{pivot_prefix}_rotate_xc", str(hand.pivot[0]))
         analog.set(f"{pivot_prefix}_rotate_yc", str(hand.pivot[1]))
     if data_above_hands:
         write_widgets(screen)
-    cap = NATIVE_CAP_SIZE if native else CAP_SIZE
+    cap = geometry.cap_size
     cap_position = (CENTER[0] - cap[0] // 2, CENTER[1] - cap[1] // 2)
     ET.SubElement(screen, "Widget", shape("30", "Center", cap_position, cap),
                   Bitmap="center.png")
@@ -69,14 +76,14 @@ def project_xml(face_id: str, *, native: bool = False, title: str | None = None,
 
 def write_project(directory: Path, face_id: str = DEFAULT_ID, *, native: bool = False,
                   title: str | None = None, thumbnail_colors: int = 256, complications: bool = False,
-                  data_above_hands: bool = False) -> Path:
+                  data_above_hands: bool = False, wide_hands: bool = False) -> Path:
     if not 1 <= thumbnail_colors <= 256:
         raise ValueError("La miniatura admite entre 1 y 256 colores")
     root = project_xml(face_id, native=native, title=title, complications=complications,
-                       data_above_hands=data_above_hands)
+                       data_above_hands=data_above_hands, wide_hands=wide_hands)
     images = directory / "images"
     thumbnail = render(images, PREVIEW_TIMES[-1], native=native, complications=complications,
-                       data_above_hands=data_above_hands)
+                       data_above_hands=data_above_hands, wide_hands=wide_hands)
     thumbnail = thumbnail.resize(THUMBNAIL, Image.Resampling.LANCZOS)
     # EasyFace rejects thumbnails with more than 256 distinct colors.
     thumbnail.convert("RGB").quantize(colors=thumbnail_colors).convert("RGBA").save(images / "thumbnail.png")

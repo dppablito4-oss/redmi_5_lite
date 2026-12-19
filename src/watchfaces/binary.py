@@ -9,17 +9,14 @@ from xml.etree import ElementTree as ET
 
 from PIL import Image
 
-from .assets import CANVAS, CAP_SIZE, CENTER, HANDS, NATIVE_CAP_SIZE, NATIVE_HANDS, THUMBNAIL, read_png
+from .assets import CENTER, LEGACY_GEOMETRY, THUMBNAIL, face_geometry, read_png
 from .build import sha256
 from .complications import DATA_ANCHORS, LISTS, NUMBERS, SOURCES
 from .project import TITLE
 from .validate import validate_project
 
 TOOLKIT_SHA256 = "38f8ffc2f9ea64f2b1decaba0ef99bd0b7b2cdf31f4153ecbd5ec5e86309441c"
-IMAGE_LAYOUT = (("background.png", CANVAS), *((h.filename, h.size) for h in HANDS),
-                ("center.png", CAP_SIZE))
-NATIVE_LAYOUT = (("background.png", CANVAS), *((h.filename, h.size) for h in NATIVE_HANDS),
-                 ("center.png", NATIVE_CAP_SIZE))
+IMAGE_LAYOUT = LEGACY_GEOMETRY.images
 # Offsets 0x28 and 0x68 come from FORMAT_SPEC.md and Gadgetbridge XiaomiFWHelper.
 ID_FIELD = slice(0x28, 0x68)
 TITLE_FIELD = slice(0x68, 0x80)
@@ -40,7 +37,8 @@ def load_toolkit(directory: Path):
 
 
 def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_size: bool = True,
-                   complications: bool = False, data_above_hands: bool = False):
+                   complications: bool = False, data_above_hands: bool = False,
+                   wide_hands: bool = False):
     # Container parsing is delegated to the audited toolkit. Section 0/7 fields
     # below describe only the EasyFace 4.51 output of this specific project.
     desc = toolkit._parse_bin_descriptors(data)
@@ -58,13 +56,14 @@ def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_
     layers = [record for record in desc.records if record.section_idx == 0]
     images = [record for record in desc.records if record.section_idx == 2]
     pointers = [record for record in desc.records if record.section_idx == 7]
-    for rec, (name, size) in zip(images, NATIVE_LAYOUT if native else IMAGE_LAYOUT, strict=True):
+    geometry = face_geometry(native, wide_hands)
+    for rec, (name, size) in zip(images, geometry.images, strict=True):
         if struct.unpack_from("<HH", data, rec.doff + 4) != size:
             raise ValueError(f"Tamaño inesperado en el recurso compilado {name}")
 
     # The reference probe changed the pivots and observed the local and layer
     # coordinates below move by the expected amounts. See docs/toolchain-lock.md.
-    hand_layout = NATIVE_HANDS if native else HANDS
+    hand_layout = geometry.hands
     hand_offset = 0 if data_above_hands else extra
     for index, (hand, source) in enumerate(zip(hand_layout, ("0811", "1011", "1811"), strict=True)):
         image, pointer, layer = images[index + 1], pointers[hand_offset + index], layers[hand_offset + index + 1]
@@ -78,7 +77,7 @@ def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_
                 or (x + pivot[0], y + pivot[1]) != CENTER):
             raise ValueError(f"Fuente, referencia o eje incorrecto de {hand.name}")
 
-    cap = NATIVE_CAP_SIZE if native else CAP_SIZE
+    cap = geometry.cap_size
     cap_position = (CENTER[0] - cap[0] // 2, CENTER[1] - cap[1] // 2)
     for layer, image, position in ((layers[0], images[0], (0, 0)),
                                    (layers[-1], images[-1], cap_position)):

@@ -35,6 +35,35 @@ NATIVE_HANDS = tuple(
     replace(hand, size=(width, CANVAS[1]), pivot=(width // 2, CENTER[1]))
     for hand, width in zip(HANDS, (20, 20, 44), strict=True)
 )
+WIDE_HANDS = tuple(
+    replace(hand, size=(width, CANVAS[1]), pivot=(width // 2, CENTER[1]))
+    for hand, width in zip(NATIVE_HANDS, (64, 80, 44), strict=True)
+)
+WIDE_CAP_SIZE = (56, 56)
+
+
+@dataclass(frozen=True)
+class Geometry:
+    hands: tuple[Hand, ...]
+    cap_size: tuple[int, int]
+
+    @property
+    def images(self) -> tuple[tuple[str, tuple[int, int]], ...]:
+        return (("background.png", CANVAS), *((hand.filename, hand.size) for hand in self.hands),
+                ("center.png", self.cap_size))
+
+
+LEGACY_GEOMETRY = Geometry(HANDS, CAP_SIZE)
+NATIVE_GEOMETRY = Geometry(NATIVE_HANDS, NATIVE_CAP_SIZE)
+WIDE_GEOMETRY = Geometry(WIDE_HANDS, WIDE_CAP_SIZE)
+
+
+def face_geometry(native: bool, wide_hands: bool = False) -> Geometry:
+    if wide_hands:
+        if not native:
+            raise ValueError("Las agujas anchas requieren el formato nativo")
+        return WIDE_GEOMETRY
+    return NATIVE_GEOMETRY if native else LEGACY_GEOMETRY
 
 
 def read_png(path: Path) -> Image.Image:
