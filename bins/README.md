@@ -11,6 +11,10 @@ Estos BIN se instalaron y probaron en un **Redmi Watch 5 Lite con firmware 5.2.1
 | ![Forja de Guerra](forja-de-guerra/vista-previa.png) | **Forja de Guerra** · Hierro forjado con escarcha cian, brasas carmesí, números romanos y agujas de armas míticas. En Gadgetbridge aparece como `Forja de Guerra`. | [BIN](forja-de-guerra/forja-de-guerra-v5.2.154.bin) · [Prueba y SHA-256](forja-de-guerra/manifiesto.json) · [Diseño y código](../faces/forja-de-guerra/README.md) |
 | ![Analog Smoke Native](analog-smoke-native/vista-previa.png) | **Analog Smoke Native** · Dial negro con agujas marfil, turquesa y coral. | [BIN](analog-smoke-native/analog-smoke-native.bin) · [Prueba y SHA-256](analog-smoke-native/manifiesto.json) · [Diseño y arquitectura](../docs/native-5.2.154.md) |
 
+## Esferas pendientes de prueba en el reloj
+
+- [Marea Abisal](candidatos/marea-abisal/README.md) · Batiscafo de latón, agujas luminiscentes e indicadores de fecha y actividad. Validación de escritorio para 5.2.154.
+
 ## Instalación con Gadgetbridge
 
 1. Comprueba en el reloj que tienes un **Redmi Watch 5 Lite** con firmware **5.2.154**.

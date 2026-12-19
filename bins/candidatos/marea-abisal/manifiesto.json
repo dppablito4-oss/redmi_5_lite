@@ -1,0 +1,31 @@
+{
+  "artifact": "marea-abisal-v5.2.154.bin",
+  "title": "Marea Abisal",
+  "watchface_id": "745600215",
+  "model": "Redmi Watch 5 Lite",
+  "device_type": 3652,
+  "target_firmware": "5.2.154",
+  "size_bytes": 291916,
+  "sha256": "5632084e33127e89b265d66fad783fe504dcfbbc5e117fea24374e6f584a853e",
+  "desktop_validation": {
+    "status": "VALIDATION_OK",
+    "platform": "Windows",
+    "python": "3.12.10",
+    "pillow": "13.0.0",
+    "compiler": "EasyFace 4.51",
+    "toolkit_revision": "305ef1dee1a98cd84f2471b4b378aff318636d15",
+    "raw_indexed_hands": 3,
+    "thumbnail_colors": 64,
+    "screen_pivot": [
+      205,
+      251
+    ],
+    "rotation_step_degrees": 1,
+    "rotation_clipping": false,
+    "data_above_hands": true
+  },
+  "device_validation": {
+    "status": "PENDING",
+    "confirmed_by_owner": false
+  }
+}
