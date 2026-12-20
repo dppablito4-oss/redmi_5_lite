@@ -429,7 +429,11 @@ def test_workspace_http_round_trip_and_security(tmp_path):
             assert json.loads(data) == {"activeId": None, "tabs": []}
 
             # Save a project and workspace index
-            project_body = json.dumps({"version": 1, "name": "Mi Esfera", "fonts": [], "layers": []}).encode("utf-8")
+            project = {"version": 1, "name": "Mi Esfera", "fonts": [], "layers": [
+                {"id": "numbers", "dial": {"numbering": {"mode": "clock-roman", "hours": {"3": {"text": "3"}}}}},
+                {"id": "ticks", "dial": {"indexes": {"count": 24, "items": {"6": {"hidden": True}}}}},
+            ]}
+            project_body = json.dumps(project).encode("utf-8")
             code, _ = req("POST", "/api/projects/tab-1", project_body)
             assert code == 200
             index_body = json.dumps({"activeId": "tab-1", "tabs": [{"id": "tab-1", "name": "Mi Esfera"}]}).encode("utf-8")
@@ -442,7 +446,12 @@ def test_workspace_http_round_trip_and_security(tmp_path):
             assert json.loads(data) == {"activeId": "tab-1", "tabs": [{"id": "tab-1", "name": "Mi Esfera"}]}
             code, data = req("GET", "/api/projects/tab-1")
             assert code == 200
-            assert json.loads(data)["name"] == "Mi Esfera"
+            assert json.loads(data) == project
+
+            for unsupported in (2, True):
+                invalid = json.dumps({**project, "version": unsupported}).encode("utf-8")
+                assert req("POST", "/api/projects/tab-1", invalid)[0] == 422
+            assert req("GET", "/api/projects/tab-1") == (200, project_body)
 
             # Closing a tab preserves its document and clears the active selection.
             closed_index = {"activeId": "tab-1", "tabs": [{"id": "tab-1", "name": "Mi Esfera", "closed": True}]}

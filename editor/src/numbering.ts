@@ -1,0 +1,23 @@
+import type { DialStyle, HourOverride, NumberAppearance, NumberMode } from './model'
+
+const roman = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI']
+
+export function numberLabel(index: number, mode: NumberMode = 'arabic'): string {
+  if (mode === 'none') return ''
+  if (mode === 'arabic') return String(index || 12)
+  if (mode === 'clock-roman' && index === 4) return 'IIII'
+  return roman[index]
+}
+
+export function numberAppearance(dial: DialStyle, hour?: HourOverride): NumberAppearance {
+  return {
+    font: dial.font, fontSize: dial.fontSize, color: dial.color, weight: 600,
+    opacity: 100, rotation: 0, spacing: 0, outline: 0, outlineColor: '#000000',
+    shadow: 0, shadowColor: '#000000', ...dial.numbering, ...hour,
+  }
+}
+
+export function hourImageSlot(filename: string): string | undefined {
+  const match = /^(?:hora[-_ ]|hour[-_ ]|numero[-_ ]|number[-_ ])?(0?[1-9]|1[0-2])\.(?:png|jpe?g|webp)$/i.exec(filename)
+  if (match) return 'hour-' + (Number(match[1]) % 12)
+}

@@ -1,44 +1,16 @@
 import { Crop, ImagePlus, Link2, SlidersHorizontal, Type } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { EditTool } from './canvas'
-import { activeArt, clamp, customSize, fitSize, formatSize, isData, library, type DataStyle, type DialStyle,
+import { MarkControls } from './MarkControls'
+import { NumberingControls } from './NumberingControls'
+import { ColorField, NumberField } from './PropertyFields'
+import { activeArt, customSize, fitSize, formatSize, isData, isHand, library, type DataStyle, type DialStyle,
   type Fit, type Layer, type Pair, type Profile, type Rect, type Transform } from './model'
 
-function fieldName(label: string): string {
-  return label.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-}
-
-function NumberField({ label, value, min, max, unit = 'px', onChange }: {
-  label: string; value: number; min: number; max: number; unit?: string; onChange: (value: number) => void
-}) {
-  const [draft, setDraft] = useState<string>()
-  return <label className="number-field">
-    <span>{label}</span>
-    <span className="number-value">
-      <input name={fieldName(label)} type="number" min={min} max={max} value={draft ?? value}
-        onChange={event => {
-          const input = event.currentTarget
-          setDraft(input.value)
-          if (input.validity.valid && input.value !== '') onChange(input.valueAsNumber)
-        }}
-        onBlur={() => {
-          if (draft && Number.isFinite(Number(draft))) onChange(clamp(Math.round(Number(draft)), min, max))
-          setDraft(undefined)
-        }}
-        onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
-      <span aria-hidden="true">{unit}</span>
-    </span>
-  </label>
-}
-
-function ColorField({ label, color, onChange }: { label: string; color: string; onChange: (value: string) => void }) {
-  return <label className="color-field"><span>{label}</span><input name={fieldName(label)} type="color" value={color}
-    onChange={event => onChange(event.currentTarget.value)} /><code>{color.toUpperCase()}</code></label>
-}
-
-function DialControls({ layer, onDial, fonts, onFont }: {
+function DialControls({ layer, onDial, fonts, onFont, onImport, onChoose, working }: {
   layer: Layer; onDial: (changes: Partial<DialStyle>) => void
   fonts: { family: string; label: string }[]; onFont: (file: File) => void
+  onImport: (slot: string, files: File[]) => void; onChoose: (slot: string, id: string | null) => void; working: boolean
 }) {
   const dial = layer.dial!
   const [hour, setHour] = useState(0)
@@ -106,16 +78,11 @@ function DialControls({ layer, onDial, fonts, onFont }: {
           <NumberField label="Ángulo inicial" unit="°" value={dial.angle} min={-360} max={360}
             onChange={angle => onDial({ angle })} />
         </div>
-        {isNumber && <>
-          <label className="wide-field"><span>Número para ajuste individual</span><select name="dial-hour" value={hour}
-            onChange={event => setHour(Number(event.currentTarget.value))}>
-            {Array.from({ length: 12 }, (_, index) => <option key={index} value={index}>{index || 12}</option>)}
-          </select></label>
-          <div key={hour}><NumberField label="Ángulo de ese número" unit="°" value={dial.angles[hour] ?? hour * 30}
-            min={-360} max={360} onChange={angle => onDial({ angles: { ...dial.angles, [hour]: angle } })} /></div>
-        </>}
       </> : <p className="property-note">Usa X e Y en Transformar para colocar el texto.</p>}
     </section>
+    {isTick && <MarkControls layer={layer} onDial={onDial} onChoose={onChoose} onImport={onImport} working={working} />}
+    {isNumber && <NumberingControls layer={layer} hour={hour} setHour={setHour} onDial={onDial}
+      fonts={fonts} onImport={onImport} working={working} />}
   </>
 }
 
@@ -281,8 +248,14 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
             <NumberField label="Posición Y" value={transform.y} min={-4096} max={4096} onChange={y => onEdit({ y })} />
             <NumberField label="Ancho del arte" value={transform.width} min={1} max={8192} onChange={width => onEdit({ width })} />
             <NumberField label="Alto del arte" value={transform.height} min={1} max={8192} onChange={height => onEdit({ height })} />
+            <NumberField label="Opacidad de la capa" unit="%" value={transform.opacity ?? 100} min={0} max={100}
+              onChange={opacity => onEdit({ opacity })} />
             <NumberField label="Rotación" unit="°" value={transform.rotation} min={-360} max={360} onChange={rotation => onEdit({ rotation })} />
           </div>
+          {isHand(layer.id) && <p className="property-note">
+            La cruz cian indica el eje nativo ({profile.center.join(', ')}). X e Y desplazan el arte respecto a ese eje.
+          </p>}
+          {customSize(layer.id) && <p className="property-note">Para exportar FPRJ o BIN, deja esta capa al 100 % de opacidad.</p>}
           {source && <div className="button-row">
             <button type="button" className="secondary-button" onClick={() => fit('contain')}><Link2 size={14} /> Encajar</button>
             <button type="button" className="secondary-button" onClick={() => fit('cover')}>Rellenar</button>
@@ -316,7 +289,7 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
       {tab === 'dial' && layer.dial && <>
         {source && <div className="generated-notice"><p>Esta capa está mostrando una imagen.</p>
           <button type="button" className="secondary-button" onClick={() => onChoose('main', null)}>Mostrar el dial generado</button></div>}
-        <DialControls layer={layer} onDial={onDial} fonts={fonts} onFont={onFont} />
+        <DialControls layer={layer} onDial={onDial} fonts={fonts} onFont={onFont} onImport={onImport} onChoose={onChoose} working={working} />
       </>}
     </div>
   </aside>

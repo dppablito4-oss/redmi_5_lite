@@ -1,0 +1,127 @@
+import { ImagePlus } from 'lucide-react'
+import { useRef } from 'react'
+import { activeArt, type DialStyle, type HourOverride, type Layer, type NumberAppearance, type NumberMode } from './model'
+import { numberAppearance, numberLabel } from './numbering'
+import { ColorField, NumberField } from './PropertyFields'
+
+const fields = [
+  ['weight', 'Grosor tipográfico', 100, 900, ''],
+  ['opacity', 'Opacidad', 0, 100, '%'],
+  ['rotation', 'Rotación del glifo', -360, 360, '°'],
+  ['spacing', 'Espaciado de caracteres', -8, 30, 'px'],
+  ['outline', 'Contorno', 0, 12, 'px'],
+  ['shadow', 'Difuminado de sombra', 0, 24, 'px'],
+] as const
+
+function AppearanceFields({ value, onChange }: {
+  value: NumberAppearance; onChange: (change: Partial<NumberAppearance>) => void
+}) {
+  return <>
+    <div className="field-grid">
+      {fields.map(([key, label, min, max, unit]) =>
+        <NumberField key={key} label={label} value={value[key]} min={min} max={max} unit={unit}
+          onChange={number => onChange({ [key]: number })} />)}
+    </div>
+    {value.outline > 0 && <ColorField label="Color del contorno" color={value.outlineColor}
+      onChange={outlineColor => onChange({ outlineColor })} />}
+    {value.shadow > 0 && <ColorField label="Color de la sombra" color={value.shadowColor}
+      onChange={shadowColor => onChange({ shadowColor })} />}
+  </>
+}
+
+export function NumberingControls({ layer, hour, setHour, onDial, fonts, onImport, working }: {
+  layer: Layer; hour: number; setHour: (hour: number) => void; onDial: (change: Partial<DialStyle>) => void
+  fonts: { family: string; label: string }[]; onImport: (slot: string, files: File[]) => void; working: boolean
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  const dial = layer.dial!
+  const numbering = dial.numbering ?? {}
+  const hours = numbering.hours ?? {}
+  const individual = hours[hour]
+  const style = numberAppearance(dial, individual)
+  const image = activeArt(layer, 'hour-' + hour)
+
+  function updateHour(change: HourOverride) {
+    onDial({ numbering: { ...numbering, hours: { ...hours, [hour]: { ...individual, ...change } } } })
+  }
+
+  function resetHour() {
+    const nextHours = { ...hours }
+    const angles = { ...dial.angles }
+    delete nextHours[hour]
+    delete angles[hour]
+    onDial({ angles, numbering: { ...numbering, hours: nextHours } })
+  }
+
+  return <>
+    <section className="property-section">
+      <h3>Estilo de la numeración</h3>
+      <label className="wide-field"><span>Sistema de numeración</span>
+        <select name="number-system" value={numbering.mode ?? 'arabic'}
+          onChange={event => onDial({ numbering: { ...numbering, mode: event.currentTarget.value as NumberMode } })}>
+          <option value="arabic">Arábiga</option>
+          <option value="roman">Romana</option>
+          <option value="clock-roman">Romana relojera (IIII)</option>
+          <option value="none">Sin números</option>
+        </select>
+      </label>
+      <details className="number-details">
+        <summary>Apariencia global</summary>
+        <AppearanceFields value={numberAppearance(dial)} onChange={change => onDial({ numbering: { ...numbering, ...change } })} />
+      </details>
+      <button className="secondary-button" type="button" disabled={working} onClick={() => input.current?.click()}>
+        <ImagePlus size={14} /> Importar imágenes del 1 al 12
+      </button>
+      <input ref={input} name="number-set" aria-label="Imágenes para las 12 horas" type="file" hidden multiple
+        accept=".png,.jpg,.jpeg,.webp" onChange={event => {
+          const files = Array.from(event.currentTarget.files ?? [])
+          event.currentTarget.value = ''
+          if (files.length) onImport('number-set', files)
+        }} />
+    </section>
+    <section className="property-section">
+      <h3>Ajuste por hora</h3>
+      <label className="wide-field"><span>Hora</span>
+        <select name="dial-hour" value={hour} onChange={event => setHour(Number(event.currentTarget.value))}>
+          {Array.from({ length: 12 }, (_, index) => <option key={index} value={index}>{index || 12}</option>)}
+        </select>
+      </label>
+      <div className="number-item-fields" key={hour}>
+        <label className="wide-field"><span>Mostrar como</span>
+          <select name="hour-number-mode" value={individual?.mode ?? ''}
+            onChange={event => updateHour({ mode: (event.currentTarget.value || undefined) as HourOverride['mode'] })}>
+            <option value="">Heredar</option><option value="text">Texto</option>
+            <option value="image">Imagen</option><option value="hidden">Oculto</option>
+          </select>
+        </label>
+        {individual?.mode === 'image' && !image && <p className="property-note">Añade una imagen para esta hora en Recursos.</p>}
+        <label className="wide-field"><span>Texto personalizado</span>
+          <input name="hour-number-text" maxLength={24} value={individual?.text ?? ''}
+            placeholder={numberLabel(hour, numbering.mode)}
+            onChange={event => updateHour({ text: event.currentTarget.value || undefined })} />
+        </label>
+        <div className="field-grid">
+          <NumberField label="Desplazamiento X" value={individual?.x ?? 0} min={-410} max={410} onChange={x => updateHour({ x })} />
+          <NumberField label="Desplazamiento Y" value={individual?.y ?? 0} min={-502} max={502} onChange={y => updateHour({ y })} />
+          <NumberField label="Ángulo en el dial" unit="°" value={dial.angles[hour] ?? hour * 30}
+            min={-360} max={360} onChange={angle => onDial({ angles: { ...dial.angles, [hour]: angle } })} />
+          <NumberField label="Tamaño individual" value={style.fontSize} min={6} max={120} onChange={fontSize => updateHour({ fontSize })} />
+        </div>
+        <label className="wide-field"><span>Fuente individual</span>
+          <select name="hour-number-font" value={individual?.font ?? ''} style={{ fontFamily: style.font }}
+            onChange={event => updateHour({ font: event.currentTarget.value || undefined })}>
+            <option value="">Heredar</option>
+            {fonts.map(font => <option key={font.family} value={font.family}>{font.label}</option>)}
+          </select>
+        </label>
+        <ColorField label="Color individual" color={style.color} onChange={color => updateHour({ color })} />
+        <details className="number-details">
+          <summary>Apariencia individual</summary>
+          <AppearanceFields value={style} onChange={updateHour} />
+        </details>
+        <button type="button" className="secondary-button" disabled={!individual && dial.angles[hour] === undefined}
+          onClick={resetHour}>Restaurar ajustes de esta hora</button>
+      </div>
+    </section>
+  </>
+}

@@ -1,0 +1,38 @@
+# Evolución de Esfera Studio
+
+## Inventario y auditoría inicial
+
+La rama de trabajo parte de `dc983f6`. La primera versión del editor ya tenía tres rutas de salida: JSON editable, ZIP de capas PNG o de FPRJ, y BIN validado. El ZIP de FPRJ contiene recursos y vistas previas; el JSON es el archivo que se reabre en Esfera Studio. La línea base pasó el build de frontend y registró 48 pruebas aprobadas y una omitida.
+
+| Área | Estado al iniciar | Ampliación o trabajo pendiente |
+| --- | --- | --- |
+| Composición | Capas con IDs fijos, posición, ancho, alto, recorte reversible, rotación y visibilidad. | Modelo compartido mediante `Layer` y `Transform`, con opacidad. Objetos libres, grupos y orden personalizable aún requieren diseño. |
+| Dial | Arábiga completa o parcial, ángulo por hora, imágenes por posición, marcas mayores y menores, recorridos circulares, ovalados y cuadrados suaves. | Añadidos estilos globales e individuales, números romanos, conjuntos de imágenes e índices editables. Los desplazamientos por elemento permiten salirse del recorrido global. |
+| Tipografía | TTF, OTF, WOFF y WOFF2 incorporados en el proyecto; texto estático y rasterización. | Tipografía por hora y controles de dibujo nuevos. Falta biblioteca independiente de los proyectos y previsualización en catálogo. |
+| Manecillas | Tres sprites nativos, PNG propio, escalado por eje, posición, rotación inicial y cruz en el eje común. | Opacidad de edición y PNG, y descripción del eje en Transformar. El validador nativo exige píxeles opacos en el pivote y en la tapa, por lo que FPRJ y BIN requieren 100 % de opacidad de capa en estos recursos. Los pivotes de exportación siguen sujetos a las geometrías verificadas. |
+| Panel y edición | Selección individual, visibilidad, arrastre, recorte, estiramiento, deshacer, rehacer y autoguardado local. | Falta bloqueo, selección múltiple, capas libres, alineación automática, agrupación y duplicación. |
+| Indicadores | Fecha, día, pasos y kcal con estilo y muestras de escritorio. | Falta personalización independiente del posicionamiento y de los iconos. Batería y nuevas fuentes de datos necesitan evidencia del perfil. |
+| Recursos | Variantes de imágenes por capa, fuentes importadas y archivos JSON portables. | IDs estables y referenciación validada; faltan búsqueda, catálogo reutilizable y deduplicación de contenido. |
+| Previsualización | Cuatro estados de referencia, control de hora, reproducción, pausa, zoom, límites de montaje y simulación de datos. | Falta hora del sistema, comparación, reproducción acelerada, cuadrícula y ajuste a guías. |
+| Dispositivo | Un perfil analógico nativo para el Redmi Watch 5 Lite con dos geometrías validadas en el pipeline. | Las opciones digitales, híbridas y otros adaptadores requieren ensayos específicos. |
+
+## Decisiones y riesgos
+
+- `projectFile.ts` serializa y lee JSON y aplica los valores predeterminados de las capas existentes. La versión 1 admite propiedades opcionales. Los proyectos anteriores pueden abrirse sin migración destructiva. Las referencias rotas o ambiguas se notifican al abrir.
+- `editor_workspace.py` concentra el índice y la escritura de documentos. `editor.py` conserva el servidor y las rutas de importación y exportación. Esfera Studio sigue siendo local, sin dependencias nuevas.
+- `PropertyFields.tsx` comparte los controles precisos. `NumberingControls.tsx` y `MarkControls.tsx` editan su parte del modelo. `dial.ts` es la ruta de dibujo común para el lienzo y el PNG enviado al compilador.
+- El orden de las capas dinámicas y los campos de pivote afectan a la salida nativa. Reordenar objetos estáticos dentro del fondo puede hacerse del lado del editor. Cada control dinámico futuro debe respetar las geometrías y los recursos que realmente admite el dispositivo.
+- La compatibilidad visual se comprueba al abrir un JSON anterior, guardar y reabrir uno nuevo y comparar el lienzo con el ZIP de salida. Al probar BIN se conserva el informe de validación local. Una instalación física corresponde al propietario.
+
+## Secuencia de implementación
+
+1. Consolidar persistencia, referencias de recursos y campos compartidos. Comprobar proyectos anteriores, referencias inválidas y transformaciones guardadas.
+2. Ampliar números e índices en el renderizador compartido. Comprobar estilos romanos, importación por nombre, edición por posición, restauración, previsualización y exportación. Evaluar otros pivotes con evidencia antes de habilitarlos.
+3. Añadir composición estática de objetos libres, capas y agrupaciones. Comprobar que el orden de previsualización coincida con el PNG del fondo y que las manecillas sigan siendo nativas.
+4. Incorporar biblioteca, efectos adicionales y portabilidad editable por ZIP con importación segura. Extender complicaciones solo dentro de los widgets confirmados.
+5. Validar ejemplos y geometrías digitales e híbridas para el perfil 3652 antes de incorporar los controles. Separar un adaptador nuevo cuando exista un segundo perfil comprobado.
+
+## Historial local
+
+- Persistencia separada del servidor, verificación de referencias, IDs estables, campos compartidos y opacidad rasterizada.
+- Numeración global y por hora, asignación por nombres del 1 al 12, e índices con ajustes e imágenes por posición.

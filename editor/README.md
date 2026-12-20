@@ -32,6 +32,12 @@ Abre **http://127.0.0.1:8765/**. Si el puerto está ocupado, añade `--port 8766
 
 ## Números, letras y marcas
 
+- En **Números → Dial**, elige arábiga, romana, romana relojera con `IIII` o sin números. Usa **Solo 12, 3, 6 y 9** para un dial parcial o cambia el texto de horas concretas para mezclar sistemas.
+- En **Ajuste por hora**, elige texto, imagen, oculto o **Heredar**. Puedes desplazar el glifo, cambiar su ángulo, color, fuente y tamaño, o recuperar los ajustes de la capa con **Restaurar ajustes de esta hora**. La opacidad, giro, grosor, espaciado, contorno y sombra están en **Apariencia global** e **individual**.
+- **Importar imágenes del 1 al 12** asigna nombres como `1.png`, `04.png` o `hora-12.png` a sus posiciones. Puedes cargar un conjunto parcial. La importación respeta el límite normal del editor de 2048 px por lado y conserva la proporción y transparencia. En **Recursos** puedes asignar o cambiar una imagen individual.
+- En **Marcas → Dial**, puedes elegir cantidad, grupo visible, forma, giro y opacidad. **Ajuste por índice** permite ocultar, desplazar, girar, redimensionar o asignar una imagen a una sola marca.
+- En **Transformar**, **Opacidad de la capa** se aplica a su PNG. En las manecillas, la cruz cian marca el eje nativo; X e Y mueven el arte respecto a ese punto. Para FPRJ o BIN, las manecillas y la tapa deben conservar el 100 % de opacidad. Su opacidad de edición sí se conserva en el ZIP de capas PNG.
+
 - **Números** genera las 12 horas, o solo 12, 3, 6 y 9. En **Recursos** puedes importar imágenes para cada número o usar una imagen para toda la capa. Los números generados admiten un ángulo individual.
 - **Letras** admite texto en línea o repartido por el dial. Puedes usar una imagen para una letra concreta o para toda la capa. En **Dial**, elige una fuente o carga un archivo TTF, OTF, WOFF o WOFF2. El reloj recibe los píxeles dibujados, sin necesitar el archivo de fuente.
 - **Marcas** genera las divisiones del dial con colores, anchos y largos independientes para la marca de hora y la menor. Puedes elegir imágenes distintas para ambos tipos desde **Recursos**.

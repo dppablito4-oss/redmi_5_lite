@@ -202,6 +202,9 @@ small { font-size: 11px; }
 .number-value input::-webkit-inner-spin-button { appearance: none; }
 .number-value:focus-within { border-color: var(--geometry); }
 .number-value > span { color: var(--muted); }
+.number-item-fields, .number-details[open] { display: grid; gap: 8px; }
+.number-details summary { color: #cad0df; cursor: pointer; font-size: 12px; }
+.number-details[open] > summary { margin-bottom: 8px; }
 .button-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .native-sizes .secondary-button { padding-inline: 6px; min-height: 27px; font-size: 10px; }
 .assets-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }

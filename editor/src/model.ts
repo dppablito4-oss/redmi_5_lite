@@ -60,6 +60,7 @@ export interface Transform {
   crop: Rect
   contrast: number
   saturation: number
+  opacity?: number
 }
 
 export interface Art {
@@ -72,6 +73,68 @@ export interface Library {
   entries: Art[]
   active: string | null
   placements?: Record<string, { size: Pair; transform: Transform }>
+}
+
+export type NumberMode = 'arabic' | 'roman' | 'clock-roman' | 'none'
+
+export interface NumberAppearance {
+  font: string
+  fontSize: number
+  color: string
+  weight: number
+  opacity: number
+  rotation: number
+  spacing: number
+  outline: number
+  outlineColor: string
+  shadow: number
+  shadowColor: string
+}
+
+export interface HourOverride extends Partial<NumberAppearance> {
+  text?: string
+  x?: number
+  y?: number
+  mode?: 'text' | 'image' | 'hidden'
+}
+
+export interface Numbering extends Partial<NumberAppearance> {
+  mode?: NumberMode
+  hours?: Record<number, HourOverride>
+}
+
+export type MarkShape = 'line' | 'rectangle' | 'circle' | 'triangle' | 'diamond'
+
+export interface MarkOverride {
+  x?: number
+  y?: number
+  angle?: number
+  rotation?: number
+  width?: number
+  length?: number
+  opacity?: number
+  color?: string
+  shape?: MarkShape
+  hidden?: boolean
+}
+
+export interface MarkSettings {
+  count?: number
+  show?: 'all' | 'hours' | 'minutes'
+  opacity?: number
+  rotation?: number
+  shape?: MarkShape
+  items?: Record<number, MarkOverride>
+}
+
+export function indexCount(settings?: MarkSettings): number {
+  const count = settings?.count ?? 60
+  return Number.isInteger(count) ? clamp(count, 1, 120) : 60
+}
+
+export function isHourIndex(index: number, count: number): boolean {
+  const hour = Math.round(index * 12 / count)
+  return count <= 12 || Math.round(hour * count / 12) === index
 }
 
 export interface DialStyle {
@@ -87,6 +150,8 @@ export interface DialStyle {
   majorWidth: number
   majorLength: number
   marks: 'every' | 'quarters'
+  numbering?: Numbering
+  indexes?: MarkSettings
   font: string
   fontSize: number
   text: string

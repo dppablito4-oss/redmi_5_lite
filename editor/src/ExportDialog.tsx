@@ -2,7 +2,7 @@ import { ArrowDownToLine, X } from 'lucide-react'
 import { useState, type FormEvent, type RefObject } from 'react'
 import { sprite } from './canvas'
 import { renderComplicationGlyphs, renderDataPanelsCanvas } from './data'
-import { checkedResponse, faceIdForTitle, formatSize, isData, slugForTitle, type Geometry, type Layer, type Profile } from './model'
+import { checkedResponse, customSize, faceIdForTitle, formatSize, isData, slugForTitle, type Geometry, type Layer, type Profile } from './model'
 
 type ExportMode = 'bin' | 'project' | 'png'
 
@@ -23,10 +23,12 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
   const wantsWide = layers.some(layer => profile.geometries.standard[layer.id]?.some((value, index) => layer.size[index] > value))
   const selected = geometry ?? (wantsWide ? 'wide' : 'standard')
   const sizes = profile.geometries[selected]
+  const translucentParts = mode === 'png' ? [] : layers.filter(layer =>
+    customSize(layer.id) && (layer.transform.opacity ?? 100) !== 100)
 
   async function save(event: FormEvent) {
     event.preventDefault()
-    if (blocked || exporting) return
+    if (blocked || exporting || translucentParts.length) return
     setExporting(true)
     setError('')
     try {
@@ -126,8 +128,12 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
           </div>
         </>}
       </fieldset>
+      {translucentParts.length > 0 && <p className="export-advice">
+        Para FPRJ o BIN, restablece la opacidad al 100 % en {translucentParts.map(layer => layer.label).join(', ')}.
+        Puedes guardar la opacidad actual en Capas PNG.
+      </p>}
       {error && <p role="alert" className="error-text">{error}</p>}
-      <button className="primary-button full" type="submit" disabled={exporting || blocked}>
+      <button className="primary-button full" type="submit" disabled={exporting || blocked || translucentParts.length > 0}>
         <ArrowDownToLine size={17} /> {mode === 'bin'
           ? (exporting ? 'Compilando BIN…' : 'Compilar y descargar BIN')
           : (exporting ? 'Preparando descarga…' : 'Descargar ZIP')}

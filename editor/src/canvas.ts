@@ -49,6 +49,7 @@ export function sprite(layer: Layer): HTMLCanvasElement {
   canvas.height = layer.size[1]
   const context = canvas.getContext('2d', { willReadFrequently: true })!
   const { contrast, saturation, width, height } = layer.transform
+  context.globalAlpha = (layer.transform.opacity ?? 100) / 100
   context.imageSmoothingQuality = 'high'
   context.filter = 'contrast(' + contrast + '%) saturate(' + saturation + '%)'
   withArt(context, layer)

@@ -92,6 +92,12 @@ python examples/generate_showcase_faces.py --out examples/out \
 
 Se ejecutó el generador de ejemplos con un directorio de salida separado. Sus proyectos para el 3652 usan dígitos. El corrector directo rechaza las tres referencias analógicas del hito original por el recuento de recursos. La variante probada en el reloj usa `watchfaces native`, que conserva la paleta sin compresión de las agujas. El [README](../README.md#compilación-y-validación-para-52154) distingue ambos flujos.
 
+### Esfera Studio local
+
+El navegador genera sprites PNG a partir del documento editable. Las capas de numeración, índices y texto se rasterizan en el fondo del FPRJ. Las tres manecillas siguen siendo recursos independientes y dinámicos en el perfil 3652. Los efectos de dibujo se aplican antes de la compilación. El servidor de loopback guarda los documentos JSON y prepara los ZIP de PNG o FPRJ. La opción BIN usa el mismo pipeline `build_native` del CLI.
+
+El formato interno del editor conserva `version: 1` y admite ajustes opcionales sobre los valores globales del dial. Los ID de las imágenes importadas son estables al reabrir el proyecto. El [registro de evolución del editor](editor-evolution.md) documenta el inventario, las decisiones y la secuencia de ampliación.
+
 ## 8. Instalación manual (Android)
 
 Gadgetbridge reconoce el modelo y existe un reporte exitoso de transferencia local [5,6]. Procedimiento a validar en el dispositivo del propietario:

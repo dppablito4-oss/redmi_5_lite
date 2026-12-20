@@ -9,6 +9,7 @@ import { activeArt, asciiTitle, checkedResponse, createBlankLayers, customSize, 
   formatSize, initialTime, isData, library, makeTabId, resizeLayer, slugForTitle,
   type Art, type ComplicationsSpec, type DataStyle, type DialStyle, type FontOption, type Layer,
   type LayerId, type Profile, type Rect, type Transform } from './model'
+import { hourImageSlot } from './numbering'
 import { bytesToBase64, parseProject, serializeProject } from './projectFile'
 
 const MAX_HISTORY = 40
@@ -452,12 +453,16 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     busy.current = true
     setUploading(true)
     setNotice({ text: 'Importando en ' + target.label.toLowerCase() + '…', error: false })
-    const imported: Art[] = []
+    const imported = new Map<string, Art[]>()
+    let count = 0
     const errors: string[] = []
     try {
       for (const file of files) {
         let url: string | undefined
         try {
+          const destination = slot === 'number-set' ? hourImageSlot(file.name) : slot
+          if (!destination) throw new Error('Usa un nombre del 1 al 12, por ejemplo 04.png.')
+          if (slot === 'number-set' && imported.has(destination)) throw new Error('Ya hay una imagen para esta hora.')
           if (file.size > profile.maxUpload) throw new Error('La imagen supera los 32 MB.')
           const response = await checkedResponse(await fetch('/api/import', {
             method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
@@ -465,21 +470,36 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
           url = URL.createObjectURL(await response.blob())
           const image = await decodeImage(url)
           assetUrls.current.add(url)
-          imported.push({ id: url, name: file.name, image })
+          const art = { id: 'asset-' + crypto.randomUUID(), name: file.name, image }
+          imported.set(destination, [...(imported.get(destination) ?? []), art])
+          count++
         } catch (reason) {
           if (url) URL.revokeObjectURL(url)
           errors.push(file.name + ': ' + (reason instanceof Error ? reason.message : 'No se pudo abrir la imagen.'))
         }
       }
-      if (imported.length) {
+      if (count) {
         changeLayer(target.id, layer => {
-          const current = library(layer, slot)
-          const withImages = { ...layer, visible: true, libraries: { ...layer.libraries,
-            [slot]: { ...current, entries: [...current.entries, ...imported] } } }
-          return selectVariant(withImages, slot, imported[0].id, profile)
+          let next = { ...layer, visible: true }
+          for (const [destination, images] of imported) {
+            const current = library(next, destination)
+            next = selectVariant({ ...next, libraries: { ...next.libraries,
+              [destination]: { ...current, entries: [...current.entries, ...images] } } },
+            destination, images[0].id, profile)
+          }
+          if (slot === 'number-set' && next.dial) {
+            const numbering = next.dial.numbering ?? {}
+            const hours = { ...numbering.hours }
+            for (const destination of imported.keys()) {
+              const hour = Number(destination.slice('hour-'.length))
+              hours[hour] = { ...hours[hour], mode: 'image' }
+            }
+            next = { ...next, dial: { ...next.dial, numbering: { ...numbering, hours } } }
+          }
+          return next
         }, undefined, tabId)
       }
-      setNotice({ text: errors.length ? errors.join(' ') : imported.length + (imported.length === 1
+      setNotice({ text: errors.length ? errors.join(' ') : count + (count === 1
         ? ' imagen añadida a ' : ' imágenes añadidas a ') + target.label.toLowerCase(), error: errors.length > 0 })
     } finally {
       busy.current = false
