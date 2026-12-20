@@ -1,10 +1,10 @@
-import { Crop, Eye, Focus, Minus, Move, Pause, Play, Plus } from 'lucide-react'
+import { Crop, Eye, Focus, Minus, Move, Pause, Play, Plus, Scaling } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { handlePoints, hitLayer, margin, render, rotatePoint, toArt, type EditTool } from './canvas'
 import { activeArt, clamp, formatSize, handAngle, initialTime, isData, nextSecond, referenceTimes,
   type Layer, type LayerId, type Pair, type Profile, type Rect, type Transform } from './model'
 
-type Drag = { kind: 'move' | 'rotate' | 'crop'; layer: Layer; start: Pair; at: string; handle: number; pointer: number }
+type Drag = { kind: 'move' | 'rotate' | 'crop' | 'stretch'; layer: Layer; start: Pair; at: string; handle: number; pointer: number }
 
 function position(canvas: HTMLCanvasElement, event: PointerEvent<HTMLCanvasElement>): Pair {
   const rect = canvas.getBoundingClientRect()
@@ -25,9 +25,10 @@ function dragCrop(layer: Layer, corner: number, [x, y]: Pair): Rect {
   return result
 }
 
-export function Stage({ profile, layers, selected, tool, setTool, preview, setPreview, onSelect, onEdit, onDrop }: {
+export function Stage({ profile, layers, selected, tool, setTool, preview, setPreview, onSelect, onEdit, onDrop, onGestureStart }: {
   profile: Profile; layers: Layer[]; selected: Layer; tool: EditTool; setTool: (tool: EditTool) => void
   preview: boolean; setPreview: (preview: boolean) => void
+  onGestureStart: () => void
   onSelect: (id: LayerId) => void; onEdit: (id: LayerId, change: Partial<Transform>) => void; onDrop: (files: File[]) => void
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -94,10 +95,11 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
       Math.hypot(artPoint[0] - x, artPoint[1] - y) <= 10 * unit) : -1
     const layer = handle >= 0 ? selected : hitLayer(point, profile.center, layers, at, event.altKey ? undefined : selected)
     if (!layer || isData(layer.id)) return
+    onGestureStart()
     onSelect(layer.id)
     setPlaying(false)
     drag.current = { layer, start: point, at, pointer: event.pointerId, handle,
-      kind: handle < 0 ? 'move' : mode === 'crop' ? 'crop' : 'rotate' }
+      kind: handle < 0 ? 'move' : mode === 'move' ? 'rotate' : mode }
     event.currentTarget.focus({ preventScroll: true })
     event.currentTarget.setPointerCapture(event.pointerId)
     setMoving(true)
@@ -108,7 +110,16 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
     const { layer, at, start, kind, handle } = drag.current
     const point = position(event.currentTarget, event)
     if (kind === 'crop') {
-      onEdit(layer.id, { crop: dragCrop(layer, handle, toArt(point, profile.center, layer, at)) })
+      const [x, y] = toArt(point, profile.center, layer, at)
+      const [sx, sy] = toArt(start, profile.center, layer, at)
+      const [hx, hy] = handlePoints(layer, 'crop', unit)[handle]
+      onEdit(layer.id, { crop: dragCrop(layer, handle, [hx + x - sx, hy + y - sy]) })
+    } else if (kind === 'stretch') {
+      const [x, y] = toArt(point, profile.center, layer, at)
+      const [sx, sy] = toArt(start, profile.center, layer, at)
+      const width = clamp(Math.round(layer.transform.width + 2 * (x - sx) * (handle === 0 || handle === 3 ? -1 : 1)), 1, 8192)
+      const height = clamp(Math.round(layer.transform.height + 2 * (y - sy) * (handle < 2 ? -1 : 1)), 1, 8192)
+      onEdit(layer.id, { width, height })
     } else if (kind === 'rotate') {
       const [x, y] = toArt(point, profile.center, layer, at)
       const [sx, sy] = toArt(start, profile.center, layer, at)
@@ -145,6 +156,9 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
         <button type="button" disabled={!activeArt(selected)} aria-pressed={!preview && mode === 'crop'} onClick={() => {
           setPreview(false); setTool('crop')
         }}><Crop size={15} /> Recortar</button>
+        <button type="button" disabled={!activeArt(selected)} aria-pressed={!preview && mode === 'stretch'} onClick={() => {
+          setPreview(false); setTool('stretch')
+        }}><Scaling size={15} /> Estirar</button>
         <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}><Eye size={16} /> Vista previa</button>
       </div>
     </div>
@@ -200,6 +214,7 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
     <div className="canvas-hint">{preview ? 'Vista de la composición sin guías'
       : isData(selected.id) ? 'Indicadores fijos (fecha, pasos y calorías). Edítalos en el panel derecho.'
       : mode === 'crop' ? 'Mueve las esquinas para recortar la imagen'
+      : mode === 'stretch' ? 'Arrastra una esquina para ajustar ancho y alto desde el centro'
       : 'Arrastra la capa activa para moverla. Usa Ctrl + rueda para hacer zoom.'}</div>
   </main>
 }

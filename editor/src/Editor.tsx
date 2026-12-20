@@ -18,6 +18,7 @@ export interface InitialTab {
   id: string
   name: string
   layers: Layer[]
+  closed?: boolean
 }
 
 interface TabDoc {
@@ -103,9 +104,12 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   initialFonts: FontOption[]
   restored: boolean
 }) {
-  const [tabs, setTabs] = useState<TabDoc[]>(() => initialTabs.map(tab => ({
+  const [tabs, setTabs] = useState<TabDoc[]>(() => initialTabs.filter(tab => !tab.closed).map(tab => ({
     id: tab.id, name: tab.name, selected: 'background', past: [], present: tab.layers, future: [],
   })))
+  const [closedTabs, setClosedTabs] = useState(() => initialTabs.filter(tab => tab.closed))
+  const closedTabsRef = useRef(closedTabs)
+  const writeQueue = useRef(Promise.resolve())
   const [activeTabId, setActiveTabId] = useState(initialActiveId)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
@@ -129,7 +133,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const sampleLayersRef = useRef(sampleLayers)
   const coalesceRef = useRef<{ key: string; at: number }>({ key: '', at: 0 })
   const assetUrls = useRef(new Set<string>())
-  const dirtyTabsRef = useRef<Set<string>>(new Set(restored ? [] : [initialActiveId]))
+  const dirtyTabsRef = useRef(new Map<string, symbol>(restored ? [] : [[initialActiveId, Symbol()]]))
   const tabsRef = useRef(tabs)
   const activeTabIdRef = useRef(activeTab.id)
   const fontsRef = useRef(fontOptions)
@@ -151,54 +155,53 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     return () => window.clearTimeout(timer)
   }, [profile, layers])
 
-  const persistWorkspace = useCallback(async (list: TabDoc[], currentId: string) => {
-    try {
+  const persistWorkspace = useCallback(() => {
+    const write = writeQueue.current.then(async () => {
       await checkedResponse(await fetch('/api/projects/workspace', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          activeId: currentId,
-          tabs: list.map(tab => ({ id: tab.id, name: tab.name })),
+          activeId: activeTabIdRef.current,
+          tabs: [
+            ...tabsRef.current.map(({ id, name }) => ({ id, name })),
+            ...closedTabsRef.current.map(({ id, name }) => ({ id, name, closed: true })),
+          ],
         }),
       }))
-    } catch {
-      setSaveState('error')
-    }
+    })
+    writeQueue.current = write.catch(() => { setSaveState('error') })
+    return writeQueue.current
   }, [])
 
-  const persistTab = useCallback(async (tab: TabDoc, fontsToSave: FontOption[]) => {
-    try {
-      const json = serializeProject(tab.present, fontsToSave, tab.name)
-      await checkedResponse(await fetch('/api/projects/' + encodeURIComponent(tab.id), {
+  const persistTab = useCallback((id: string) => {
+    const write = writeQueue.current.then(async () => {
+      const revision = dirtyTabsRef.current.get(id)
+      if (!revision) return
+      const tab = tabsRef.current.find(item => item.id === id)
+      if (!tab) return
+      await checkedResponse(await fetch('/api/projects/' + encodeURIComponent(id), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: json,
+        body: serializeProject(tab.present, fontsRef.current, tab.name),
       }))
-      dirtyTabsRef.current.delete(tab.id)
+      if (dirtyTabsRef.current.get(id) === revision) dirtyTabsRef.current.delete(id)
       if (!dirtyTabsRef.current.size) setSaveState('saved')
-    } catch {
-      setSaveState('error')
-    }
+    })
+    writeQueue.current = write.catch(() => { setSaveState('error') })
+    return writeQueue.current
   }, [])
 
   const flushDirty = useCallback(async () => {
-    if (saveTimerRef.current !== undefined) {
-      window.clearTimeout(saveTimerRef.current)
-      saveTimerRef.current = undefined
-    }
-    const ids = Array.from(dirtyTabsRef.current)
-    if (!ids.length) return
-    setSaveState('saving')
-    for (const id of ids) {
-      const tab = tabsRef.current.find(item => item.id === id)
-      if (tab) await persistTab(tab, fontsRef.current)
-      else dirtyTabsRef.current.delete(id)
-    }
-    await persistWorkspace(tabsRef.current, activeTabIdRef.current)
+    window.clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = undefined
+    const ids = Array.from(dirtyTabsRef.current.keys())
+    if (ids.length) setSaveState('saving')
+    await Promise.all(ids.map(persistTab))
+    await persistWorkspace()
   }, [persistTab, persistWorkspace])
 
   const scheduleSave = useCallback((tabId: string) => {
-    dirtyTabsRef.current.add(tabId)
+    dirtyTabsRef.current.set(tabId, Symbol())
     setSaveState('saving')
     if (saveTimerRef.current !== undefined) window.clearTimeout(saveTimerRef.current)
     saveTimerRef.current = window.setTimeout(() => {
@@ -216,35 +219,24 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   }, [])
 
   useEffect(() => {
-    const flushBeacon = () => {
-      const ids = Array.from(dirtyTabsRef.current)
-      if (!ids.length || typeof navigator.sendBeacon !== 'function') return
-      for (const id of ids) {
-        const tab = tabsRef.current.find(item => item.id === id)
-        if (!tab) continue
-        const json = serializeProject(tab.present, fontsRef.current, tab.name)
-        navigator.sendBeacon('/api/projects/' + encodeURIComponent(id), new Blob([json], { type: 'application/json' }))
-      }
-      const indexJson = JSON.stringify({
-        activeId: activeTabIdRef.current,
-        tabs: tabsRef.current.map(tab => ({ id: tab.id, name: tab.name })),
-      })
-      navigator.sendBeacon('/api/projects/workspace', new Blob([indexJson], { type: 'application/json' }))
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dirtyTabsRef.current.size) return
+      event.preventDefault()
+      event.returnValue = true
     }
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') flushBeacon()
+      if (document.visibilityState === 'hidden' && dirtyTabsRef.current.size) void flushDirty()
     }
-    window.addEventListener('beforeunload', flushBeacon)
+    window.addEventListener('beforeunload', onBeforeUnload)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
-      window.removeEventListener('beforeunload', flushBeacon)
+      window.removeEventListener('beforeunload', onBeforeUnload)
       document.removeEventListener('visibilitychange', onVisibility)
-      if (saveTimerRef.current !== undefined) window.clearTimeout(saveTimerRef.current)
+      window.clearTimeout(saveTimerRef.current)
     }
-  }, [])
+  }, [flushDirty])
 
-  const commitLayers = useCallback((update: (previous: Layer[]) => Layer[], coalesceKey?: string) => {
-    const tabId = activeTabIdRef.current
+  const commitLayers = useCallback((update: (previous: Layer[]) => Layer[], coalesceKey?: string, tabId = activeTabIdRef.current) => {
     setTabs(previousTabs => previousTabs.map(tab => {
       if (tab.id !== tabId) return tab
       const next = update(tab.present)
@@ -313,8 +305,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     setNotice(prev => prev.error ? prev : { text: '', error: false })
   }
 
-  function changeLayer(id: LayerId, update: (layer: Layer) => Layer, coalesceKey?: string) {
-    commitLayers(previous => previous.map(layer => layer.id === id ? update(layer) : layer), coalesceKey)
+  function changeLayer(id: LayerId, update: (layer: Layer) => Layer, coalesceKey?: string, tabId?: string) {
+    commitLayers(previous => previous.map(layer => layer.id === id ? update(layer) : layer), coalesceKey, tabId)
   }
 
   function edit(id: LayerId, update: Partial<Transform>) {
@@ -323,9 +315,9 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     changeLayer(id, layer => ({ ...layer, transform: { ...layer.transform, ...update } }), key)
   }
 
-  function editDial(id: LayerId, update: Partial<DialStyle>) {
+  function editDial(id: LayerId, update: Partial<DialStyle>, tabId = activeTabIdRef.current) {
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    const key = 'dial:' + activeTabIdRef.current + ':' + id + ':' + Object.keys(update).sort().join(',')
+    const key = 'dial:' + tabId + ':' + id + ':' + Object.keys(update).sort().join(',')
     changeLayer(id, layer => {
       if (!layer.dial) return layer
       const { text } = update
@@ -339,13 +331,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         return before[index] === after[index]
       }))
       return { ...layer, libraries, dial: { ...layer.dial, ...update } }
-    }, key)
+    }, key, tabId)
   }
 
-  function editData(id: LayerId, update: Partial<DataStyle>) {
+  function editData(id: LayerId, update: Partial<DataStyle>, tabId = activeTabIdRef.current) {
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    const key = 'data:' + activeTabIdRef.current + ':' + id + ':' + Object.keys(update).sort().join(',')
-    changeLayer(id, layer => layer.data ? { ...layer, data: { ...layer.data, ...update } } : layer, key)
+    const key = 'data:' + tabId + ':' + id + ':' + Object.keys(update).sort().join(',')
+    changeLayer(id, layer => layer.data ? { ...layer, data: { ...layer.data, ...update } } : layer, key, tabId)
   }
 
   function chooseMode(mode: EditTool) {
@@ -357,9 +349,10 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     if (id === activeTab.id) return
     coalesceRef.current = { key: '', at: 0 }
     setRenamingId(null)
+    activeTabIdRef.current = id
     setActiveTabId(id)
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    void flushDirty().then(() => persistWorkspace(tabsRef.current, id))
+    void flushDirty()
   }
 
   async function addTab(kind: 'blank' | 'template') {
@@ -377,9 +370,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       setActiveTabId(newTab.id)
       setPreview(false)
       setTool('move')
-      dirtyTabsRef.current.add(newTab.id)
-      await persistTab(newTab, fontsRef.current)
-      await persistWorkspace(nextTabs, newTab.id)
+      scheduleSave(newTab.id)
+      await flushDirty()
       setNotice({ text: (kind === 'blank' ? 'Nuevo lienzo en blanco: ' : 'Nueva plantilla: ') + name, error: false })
     } catch (reason) {
       setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo crear la pestaña.', error: true })
@@ -394,29 +386,48 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     busy.current = true
     setUploading(true)
     try {
-      dirtyTabsRef.current.delete(id)
+      const replacement = tabsRef.current.length === 1 ? {
+        id: makeTabId(), name: 'Lienzo 1', selected: 'background' as const, past: [], future: [],
+        present: await createBlankLayers(profile),
+      } : undefined
+      await flushDirty()
+      if (dirtyTabsRef.current.has(id)) {
+        setNotice({ text: 'No se pudo guardar esta esfera. La pestaña sigue abierta.', error: true })
+        return
+      }
+      const closed = tabsRef.current.find(tab => tab.id === id)
+      if (!closed) return
       const remaining = tabsRef.current.filter(tab => tab.id !== id)
-      await fetch('/api/projects/' + encodeURIComponent(id), { method: 'DELETE' }).catch(() => undefined)
-      if (!remaining.length) {
-        const blankLayers = await createBlankLayers(profile)
-        const replacement: TabDoc = {
-          id: makeTabId(), name: 'Lienzo 1', selected: 'background', past: [], present: blankLayers, future: [],
-        }
+      if (replacement) {
         remaining.push(replacement)
-        dirtyTabsRef.current.add(replacement.id)
-        await persistTab(replacement, fontsRef.current)
+        scheduleSave(replacement.id)
       }
       const nextActiveId = activeTabIdRef.current === id ? remaining[remaining.length - 1].id : activeTabIdRef.current
+      closedTabsRef.current = [...closedTabsRef.current, { id, name: closed.name, layers: closed.present, closed: true }]
+      setClosedTabs(closedTabsRef.current)
       tabsRef.current = remaining
       activeTabIdRef.current = nextActiveId
       setTabs(remaining)
       setActiveTabId(nextActiveId)
       setRenamingId(null)
-      await persistWorkspace(remaining, nextActiveId)
+      await flushDirty()
+    } catch (reason) {
+      setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo cerrar la pestaña.', error: true })
     } finally {
       busy.current = false
       setUploading(false)
     }
+  }
+
+  function reopenTab(id: string) {
+    const closed = closedTabsRef.current.find(tab => tab.id === id)
+    if (!closed || busy.current) return
+    closedTabsRef.current = closedTabsRef.current.filter(tab => tab.id !== id)
+    setClosedTabs(closedTabsRef.current)
+    tabsRef.current = [...tabsRef.current, { id, name: closed.name, present: closed.layers,
+      selected: 'background', past: [], future: [] }]
+    setTabs(tabsRef.current)
+    switchTab(id)
   }
 
   function startRename(tab: TabDoc) {
@@ -431,14 +442,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     const nextTabs = tabsRef.current.map(tab => tab.id === id ? { ...tab, name: trimmed } : tab)
     tabsRef.current = nextTabs
     setTabs(nextTabs)
-    dirtyTabsRef.current.add(id)
     scheduleSave(id)
-    void persistWorkspace(nextTabs, activeTabIdRef.current)
   }
 
   async function importImages(slot: string, files: File[]) {
     if (busy.current || !files.length || isData(active.id)) return
     const target = active
+    const tabId = activeTabIdRef.current
     busy.current = true
     setUploading(true)
     setNotice({ text: 'Importando en ' + target.label.toLowerCase() + '…', error: false })
@@ -467,7 +477,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
           const withImages = { ...layer, visible: true, libraries: { ...layer.libraries,
             [slot]: { ...current, entries: [...current.entries, ...imported] } } }
           return selectVariant(withImages, slot, imported[0].id, profile)
-        })
+        }, undefined, tabId)
       }
       setNotice({ text: errors.length ? errors.join(' ') : imported.length + (imported.length === 1
         ? ' imagen añadida a ' : ' imágenes añadidas a ') + target.label.toLowerCase(), error: errors.length > 0 })
@@ -480,6 +490,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   async function importFont(file: File) {
     if (busy.current) return
     const target = active.id
+    const tabId = activeTabIdRef.current
     busy.current = true
     setUploading(true)
     try {
@@ -493,8 +504,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       const face = new FontFace(font.family, buffer, { weight: '600' })
       document.fonts.add(await face.load())
       setFonts(previous => [...previous, font])
-      if (isData(target)) editData(target, { font: font.family })
-      else editDial(target, { font: font.family })
+      if (isData(target)) editData(target, { font: font.family }, tabId)
+      else editDial(target, { font: font.family }, tabId)
       setNotice({ text: 'Fuente cargada: ' + file.name, error: false })
     } catch {
       setNotice({ text: 'No se pudo cargar la fuente. Usa un archivo TTF, OTF, WOFF o WOFF2 de hasta 8 MB.', error: true })
@@ -515,7 +526,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       link.download = filename
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      dirtyTabsRef.current.add(activeTab.id)
+      dirtyTabsRef.current.set(activeTab.id, Symbol())
       void flushDirty()
       setNotice({ text: 'Proyecto guardado: ' + filename, error: false })
     } catch (reason) {
@@ -551,9 +562,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       activeTabIdRef.current = newTab.id
       setTabs(nextTabs)
       setActiveTabId(newTab.id)
-      dirtyTabsRef.current.add(newTab.id)
-      await persistTab(newTab, mergedFonts)
-      await persistWorkspace(nextTabs, newTab.id)
+      scheduleSave(newTab.id)
+      await flushDirty()
       setNotice({ text: 'Proyecto abierto en nueva pestaña: ' + newTab.name, error: false })
     } catch (reason) {
       setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo abrir el proyecto.', error: true })
@@ -640,6 +650,11 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         })}
       </div>
       <div className="tab-actions">
+        {!!closedTabs.length && <select aria-label="Reabrir proyecto" disabled={uploading} value=""
+          onChange={event => reopenTab(event.currentTarget.value)}>
+          <option value="">Reabrir…</option>
+          {closedTabs.map(tab => <option key={tab.id} value={tab.id}>{tab.name}</option>)}
+        </select>}
         <button type="button" className="secondary-button tab-new" disabled={uploading} onClick={() => void addTab('blank')}>
           <FilePlus2 size={14} /> En blanco
         </button>
@@ -687,8 +702,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
             }} />
         </div>
       </aside>
-      <Stage profile={profile} layers={layers} selected={active} tool={tool} setTool={setTool} preview={preview}
-        setPreview={setPreview} onSelect={select} onEdit={edit} onDrop={files => void importImages('main', files)} />
+      <Stage key={activeTab.id} profile={profile} layers={layers} selected={active} tool={tool} setTool={setTool} preview={preview}
+        setPreview={setPreview} onGestureStart={() => { coalesceRef.current = { key: '', at: 0 } }} onSelect={select} onEdit={edit} onDrop={files => void importImages('main', files)} />
       <Inspector key={activeTab.id + ':' + active.id} layer={active} profile={profile} working={uploading} tool={tool} setTool={chooseMode}
         onEdit={update => edit(selected, update)} onSize={size => changeLayer(selected, layer => resizeLayer(layer, size, profile.center))}
         onReset={() => changeLayer(selected, layer => ({ ...layer, transform: defaultTransform(layer, activeArt(layer)?.image) }))}

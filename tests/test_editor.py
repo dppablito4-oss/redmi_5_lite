@@ -444,6 +444,14 @@ def test_workspace_http_round_trip_and_security(tmp_path):
             assert code == 200
             assert json.loads(data)["name"] == "Mi Esfera"
 
+            # Closing a tab preserves its document and clears the active selection.
+            closed_index = {"activeId": "tab-1", "tabs": [{"id": "tab-1", "name": "Mi Esfera", "closed": True}]}
+            assert req("POST", "/api/projects/workspace", json.dumps(closed_index).encode())[0] == 200
+            code, data = req("GET", "/api/projects")
+            assert code == 200
+            assert json.loads(data) == {**closed_index, "activeId": None}
+            assert req("GET", "/api/projects/tab-1") == (200, project_body)
+
             # Reject invalid/traversal IDs
             assert req("GET", "/api/projects/../secret")[0] in (400, 404)
             assert req("GET", "/api/projects/BAD_ID")[0] == 400

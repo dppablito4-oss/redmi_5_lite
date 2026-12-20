@@ -286,6 +286,7 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
           {source && <div className="button-row">
             <button type="button" className="secondary-button" onClick={() => fit('contain')}><Link2 size={14} /> Encajar</button>
             <button type="button" className="secondary-button" onClick={() => fit('cover')}>Rellenar</button>
+            <button type="button" className="secondary-button" onClick={() => fit('stretch')}>Estirar al área</button>
           </div>}
         </section>
         {source && <section className="property-section">
@@ -295,8 +296,11 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
               <NumberField key={label} label={label} unit="%" value={transform.crop[index]} min={0}
                 max={99 - transform.crop[(index + 2) % 4]} onChange={value => crop(index, value)} />)}
           </div>
-          <button type="button" className="secondary-button" aria-pressed={tool === 'crop'}
-            onClick={() => setTool(tool === 'crop' ? 'move' : 'crop')}><Crop size={14} /> Tiradores de recorte</button>
+          <div className="button-row"><button type="button" className="secondary-button" aria-pressed={tool === 'crop'}
+            onClick={() => setTool(tool === 'crop' ? 'move' : 'crop')}><Crop size={14} /> Ajustar en lienzo</button>
+            <button type="button" className="secondary-button" disabled={transform.crop.every(value => value === 0)}
+              onClick={() => onEdit({ crop: [0, 0, 0, 0] })}>Quitar recorte</button>
+          </div>
         </section>}
         <section className="property-section">
           <h3>Color</h3>

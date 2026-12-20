@@ -9,7 +9,7 @@ import './style.css'
 
 interface WorkspaceListing {
   activeId: string | null
-  tabs: { id: string; name: string }[]
+  tabs: { id: string; name: string; closed?: boolean }[]
 }
 
 function App() {
@@ -45,7 +45,7 @@ function App() {
               for (const font of parsed.fonts) {
                 if (font.data && !mergedFonts.some(item => item.family === font.family)) mergedFonts.push(font)
               }
-              tabs.push({ id: entry.id, name: entry.name || parsed.name || entry.id, layers: parsed.layers })
+              tabs.push({ id: entry.id, name: entry.name || parsed.name || entry.id, layers: parsed.layers, closed: entry.closed })
             } catch {
               // Skip unreadable project file so remaining tabs still open.
             }
@@ -53,13 +53,13 @@ function App() {
         } catch {
           // If workspace listing fails, start with a fresh default tab.
         }
-        const restored = tabs.length > 0
-        if (!restored) {
+        const restored = tabs.some(tab => !tab.closed)
+        if (!tabs.some(tab => !tab.closed)) {
           const id = makeTabId()
           tabs.push({ id, name: 'Orbita', layers: sampleLayers })
           activeId = id
-        } else if (!activeId || !tabs.some(tab => tab.id === activeId)) {
-          activeId = tabs[0].id
+        } else if (!activeId || !tabs.some(tab => !tab.closed && tab.id === activeId)) {
+          activeId = tabs.find(tab => !tab.closed)!.id
         }
         setLoaded({ profile, sampleLayers, tabs, activeId, fonts: mergedFonts, restored })
       })

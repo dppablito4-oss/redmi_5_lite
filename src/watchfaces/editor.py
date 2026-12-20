@@ -66,7 +66,7 @@ def list_workspace(projects_dir: Path) -> dict:
     with _WORKSPACE_LOCK:
         if not projects_dir.exists():
             return {"activeId": None, "tabs": []}
-        tabs: list[dict[str, str]] = []
+        tabs: list[dict[str, str | bool]] = []
         seen: set[str] = set()
         active_id: str | None = None
         index_path = projects_dir / "workspace.json"
@@ -90,7 +90,7 @@ def list_workspace(projects_dir: Path) -> dict:
                         if tab_id in seen or not (projects_dir / f"{tab_id}.esfera.json").is_file():
                             continue
                         name = tab_name.strip()[:60] if isinstance(tab_name, str) and tab_name.strip() else tab_id
-                        tabs.append({"id": tab_id, "name": name})
+                        tabs.append({"id": tab_id, "name": name, **({"closed": True} if item.get("closed") is True else {})})
                         seen.add(tab_id)
         for path in sorted(projects_dir.glob("*.esfera.json")):
             tab_id = path.name.removesuffix(".esfera.json")
@@ -106,8 +106,9 @@ def list_workspace(projects_dir: Path) -> dict:
                 continue
             tabs.append({"id": tab_id, "name": name})
             seen.add(tab_id)
-        if active_id not in seen:
-            active_id = tabs[0]["id"] if tabs else None
+        open_ids = [tab["id"] for tab in tabs if not tab.get("closed")]
+        if active_id not in open_ids:
+            active_id = next(iter(open_ids), None)
         return {"activeId": active_id, "tabs": tabs}
 
 
@@ -117,7 +118,7 @@ def save_workspace(projects_dir: Path, payload: dict) -> dict:
     raw_tabs = payload.get("tabs")
     if not isinstance(raw_tabs, list):
         raise ValueError("La lista de pestañas no es válida.")
-    tabs: list[dict[str, str]] = []
+    tabs: list[dict[str, str | bool]] = []
     seen: set[str] = set()
     for item in raw_tabs:
         if not isinstance(item, dict):
@@ -128,12 +129,13 @@ def save_workspace(projects_dir: Path, payload: dict) -> dict:
         if not (isinstance(tab_name, str) and 1 <= len(tab_name.strip()) <= 60):
             raise ValueError("Nombre de pestaña inválido.")
         if tab_id not in seen:
-            tabs.append({"id": tab_id, "name": tab_name.strip()})
+            tabs.append({"id": tab_id, "name": tab_name.strip(), **({"closed": True} if item.get("closed") is True else {})})
             seen.add(tab_id)
     raw_active = payload.get("activeId")
     if raw_active is not None and not (isinstance(raw_active, str) and valid_project_id(raw_active)):
         raise ValueError("ID de pestaña activa inválido.")
-    active_id = raw_active if raw_active in seen else (tabs[0]["id"] if tabs else None)
+    open_ids = [tab["id"] for tab in tabs if not tab.get("closed")]
+    active_id = raw_active if raw_active in open_ids else next(iter(open_ids), None)
     data = {"activeId": active_id, "tabs": tabs}
     with _WORKSPACE_LOCK:
         projects_dir.mkdir(parents=True, exist_ok=True)
@@ -189,7 +191,7 @@ def delete_saved_project(projects_dir: Path, project_id: str) -> dict:
                 tabs = [item for item in index["tabs"] if isinstance(item, dict) and item.get("id") != project_id]
                 active_id = index.get("activeId")
                 if active_id == project_id:
-                    active_id = tabs[0].get("id") if tabs else None
+                    active_id = next((tab.get("id") for tab in tabs if not tab.get("closed")), None)
                 _write_atomic(
                     index_path,
                     json.dumps({"activeId": active_id, "tabs": tabs}, ensure_ascii=False).encode("utf-8"),

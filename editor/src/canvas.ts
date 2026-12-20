@@ -3,7 +3,7 @@ import { drawDial } from './dial'
 import { activeArt, handAngle, isData, isHand, type Layer, type Pair, type Profile, type Rect } from './model'
 
 export const margin = 74
-export type EditTool = 'move' | 'crop'
+export type EditTool = 'move' | 'crop' | 'stretch'
 const sprites = new WeakMap<Layer, HTMLCanvasElement>()
 
 export function rotatePoint([x, y]: Pair, angle: number): Pair {
@@ -81,7 +81,7 @@ export function toArt(point: Pair, center: Pair, layer: Layer, time: string): Pa
 
 export function handlePoints(layer: Layer, tool: EditTool, unit: number): Pair[] {
   const [x, y, w, h] = cropRect(layer, tool === 'crop')
-  if (tool === 'crop') return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+  if (tool !== 'move') return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
   return [[0, y - 25 * unit]]
 }
 
