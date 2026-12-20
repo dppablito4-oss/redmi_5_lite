@@ -15,9 +15,17 @@ Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj
 
 [Variantes rectangulares con fecha, día, pasos y calorías activas](docs/esferas-rectangulares.md).
 
-## Editor visual (prueba experimental)
+## Editor visual: Esfera Studio
 
-Solo una prueba, fuera del flujo oficial; ver [AGENTS.md](AGENTS.md). [Esfera Studio](editor/README.md) permite ajustar ocho capas de arte más la capa nativa `Datos` (fecha, día, pasos y calorías activas), distribuir números y marcas en el dial, hacer zoom con `Ctrl + rueda`, generar el ID automáticamente desde el nombre y exportar capas PNG, un FPRJ (`PROJECT_OK`) o un `.bin` compilado localmente (`VALIDATION_OK` vía `build_native`).
+[Esfera Studio](editor/README.md) es el editor visual local (`127.0.0.1`) incluido en el repositorio junto al flujo CLI. Ofrece pestañas con autoguardado local en `out/editor-projects/`, lienzo desde cero (**+ En blanco**), plantilla (**+ Plantilla**) y reapertura de pestañas cerradas; 8 capas de arte más la capa nativa `Datos` (fecha, día, pasos y calorías activas); generador de dial, recorte/estirado/rotación, zoom con `Ctrl + rueda`, **Deshacer / Rehacer**, medidor de **Negro puro** (AMOLED), ID automático desde el nombre y exportación a capas PNG, FPRJ (`PROJECT_OK`) o `.bin` compilado localmente (`VALIDATION_OK` vía `build_native`).
+
+```powershell
+npm.cmd --prefix editor ci
+npm.cmd --prefix editor run build
+.\.venv\Scripts\python.exe -m watchfaces.editor
+```
+
+Abre **http://127.0.0.1:8765/**. Ver [guía completa de Esfera Studio](editor/README.md) y límites en [AGENTS.md](AGENTS.md).
 
 ## Python 3.12
 

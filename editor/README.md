@@ -1,9 +1,9 @@
 # Esfera Studio
 
-> [!WARNING]
-> **Prueba experimental.** Este editor no forma parte del flujo oficial del repositorio y vive solo en la rama `interface_future_editor`. Ver la excepción en [AGENTS.md](../AGENTS.md). Puede generar `PROJECT_OK` (FPRJ) o compilar hasta `VALIDATION_OK` invocando el pipeline local real `build_native` (EasyFace 4.51 + toolkit fijado); la instalación y `DEVICE_TESTED` siguen siendo responsabilidad del propietario.
+> [!NOTE]
+> **Editor visual local.** Esfera Studio forma parte del repositorio junto al flujo CLI en Python. Opera solo en `127.0.0.1`, guarda pestañas en `out/editor-projects/` y usa el pipeline local real `build_native` (EasyFace 4.51 + toolkit fijado) para generar `PROJECT_OK` (FPRJ) o `VALIDATION_OK` (`.bin`, logs y `validation.json` en `out/editor-builds/`). La instalación en el reloj y `DEVICE_TESTED` siguen bajo control del propietario; ver [AGENTS.md](../AGENTS.md).
 
-Editor local del prototipo para el Redmi Watch 5 Lite. El lienzo permite diseñar capas analógicas, añadir indicadores nativos de fecha y actividad, preparar un FPRJ o compilar un `.bin` validado con el mismo pipeline Python del repositorio.
+Editor visual local para el Redmi Watch 5 Lite. El lienzo permite diseñar capas analógicas, añadir indicadores nativos de fecha y actividad, preparar un FPRJ o compilar un `.bin` validado con el mismo pipeline Python del repositorio.
 
 ## Arranque en Windows
 
@@ -53,7 +53,7 @@ El diálogo **Exportar** ofrece tres formatos:
 
 El ID numérico de 9 dígitos se actualiza automáticamente a partir del nombre de la esfera (y también puedes editarlo manualmente; al borrarlo vuelve al valor automático). Las marcas, números y letras visibles se rasterizan sobre el fondo. Las manecillas se mantienen independientes y el reloj las mueve.
 
-El servidor acepta las opciones opcionales `--compiler-dir` (por defecto `external/easyface-4.51`), `--toolkit` (por defecto `external/xiaomi-watchface-toolkit`) y `--builds-dir` (por defecto `out/editor-builds`).
+El servidor acepta las opciones opcionales `--compiler-dir` (por defecto `external/easyface-4.51`), `--toolkit` (por defecto `external/xiaomi-watchface-toolkit`), `--builds-dir` (por defecto `out/editor-builds`) y `--projects-dir` (por defecto `out/editor-projects`).
 
 El diálogo de exportación muestra las medidas de cada perfil (estándar o ancho), tomadas de `src/watchfaces/assets.py`. El FPRJ y el BIN centran el recurso sin redimensionar el arte y rechazan los píxeles visibles que no caben en el perfil elegido. Si necesitas conservar otras dimensiones, usa Capas PNG. La geometría ancha se apoya en la variante ya probada con el perfil 3652 y firmware 5.2.154. Las nuevas esferas requieren su propia validación y prueba en reloj.
 
@@ -63,4 +63,4 @@ Para compilar un FPRJ descargado por separado, extrae el ZIP y pasa la carpeta `
 .\.venv\Scripts\watchfaces.exe native --compiler-dir external/easyface-4.51 --toolkit external/xiaomi-watchface-toolkit --images out/esfera-746000001/images --id 746000001 --title Orbita --wide-hands --out out/orbita-bin
 ```
 
-La biblioteca, fuentes y ajustes de edición viven en la pestaña. Los ZIP y BIN contienen los recursos renderizados.
+Las pestañas, bibliotecas, fuentes propias y ajustes se autoguardan localmente en `out/editor-projects/` (fuera de Git). Los ZIP y BIN exportados contienen los recursos renderizados.

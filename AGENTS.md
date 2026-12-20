@@ -1,14 +1,14 @@
 # AGENTS.md — Redmi Watch 5 Lite Watchfaces
 
 ## Objetivo
-Generar esferas analógicas originales e instalables en un Redmi Watch 5 Lite mediante código, imágenes y un compilador existente. No construir un CMS, editor gráfico, aplicación Android ni firmware. Leer `docs/TECHNICAL.md` antes de implementar.
+Generar esferas analógicas originales e instalables en un Redmi Watch 5 Lite mediante código Python o el editor visual local **Esfera Studio** (`editor/`), imágenes y un compilador existente. No construir un CMS multiusuario, servicios web remotos, aplicación Android ni firmware. Leer `docs/TECHNICAL.md` antes de implementar.
 
-## Excepción experimental: Esfera Studio (`editor/`)
-- `editor/` y `src/watchfaces/editor.py` son **solo una prueba experimental**, no un producto ni parte del flujo oficial. El flujo oficial sigue siendo código Python → PNG → FPRJ → compilador.
-- Se permite solo en la rama `interface_future_editor` y no debe fusionarse en `main` sin aprobación explícita del propietario.
-- Límites: servidor solo en `127.0.0.1`, sin servicios externos, sin cuentas ni telemetría. Las dependencias de Node quedan confinadas a `editor/` y `node_modules`/`dist` fuera de Git.
-- El editor puede generar `PROJECT_OK` (FPRJ) o compilar hasta `VALIDATION_OK` **solo** llamando al pipeline local real `build_native` (EasyFace 4.51 + toolkit fijado, guardando logs de compilación y `validation.json` en `out/editor-builds/`). Nunca debe simular un BIN si faltan herramientas. La instalación en el reloj y `DEVICE_TESTED` siguen las reglas de abajo sin excepciones.
-- Si la prueba se abandona, se borra la rama; ninguna otra parte del repositorio debe depender del editor.
+## Editor visual local: Esfera Studio (`editor/`)
+- `editor/` y `src/watchfaces/editor.py` forman parte del repositorio junto con el flujo CLI (`código Python → PNG → FPRJ → compilador`). Se incorporaron a `main` por aprobación explícita del propietario tras validar una esfera compilada desde el editor en un Redmi Watch 5 Lite físico (FW 5.2.154).
+- Límites: servidor solo en `127.0.0.1` (con validación de `Host`/`Origin`), sin servicios externos, sin cuentas ni telemetría. Las dependencias de Node quedan confinadas a `editor/` y `node_modules`/`dist` fuera de Git.
+- Persistencia local: los proyectos y el índice de pestañas se guardan en `out/editor-projects/` (fuera de Git, configurable con `--projects-dir`).
+- Compilación real: el editor puede generar `PROJECT_OK` (FPRJ) o compilar hasta `VALIDATION_OK` **solo** llamando al pipeline local real `build_native` (EasyFace 4.51 + toolkit fijado, guardando logs de compilación y `validation.json` en `out/editor-builds/`). Nunca debe simular un BIN si faltan herramientas.
+- Desacoplamiento: el núcleo Python (`src/watchfaces/` excluyendo `editor.py`) no debe depender de Node ni de `editor/`. La instalación en el reloj y `DEVICE_TESTED` siguen las reglas de abajo sin excepciones.
 
 ## Reglas de trabajo
 - Python 3.12, Pillow, pytest; usar pathlib y comandos reproducibles. Mantener el proyecto pequeño y modular.
@@ -20,7 +20,7 @@ Generar esferas analógicas originales e instalables en un Redmi Watch 5 Lite me
 - Nunca incluir tokens Bluetooth, MAC, credenciales, logs privados ni ejecutables de terceros sin permiso de redistribución. Mantener herramientas externas y secretos fuera de Git.
 - No modificar firmware, no borrar datos del reloj ni instalar o ejecutar archivos APK.
 - La instalación de esferas en el reloj es manual por defecto. El agente puede abrir por ADB el Gadgetbridge que ya está instalado en el teléfono e instalar una esfera en el reloj si el propietario autoriza explícitamente ese BIN y el archivo tiene estado `VALIDATION_OK`. Si Gadgetbridge muestra un aviso de compatibilidad, el propietario debe confirmarlo antes de que el agente continúe. La prueba física y la confirmación de `DEVICE_TESTED` corresponden al propietario.
-- No añadir dependencias grandes, interfaz gráfica, backend ni servicios externos (única excepción: la prueba experimental de `editor/` descrita arriba). No publicar arte protegido de terceros sin autorización; usar arte original en las pruebas públicas.
+- No añadir servicios externos, cuentas ni backends remotos; mantener las dependencias del editor visual local confinadas a `editor/`. No publicar arte protegido de terceros sin autorización; usar arte original en las pruebas públicas.
 
 ## Primer hito
 1. Inventario de entorno y fuentes; documentar disponibilidad real de compilador.
