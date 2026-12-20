@@ -1,0 +1,66 @@
+# Esfera Studio
+
+> [!NOTE]
+> **Editor visual local.** Esfera Studio forma parte del repositorio junto al flujo CLI en Python. Opera solo en `127.0.0.1`, guarda pestañas en `out/editor-projects/` y usa el pipeline local real `build_native` (EasyFace 4.51 + toolkit fijado) para generar `PROJECT_OK` (FPRJ) o `VALIDATION_OK` (`.bin`, logs y `validation.json` en `out/editor-builds/`). La instalación en el reloj y `DEVICE_TESTED` siguen bajo control del propietario; ver [AGENTS.md](../AGENTS.md).
+
+Editor visual local para el Redmi Watch 5 Lite. El lienzo permite diseñar capas analógicas, añadir indicadores nativos de fecha y actividad, preparar un FPRJ o compilar un `.bin` validado con el mismo pipeline Python del repositorio.
+
+## Arranque en Windows
+
+Desde la raíz, con Python 3.12 y Node.js 22.12 o posterior:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+npm.cmd --prefix editor ci
+npm.cmd --prefix editor run build
+.\.venv\Scripts\python.exe -m watchfaces.editor
+```
+
+Abre **http://127.0.0.1:8765/**. Si el puerto está ocupado, añade `--port 8766` al último comando.
+
+## En el lienzo
+
+- **Capas** muestra el arte activo de cada recurso. En **Recursos**, añade varios PNG, JPEG o WebP a la capa y alterna con sus miniaturas. Las variantes de capa completa recuerdan su transformación durante la sesión. El editor prepara una copia de hasta 2048 px por lado.
+- **Editar** muestra la imagen completa en transparencia mientras la capa elegida está activa. Arrástrala para moverla o usa las flechas con el lienzo enfocado. Gira con el tirador superior. **Recortar** permite mover las esquinas o escribir los márgenes en **Transformar**. **Quitar recorte** restaura la imagen completa. **Estirar** cambia el ancho y alto arrastrando las esquinas desde el centro. En **Transformar** puedes escribir medidas exactas o usar **Estirar al área**.
+- **Transformar** distingue el tamaño del arte y el del recurso. En las agujas y la tapa puedes definir el área del recurso en píxeles, hasta el tamaño del lienzo. Para alinear una aguja, elige `00:00:00`, usa arte transparente y coloca la base sobre la cruz cian.
+- **Zoom** va de 25 a 400 %. Usa el deslizador, los botones o **Ctrl** (o Alt) con la rueda del ratón. **Ajustar lienzo** vuelve al zoom automático. Las cuatro horas de referencia están junto al control de reproducción.
+- **Deshacer / Rehacer** (`Ctrl+Z` / `Ctrl+Y`) permite revertir hasta 40 pasos de edición por pestaña.
+- **Pestañas y lienzo desde cero:** la barra superior permite trabajar con varias esferas a la vez (estilo pestañas de Excel/PDF), renombrar con doble clic, conservar los proyectos cerrados en **Reabrir…** y crear pestañas nuevas con **+ En blanco** (fondo negro puro y agujas mínimas) o **+ Plantilla**.
+- **Autoguardado local:** cada pestaña se guarda automáticamente como `.esfera.json` en `out/editor-projects/` (configurable con `--projects-dir`) para evitar el límite de 5 MB de `localStorage` y recuperar todo al cerrar y volver a abrir el editor. **Abrir** carga un `.esfera.json` en una pestaña nueva y **Guardar** descarga una copia de respaldo.
+- El pie de página y el diálogo de exportación muestran el porcentaje de **Negro puro** (`#000000`) de la esfera para controlar el consumo AMOLED. Al compilar un `.bin`, la paleta de la miniatura se reduce automáticamente si supera el límite de 65 KB.
+
+## Números, letras y marcas
+
+- **Números** genera las 12 horas, o solo 12, 3, 6 y 9. En **Recursos** puedes importar imágenes para cada número o usar una imagen para toda la capa. Los números generados admiten un ángulo individual.
+- **Letras** admite texto en línea o repartido por el dial. Puedes usar una imagen para una letra concreta o para toda la capa. En **Dial**, elige una fuente o carga un archivo TTF, OTF, WOFF o WOFF2. El reloj recibe los píxeles dibujados, sin necesitar el archivo de fuente.
+- **Marcas** genera las divisiones del dial con colores, anchos y largos independientes para la marca de hora y la menor. Puedes elegir imágenes distintas para ambos tipos desde **Recursos**.
+- **Distribución** permite usar una forma circular, ovalada o cuadrada suave, con sus radios y un ángulo inicial. El ángulo de cada posición se mide desde las 12 en sentido horario. Los controles X e Y desplazan el conjunto.
+
+## Indicadores de fecha y actividad (Datos)
+
+- La capa **Datos** añade los cinco campos nativos verificados para FW 5.2.154: día (`1812`), mes (`1012`), día de la semana (`2012`), pasos (`821`) y calorías activas (`823`).
+- Actívala desde **Datos** en **Capas** o con la casilla **Activar fecha, día, pasos y calorías**. Puedes elegir si los valores se dibujan **sobre las agujas** o debajo, mostrar u ocultar los recuadros de fondo y personalizar la fuente y los colores.
+- Las posiciones son fijas para coincidir con el perfil probado (`18/12 · VIE` arriba; `PASOS` y `KCAL` abajo). Los valores de muestra solo se usan en la vista previa y la miniatura.
+
+## Exportación
+
+El diálogo **Exportar** ofrece tres formatos:
+
+- **BIN para reloj (`.bin`)**: compila con EasyFace 4.51 y valida el resultado mediante `build_native` (`VALIDATION_OK`). Guarda los artefactos de compilación, logs y `validation.json` en `out/editor-builds/`. Si faltan EasyFace 4.51 o el toolkit fijado, la opción aparece deshabilitada y el servidor responde `503`.
+- **Proyecto FPRJ (`.zip`)**: incorpora los recursos nativos optimizados y las cuatro vistas previas (`PROJECT_OK`).
+- **Capas PNG (`.zip`)**: conserva las ocho capas y sus dimensiones de edición.
+
+El ID numérico de 9 dígitos se actualiza automáticamente a partir del nombre de la esfera (y también puedes editarlo manualmente; al borrarlo vuelve al valor automático). Las marcas, números y letras visibles se rasterizan sobre el fondo. Las manecillas se mantienen independientes y el reloj las mueve.
+
+El servidor acepta las opciones opcionales `--compiler-dir` (por defecto `external/easyface-4.51`), `--toolkit` (por defecto `external/xiaomi-watchface-toolkit`), `--builds-dir` (por defecto `out/editor-builds`) y `--projects-dir` (por defecto `out/editor-projects`).
+
+El diálogo de exportación muestra las medidas de cada perfil (estándar o ancho), tomadas de `src/watchfaces/assets.py`. El FPRJ y el BIN centran el recurso sin redimensionar el arte y rechazan los píxeles visibles que no caben en el perfil elegido. Si necesitas conservar otras dimensiones, usa Capas PNG. La geometría ancha se apoya en la variante ya probada con el perfil 3652 y firmware 5.2.154. Las nuevas esferas requieren su propia validación y prueba en reloj.
+
+Para compilar un FPRJ descargado por separado, extrae el ZIP y pasa la carpeta `images` al [flujo nativo](../docs/native-5.2.154.md) con el ID, título y perfil del proyecto. Usa `--wide-hands` solo para el perfil ancho:
+
+```powershell
+.\.venv\Scripts\watchfaces.exe native --compiler-dir external/easyface-4.51 --toolkit external/xiaomi-watchface-toolkit --images out/esfera-746000001/images --id 746000001 --title Orbita --wide-hands --out out/orbita-bin
+```
+
+Las pestañas, bibliotecas, fuentes propias y ajustes se autoguardan localmente en `out/editor-projects/` (fuera de Git). Los ZIP y BIN exportados contienen los recursos renderizados.
