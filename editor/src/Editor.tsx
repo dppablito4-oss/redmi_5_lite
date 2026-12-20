@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { measurePureBlack, sprite, type EditTool } from './canvas'
 import { dataPreviewSprite } from './data'
 import { ExportDialog } from './ExportDialog'
-import { Inspector } from './Inspector'
+import { Inspector, type InspectorTab } from './Inspector'
 import { Stage } from './Stage'
 import { activeArt, asciiTitle, checkedResponse, createBlankLayers, customSize, decodeImage, defaultTransform,
   formatSize, initialTime, isData, library, makeTabId, resizeLayer, slugForTitle,
@@ -116,6 +116,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const [renameDraft, setRenameDraft] = useState('')
   const [tool, setTool] = useState<EditTool>('move')
   const [preview, setPreview] = useState(false)
+  const [focusMode, setFocusMode] = useState(false)
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('transform')
   const [uploading, setUploading] = useState(false)
   const [fontOptions, setFonts] = useState<FontOption[]>(initialFonts)
   const [notice, setNotice] = useState({ text: '', error: false })
@@ -130,6 +132,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLInputElement>(null)
+  const layerList = useRef<HTMLUListElement>(null)
   const busy = useRef(false)
   const sampleLayersRef = useRef(sampleLayers)
   const coalesceRef = useRef<{ key: string; at: number }>({ key: '', at: 0 })
@@ -143,6 +146,17 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   tabsRef.current = tabs
   activeTabIdRef.current = activeTab.id
   fontsRef.current = fontOptions
+
+  useLayoutEffect(() => {
+    const list = layerList.current
+    const row = list?.querySelector<HTMLLIElement>('.selected')
+    if (!list || !row || list.scrollWidth <= list.clientWidth) return
+    const rail = list.getBoundingClientRect()
+    const item = row.getBoundingClientRect()
+    if (item.left < rail.left || item.right > rail.right) {
+      list.scrollLeft += item.left - rail.left - (rail.width - item.width) / 2
+    }
+  }, [selected, activeTab.id, focusMode])
 
   useEffect(() => {
     const urls = assetUrls.current
@@ -301,6 +315,10 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   }, [undo, redo])
 
   function select(id: LayerId) {
+    if (id !== selected) {
+      setInspectorTab(layers.find(layer => layer.id === id)?.dial ? 'dial' : 'transform')
+      setTool('move')
+    }
     const tabId = activeTabIdRef.current
     setTabs(previousTabs => previousTabs.map(tab => tab.id === tabId ? { ...tab, selected: id } : tab))
     setNotice(prev => prev.error ? prev : { text: '', error: false })
@@ -343,6 +361,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
 
   function chooseMode(mode: EditTool) {
     setTool(mode)
+    if (mode !== 'move') setInspectorTab('transform')
     setPreview(false)
   }
 
@@ -595,13 +614,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
 
   const saveLabel = saveState === 'saving' ? 'Guardando…' : saveState === 'error' ? 'Error al guardar' : 'Guardado local'
 
-  return <div className="studio">
+  return <div className={focusMode ? "studio is-focused" : "studio"}>
     <header className="app-header">
       <div className="identity">
         <span className="brand-mark"><Watch size={22} strokeWidth={1.8} /></span>
-        <span><strong>Esfera Studio</strong><small>Editor de esferas</small></span>
+        <strong>Esfera <span>Studio</span></strong>
       </div>
-      <span className="device-profile">Redmi Watch 5 Lite <span>3652</span></span>
+      <span className="device-profile"><Watch size={14} /> Redmi Watch 5 Lite</span>
       <div className="header-actions">
         <button className="icon-button" type="button" aria-label="Deshacer" title="Deshacer (Ctrl+Z)"
           disabled={!activeTab.past.length || uploading} onClick={undo}><Undo2 size={17} /></button>
@@ -685,17 +704,17 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     </div>
     <div className="editor-grid">
       <aside className="layers panel" aria-label="Capas de la esfera">
-        <div className="panel-heading"><h2><Layers3 size={17} /> Capas</h2>
+        <div className="panel-heading"><h2><Layers3 size={17} /> Capas <span className="layer-count">{layers.length}</span></h2>
           <button type="button" className="icon-button add-layer-art" title="Añadir imágenes a la capa activa"
             aria-label="Añadir imágenes a la capa activa" disabled={uploading || isData(active.id)} onClick={() => input.current?.click()}><ImagePlus size={17} /></button>
         </div>
-        <ul className="layer-list">
+        <ul className="layer-list" ref={layerList}>
           {[...layers].reverse().map(layer => <li key={layer.id}
             className={'layer-row' + (layer.id === selected ? ' selected' : '') + (layer.visible ? '' : ' hidden')}>
             <button type="button" className="layer-select" aria-label={layer.label}
               aria-pressed={layer.id === selected} onClick={() => select(layer.id)}>
               <span className="layer-icon"><LayerThumbnail layer={layer} complications={profile.complications} /></span>
-              <span className="layer-label"><strong>{layer.label}</strong><small>{isData(layer.id) ? 'Fecha · Pasos · Kcal' : formatSize(layer.size)}</small></span>
+              <span className="layer-label"><strong>{layer.label}</strong><small>{isData(layer.id) ? 'Indicadores' : customSize(layer.id) && layer.id !== 'center' ? 'Manecilla' : formatSize(layer.size)}</small></span>
             </button>
             <button type="button" className="icon-button visibility"
               aria-label={(layer.visible ? 'Ocultar ' : 'Mostrar ') + layer.label.toLowerCase()}
@@ -722,9 +741,9 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
             }} />
         </div>
       </aside>
-      <Stage key={activeTab.id} profile={profile} layers={layers} selected={active} tool={tool} setTool={setTool} preview={preview}
+      <Stage key={activeTab.id} title={activeTab.name} focusMode={focusMode} onFocusMode={() => setFocusMode(value => !value)} profile={profile} layers={layers} selected={active} tool={tool} setTool={chooseMode} preview={preview}
         setPreview={setPreview} onGestureStart={() => { coalesceRef.current = { key: '', at: 0 } }} onSelect={select} onEdit={edit} onDrop={files => void importImages('main', files)} />
-      <Inspector key={activeTab.id + ':' + active.id} layer={active} profile={profile} working={uploading} tool={tool} setTool={chooseMode}
+      <Inspector key={activeTab.id + ':' + active.id} tab={inspectorTab === 'dial' && !active.dial ? 'transform' : inspectorTab} setTab={setInspectorTab} layer={active} profile={profile} working={uploading} tool={tool} setTool={chooseMode}
         onEdit={update => edit(selected, update)} onSize={size => changeLayer(selected, layer => resizeLayer(layer, size, profile.center))}
         onReset={() => changeLayer(selected, layer => ({ ...layer, transform: defaultTransform(layer, activeArt(layer)?.image) }))}
         onDial={update => editDial(selected, update)} onData={update => editData(selected, update)}
@@ -734,11 +753,10 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         fonts={fontOptions} onFont={file => void importFont(file)} />
     </div>
     <footer className="app-footer">
-      <span className={notice.error ? 'error-text' : ''} role="status">{notice.text || 'Editor local'}</span>
+      <span className={notice.error ? 'error-text' : 'save-message'} role="status">{notice.text || saveLabel}</span>
       <span className="footer-meta">
-        <span>{saveLabel}</span>
-        <span>Negro puro: {pureBlack.toFixed(1)} %</span>
-        <span>Firmware de referencia 5.2.154</span>
+        {notice.text && <span>{saveLabel}</span>}
+        <span className="black-reading"><i aria-hidden="true" /> Negro puro <strong>{pureBlack.toFixed(1)} %</strong></span>
       </span>
     </footer>
     <ExportDialog key={activeTab.id} profile={profile} layers={layers} dialog={dialog} blocked={uploading}

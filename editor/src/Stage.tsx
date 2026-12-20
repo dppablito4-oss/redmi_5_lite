@@ -1,4 +1,4 @@
-import { Crop, Eye, Focus, Minus, Move, Pause, Play, Plus, Scaling } from 'lucide-react'
+import { Clock3, Crop, Eye, Focus, Maximize, Minimize, Minus, Move, Pause, Play, Plus, Scaling } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { handlePoints, hitLayer, margin, render, rotatePoint, toArt, type EditTool } from './canvas'
 import { activeArt, clamp, formatSize, handAngle, initialTime, isData, nextSecond, referenceTimes,
@@ -25,7 +25,8 @@ function dragCrop(layer: Layer, corner: number, [x, y]: Pair): Rect {
   return result
 }
 
-export function Stage({ profile, layers, selected, tool, setTool, preview, setPreview, onSelect, onEdit, onDrop, onGestureStart }: {
+export function Stage({ title, focusMode, onFocusMode, profile, layers, selected, tool, setTool, preview, setPreview, onSelect, onEdit, onDrop, onGestureStart }: {
+  title: string; focusMode: boolean; onFocusMode: () => void
   profile: Profile; layers: Layer[]; selected: Layer; tool: EditTool; setTool: (tool: EditTool) => void
   preview: boolean; setPreview: (preview: boolean) => void
   onGestureStart: () => void
@@ -36,6 +37,7 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
   const drag = useRef<Drag | null>(null)
   const [at, setAt] = useState(initialTime)
   const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState(1)
   const [fitZoom, setFitZoom] = useState(75)
   const [manualZoom, setManualZoom] = useState<number>()
   const [moving, setMoving] = useState(false)
@@ -66,9 +68,9 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
 
   useEffect(() => {
     if (!playing) return
-    const timer = window.setInterval(() => setAt(nextSecond), 1000)
+    const timer = window.setInterval(() => setAt(nextSecond), 1000 / speed)
     return () => window.clearInterval(timer)
-  }, [playing])
+  }, [playing, speed])
 
   useEffect(() => {
     const viewport = surface.current
@@ -146,9 +148,20 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
     setManualZoom(clamp(Math.round(value), 25, 400))
   }
 
-  return <main className="workspace" aria-label="Editor de esfera">
+  function selectTime(value: string) {
+    setAt(value)
+    setPlaying(false)
+  }
+
+  function showCurrentTime() {
+    const now = new Date()
+    selectTime([now.getHours(), now.getMinutes(), now.getSeconds()]
+      .map(part => String(part).padStart(2, '0')).join(':'))
+  }
+
+  return <main className={preview ? 'workspace is-preview' : 'workspace'} aria-label="Editor de esfera">
     <div className="workspace-heading">
-      <div><h1>Lienzo</h1><p>{formatSize(profile.canvas)}</p></div>
+      <div className="workspace-title"><h1 title={title}>{title}</h1><p>{formatSize(profile.canvas)}</p></div>
       <div className="view-switch" role="group" aria-label="Herramientas del lienzo">
         <button type="button" aria-pressed={!preview && mode === 'move'} onClick={() => {
           setPreview(false); setTool('move')
@@ -159,7 +172,12 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
         <button type="button" disabled={!activeArt(selected)} aria-pressed={!preview && mode === 'stretch'} onClick={() => {
           setPreview(false); setTool('stretch')
         }}><Scaling size={15} /> Estirar</button>
-        <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}><Eye size={16} /> Vista previa</button>
+        <button className="preview-toggle" type="button" aria-pressed={preview}
+          onClick={() => setPreview(!preview)}><Eye size={16} /> Vista previa</button>
+        <button className="focus-toggle" type="button" aria-label={focusMode ? 'Mostrar paneles' : 'Enfocar lienzo'}
+          title={focusMode ? 'Mostrar paneles' : 'Enfocar lienzo'} onClick={onFocusMode}>
+          {focusMode ? <Minimize size={16} /> : <Maximize size={16} />}
+        </button>
       </div>
     </div>
     <div className="stage-surface" ref={surface} onDragOver={event => {
@@ -174,6 +192,7 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
             width: width / unit, height: height / unit }} />
           <canvas width={workWidth} height={workHeight} ref={canvas} aria-label="Composición de la esfera" tabIndex={0}
             className={preview ? 'preview' : moving ? 'moving' : mode === 'crop' ? 'cropping' : 'editable'}
+            style={preview ? { clipPath: `inset(${margin / workHeight * 100}% ${margin / workWidth * 100}% round ${16 / unit}px)` } : undefined}
             onPointerDown={start} onPointerMove={move} onPointerUp={stop} onLostPointerCapture={stop} onPointerCancel={stop}
             onKeyDown={event => {
               const directions: Record<string, Pair> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
@@ -193,12 +212,13 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
         <button type="button" className="icon-button" aria-label={playing ? 'Pausar hora' : 'Reproducir hora'}
           onClick={() => setPlaying(value => !value)}>{playing ? <Pause size={15} /> : <Play size={15} />}</button>
         <input name="preview-time" aria-label="Hora de vista previa" type="time" step="1" value={at}
-          onChange={event => { if (event.currentTarget.value) setAt(event.currentTarget.value) }} />
-        <select name="reference-time" aria-label="Horas de referencia" value={referenceTimes.includes(at) ? at : ''}
-          onChange={event => { if (event.currentTarget.value) { setAt(event.currentTarget.value); setPlaying(false) } }}>
-          <option value="">Referencias</option>
-          {referenceTimes.map(time => <option value={time} key={time}>{time}</option>)}
+          onChange={event => { if (event.currentTarget.value) selectTime(event.currentTarget.value) }} />
+        <select aria-label="Velocidad de reproducción" title="Velocidad de reproducción" value={speed}
+          onChange={event => setSpeed(Number(event.currentTarget.value))}>
+          {[1, 10, 60].map(value => <option value={value} key={value}>{value}×</option>)}
         </select>
+        <button type="button" className="icon-button time-now" aria-label="Usar hora actual" title="Usar hora actual"
+          onClick={showCurrentTime}><Clock3 size={16} /></button>
       </div>
       <div className="zoom-control" aria-label="Zoom del lienzo" role="group">
         <button type="button" className="icon-button" aria-label="Alejar" disabled={zoom <= 25}
@@ -211,10 +231,16 @@ export function Stage({ profile, layers, selected, tool, setTool, preview, setPr
           onClick={() => setManualZoom(undefined)}><Focus size={16} /></button>
       </div>
     </div>
-    <div className="canvas-hint">{preview ? 'Vista de la composición sin guías'
-      : isData(selected.id) ? 'Indicadores fijos (fecha, pasos y calorías). Edítalos en el panel derecho.'
-      : mode === 'crop' ? 'Mueve las esquinas para recortar la imagen'
-      : mode === 'stretch' ? 'Arrastra una esquina para ajustar ancho y alto desde el centro'
-      : 'Arrastra la capa activa para moverla. Usa Ctrl + rueda para hacer zoom.'}</div>
+    <div className="stage-reference">
+      <div className="reference-times" role="group" aria-label="Horas de referencia">
+        {referenceTimes.map(time => <button type="button" key={time} aria-pressed={at === time}
+          onClick={() => selectTime(time)}>{time}</button>)}
+      </div>
+      <span className="canvas-hint">{preview ? 'Simulación de escritorio'
+        : isData(selected.id) ? 'Edita los indicadores en el panel derecho'
+        : mode === 'crop' ? 'Arrastra una esquina para recortar'
+        : mode === 'stretch' ? 'Arrastra una esquina para estirar'
+        : 'Alt + clic para seleccionar otra capa'}</span>
+    </div>
   </main>
 }

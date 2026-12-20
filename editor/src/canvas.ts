@@ -3,6 +3,7 @@ import { drawDial } from './dial'
 import { activeArt, handAngle, isData, isHand, type Layer, type Pair, type Profile, type Rect } from './model'
 
 export const margin = 74
+const guideAccent = '#E8BA82'
 export type EditTool = 'move' | 'crop' | 'stretch'
 const sprites = new WeakMap<Layer, HTMLCanvasElement>()
 
@@ -119,14 +120,14 @@ function guides(context: CanvasRenderingContext2D, layer: Layer, center: Pair, a
   context.save()
   placeLayer(context, layer, at, center)
   if (image) ghost(context, layer, image)
-  context.strokeStyle = '#5ee6fd'
+  context.strokeStyle = '#E8BA827A'
   context.lineWidth = unit
   context.setLineDash([4 * unit, 4 * unit])
   context.strokeRect(0, 0, ...layer.size)
   withArt(context, layer)
   const [x, y, w, h] = cropRect(layer, tool === 'crop')
   context.setLineDash([])
-  context.strokeStyle = '#dcff57'
+  context.strokeStyle = guideAccent
   context.strokeRect(x, y, w, h)
   const points = handlePoints(layer, tool, unit)
   if (tool === 'move') {
@@ -135,7 +136,7 @@ function guides(context: CanvasRenderingContext2D, layer: Layer, center: Pair, a
     context.lineTo(...points[0])
     context.stroke()
   }
-  context.fillStyle = '#dcff57'
+  context.fillStyle = guideAccent
   for (const [px, py] of points) {
     context.fillRect(px - 4 * unit, py - 4 * unit, 8 * unit, 8 * unit)
   }
@@ -213,7 +214,7 @@ export function render(
   if (selected?.visible) {
     if (isData(selected.id)) {
       context.save()
-      context.strokeStyle = '#5ee6fd'
+      context.strokeStyle = guideAccent
       context.lineWidth = unit
       context.setLineDash([4 * unit, 4 * unit])
       for (const [left, top, right, bottom] of profile.complications.panels) {
@@ -224,7 +225,7 @@ export function render(
       guides(context, selected, profile.center, at, tool, unit)
     }
     const [x, y] = profile.center
-    context.strokeStyle = '#5ee6fd'
+    context.strokeStyle = guideAccent
     context.lineWidth = unit
     context.beginPath()
     context.moveTo(x - 8 * unit, y)

@@ -100,8 +100,11 @@ function slots(layer: Layer): [string, string][] {
   return base
 }
 
-export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
+export type InspectorTab = 'art' | 'transform' | 'dial'
+
+export function Inspector({ tab, setTab, layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
   onData, onToggleVisible, onImport, onChoose, fonts, onFont }: {
+  tab: InspectorTab; setTab: (tab: InspectorTab) => void
   layer: Layer; profile: Profile; working: boolean; tool: EditTool; setTool: (tool: EditTool) => void
   onEdit: (update: Partial<Transform>) => void; onSize: (size: Pair) => void; onReset: () => void
   onDial: (update: Partial<DialStyle>) => void; onData: (update: Partial<DataStyle>) => void
@@ -109,7 +112,6 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
   onChoose: (slot: string, id: string | null) => void; fonts: { family: string; label: string }[]
   onFont: (file: File) => void
 }) {
-  const [tab, setTab] = useState<'art' | 'transform' | 'dial'>('art')
   const [selectedSlot, setSlot] = useState('main')
   const input = useRef<HTMLInputElement>(null)
   const fontInput = useRef<HTMLInputElement>(null)
@@ -191,7 +193,7 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
 
   return <aside className="inspector panel" aria-label="Propiedades de capa">
     <div className="panel-heading inspector-heading">
-      <div><h2>{layer.label}</h2><p>{formatSize(size)} en el diseño</p></div>
+      <div><h2>{layer.label}</h2><p>{formatSize(size)} de recurso</p></div>
       {source && <img src={source.image.src} alt="" />}
     </div>
     <div className="inspector-tabs" role="group" aria-label="Propiedades">
@@ -253,7 +255,7 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
             <NumberField label="Rotación" unit="°" value={transform.rotation} min={-360} max={360} onChange={rotation => onEdit({ rotation })} />
           </div>
           {isHand(layer.id) && <p className="property-note">
-            La cruz cian indica el eje nativo ({profile.center.join(', ')}). X e Y desplazan el arte respecto a ese eje.
+            La cruz del pivote indica el eje nativo ({profile.center.join(', ')}). X e Y desplazan el arte respecto a ese eje.
           </p>}
           {customSize(layer.id) && <p className="property-note">Para exportar FPRJ o BIN, deja esta capa al 100 % de opacidad.</p>}
           {source && <div className="button-row">
