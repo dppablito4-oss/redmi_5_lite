@@ -724,3 +724,23 @@ def test_concurrent_workspace_reads_and_writes(tmp_path):
             f.result()
 
     assert not errors
+
+
+def test_export_preserves_non_black_background_corners_and_center(tmp_path):
+    images = example_images()
+    color = (20, 40, 80, 255)
+    images["background"] = Image.new("RGBA", (410, 502), color)
+    payload = {
+        "mode": "project",
+        "layers": {key: encoded(image) for key, image in images.items()},
+        "hidden": ["ticks", "numbers", "letters"],
+        "title": "ColorBg",
+        "faceId": "746000011",
+    }
+    with zipfile.ZipFile(io.BytesIO(export(payload))) as archive:
+        archive.extractall(tmp_path)
+    assert validate_project(tmp_path / "analog-smoke.fprj") == "746000011"
+    with Image.open(tmp_path / "images/background.png") as bg:
+        rgba = bg.convert("RGBA")
+        for point in ((0, 0), (409, 0), (0, 501), (409, 501), (205, 251)):
+            assert rgba.getpixel(point) == color

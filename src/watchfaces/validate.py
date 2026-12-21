@@ -4,7 +4,7 @@ from xml.etree import ElementTree as ET
 
 from PIL import Image, ImageChops
 
-from .assets import BLACK, CANVAS, CENTER, THUMBNAIL, face_geometry, read_png
+from .assets import CANVAS, CENTER, THUMBNAIL, face_geometry, read_png
 from .complications import LISTS, data_over_hands, has_complications
 from .digital import is_digital_project, validate_digital_project
 from .preview import PREVIEW_TIMES, render
@@ -24,12 +24,6 @@ def validate_assets(directory: Path, *, native: bool = False, complications: boo
                     wide_hands: bool = False) -> None:
     geometry = face_geometry(native, wide_hands)
     background = check_png(directory / "background.png", CANVAS)
-    corners = (
-        (0, 0), (CANVAS[0] - 1, 0), (0, CANVAS[1] - 1),
-        (CANVAS[0] - 1, CANVAS[1] - 1),
-    )
-    if any(background.getpixel(point) != BLACK for point in corners):
-        raise ValueError("El fondo debe ser negro en las esquinas")
     if native and background.getcolors(maxcolors=256) is None:
         raise ValueError("background.png: los recursos nativos admiten hasta 256 colores RGBA")
     center = check_png(directory / "center.png", geometry.cap_size, transparent=True)
