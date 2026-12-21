@@ -27,6 +27,37 @@ def encoded(image: Image.Image) -> str:
     return base64.b64encode(png_bytes(image)).decode("ascii")
 
 
+def test_decorations_preserve_order_and_export_independent_png():
+    images = example_images()
+    key = "extra-letters-123456abcdef"
+    color = (255, 0, 255, 255)
+    images[key] = Image.new("RGBA", (410, 502), color)
+    order = ["background", "ticks", "numbers", "letters", key]
+    payload = {"mode": "project", "layers": {k: encoded(v) for k, v in images.items()},
+               "decorationOrder": order, "title": "Reactor", "faceId": "746000010"}
+
+    def pixel(data):
+        with zipfile.ZipFile(io.BytesIO(export(data))) as archive:
+            assert f"capas/{key}.png" in archive.namelist()
+            with Image.open(archive.open("images/background.png")) as background:
+                return background.convert("RGBA").getpixel((50, 50))
+
+    assert pixel(payload) == color
+    assert pixel({**payload, "decorationOrder": [key, *order[:-1]]}) != color
+    assert pixel({**payload, "hidden": [key]}) != color
+    for invalid in (order[:-1], [*order, key], [*order[:-1], "hour"], [None]):
+        with pytest.raises(ValueError, match="Orden de capas"):
+            export({**payload, "decorationOrder": invalid})
+
+
+def test_extra_layer_ids_and_sizes_are_checked_before_archiving():
+    layers = {k: encoded(v) for k, v in example_images().items()}
+    small = encoded(Image.new("RGBA", (8, 8)))
+    for key in ("extra-../name", "extra-hour-123456abcdef", "extra-letters-123456abcdef"):
+        with pytest.raises(ValueError):
+            export({"mode": "png", "layers": {**layers, key: small}})
+
+
 def test_import_reduces_large_image_and_preserves_transparency():
     source = Image.new("RGBA", (4080, 2040), (46, 84, 160, 115))
     result = prepare_import(png_bytes(source))
@@ -548,3 +579,168 @@ def test_workspace_http_round_trip_and_security(tmp_path):
             assert json.loads(data) == {"activeId": None, "tabs": []}
         finally:
             server.shutdown()
+
+
+def test_compile_binary_rejects_invalid_id_and_title_before_creating_dirs(tmp_path, monkeypatch):
+    from watchfaces import editor as editor_module
+
+    builds_dir = tmp_path / "builds"
+    compiler = CompilerConfig(
+        compiler_dir=tmp_path / "easyface",
+        toolkit_dir=tmp_path / "toolkit",
+        builds_dir=builds_dir,
+    )
+    monkeypatch.setattr(editor_module, "compiler_status", lambda _cfg: {"available": True})
+    layers = {key: encoded(image) for key, image in example_images().items()}
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("ok", encoding="utf-8")
+
+    with EditorServer(0, dist, compiler, projects_dir=tmp_path / "projects") as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            for face_id, title in (
+                ("a\\..\\..\\escaped", "Orbita"),
+                ("bad/id", "Orbita"),
+                ("1234", "Orbita"),
+                ("746000123", "Órbita"),
+            ):
+                body = json.dumps({
+                    "mode": "bin",
+                    "geometry": "standard",
+                    "title": title,
+                    "faceId": face_id,
+                    "layers": layers,
+                }).encode("utf-8")
+                connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                connection.putrequest("POST", "/api/export", skip_host=True)
+                connection.putheader("Host", server.host)
+                connection.putheader("Content-Type", "application/json")
+                connection.putheader("Content-Length", str(len(body)))
+                connection.endheaders()
+                connection.send(body)
+                response = connection.getresponse()
+                response.read()
+                connection.close()
+                assert response.status == 422, (face_id, title, response.status)
+        finally:
+            server.shutdown()
+
+    assert not builds_dir.exists()
+    assert not any(p.name.startswith("escaped") for p in tmp_path.iterdir())
+
+
+def test_reserved_workspace_id_and_http_error_handling(tmp_path, monkeypatch):
+    from watchfaces import editor as editor_module
+    from watchfaces.editor_workspace import valid_project_id
+
+    assert not valid_project_id("workspace")
+    assert EditorServer.daemon_threads is True
+    assert EditorServer.block_on_close is False
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("ok", encoding="utf-8")
+    projects_dir = tmp_path / "projects"
+    projects_dir.mkdir()
+    (projects_dir / "workspace.esfera.json").write_text(
+        json.dumps({"version": 1, "name": "Collision", "layers": []}), encoding="utf-8"
+    )
+
+    with EditorServer(0, dist, projects_dir=projects_dir) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            def req(method: str, path: str, body: bytes | None = None, **headers: str):
+                connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                connection.putrequest(method, path, skip_host=True)
+                req_headers = {"Host": server.host, **headers}
+                if body is not None:
+                    req_headers.setdefault("Content-Type", "application/json")
+                    req_headers["Content-Length"] = str(len(body))
+                for name, value in req_headers.items():
+                    connection.putheader(name, value)
+                connection.endheaders()
+                if body is not None:
+                    connection.send(body)
+                response = connection.getresponse()
+                data = response.read()
+                connection.close()
+                return response.status, data
+
+            code, data = req("GET", "/api/projects")
+            assert code == 200
+            assert json.loads(data) == {"activeId": None, "tabs": []}
+            assert req("GET", "/api/projects/workspace")[0] == 400
+            assert req("DELETE", "/api/projects/workspace")[0] == 400
+            assert req("GET", "/api/projects", **{"Sec-Fetch-Site": "cross-site"})[0] == 403
+
+            code, data = req("POST", "/api/export", b"\xff")
+            assert code == 422
+            assert json.loads(data)["error"] == "La exportación no contiene un JSON válido."
+
+            def fail_delete(*_args):
+                raise PermissionError("locked")
+
+            monkeypatch.setattr(editor_module, "delete_saved_project", fail_delete)
+            code, data = req("DELETE", "/api/projects/tab-1")
+            assert code == 500
+            assert "error" in json.loads(data)
+        finally:
+            server.shutdown()
+
+
+def test_concurrent_workspace_reads_and_writes(tmp_path):
+    from watchfaces.editor_workspace import read_saved_project, write_saved_project
+
+    projects_dir = tmp_path / "projects"
+    initial = json.dumps({"version": 1, "name": "v0", "layers": []}).encode("utf-8")
+    _, rev = write_saved_project(projects_dir, "shared-1", initial, None)
+    errors: list[Exception] = []
+    lock = threading.Lock()
+    state = {"rev": rev, "n": 0}
+
+    def writer():
+        try:
+            for _ in range(15):
+                with lock:
+                    state["n"] += 1
+                    payload = json.dumps({"version": 1, "name": f"v{state['n']}", "layers": []}).encode("utf-8")
+                    _, state["rev"] = write_saved_project(projects_dir, "shared-1", payload, state["rev"])
+        except Exception as exc:
+            errors.append(exc)
+
+    def reader():
+        try:
+            for _ in range(30):
+                raw, _ = read_saved_project(projects_dir, "shared-1")
+                assert json.loads(raw)["version"] == 1
+        except Exception as exc:
+            errors.append(exc)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(writer), pool.submit(reader), pool.submit(reader), pool.submit(reader)]
+        for f in futures:
+            f.result()
+
+    assert not errors
+
+
+def test_export_preserves_non_black_background_corners_and_center(tmp_path):
+    images = example_images()
+    color = (20, 40, 80, 255)
+    images["background"] = Image.new("RGBA", (410, 502), color)
+    payload = {
+        "mode": "project",
+        "layers": {key: encoded(image) for key, image in images.items()},
+        "hidden": ["ticks", "numbers", "letters"],
+        "title": "ColorBg",
+        "faceId": "746000011",
+    }
+    with zipfile.ZipFile(io.BytesIO(export(payload))) as archive:
+        archive.extractall(tmp_path)
+    assert validate_project(tmp_path / "analog-smoke.fprj") == "746000011"
+    with Image.open(tmp_path / "images/background.png") as bg:
+        rgba = bg.convert("RGBA")
+        for point in ((0, 0), (409, 0), (0, 501), (409, 501), (205, 251)):
+            assert rgba.getpixel(point) == color

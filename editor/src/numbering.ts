@@ -9,11 +9,16 @@ export function numberLabel(index: number, mode: NumberMode = 'arabic'): string 
   return roman[index]
 }
 
+function defined<T extends object>(source?: T): Partial<T> {
+  if (!source) return {}
+  return Object.fromEntries(Object.entries(source).filter(([, value]) => value !== undefined)) as Partial<T>
+}
+
 export function numberAppearance(dial: DialStyle, hour?: HourOverride): NumberAppearance {
   return {
     font: dial.font, fontSize: dial.fontSize, color: dial.color, weight: 600,
     opacity: 100, rotation: 0, spacing: 0, outline: 0, outlineColor: '#000000',
-    shadow: 0, shadowColor: '#000000', ...dial.numbering, ...hour,
+    shadow: 0, shadowColor: '#000000', ...defined(dial.numbering), ...defined(hour),
   }
 }
 

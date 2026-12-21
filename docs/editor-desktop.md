@@ -29,7 +29,7 @@ El instalador abre **Completa (recomendada)** con las seis casillas marcadas, in
 
 Al instalar se reutiliza el conjunto vinculado si las tres huellas son correctas. Si falta, el instalador obtiene los componentes seleccionados desde los repositorios de [EasyFace 4.51](https://github.com/m0tral/EasyFace/releases/tag/v4.51) y [Xiaomi Watchface Toolkit](https://github.com/small2cats/xiaomi-watchface-toolkit/tree/305ef1dee1a98cd84f2471b4b378aff318636d15). Solo se extraen `Compiler.exe` y `DeviceInfo.db` del ZIP. El validador se descarga como `xiaomi_bin_fixer.py` desde la revisión fijada. El módulo `desktop/components.py` exige HTTPS, limita el tamaño y verifica el SHA-256 del ZIP y de cada archivo antes de guardarlo en `componentes`, dentro de los datos de cada edición.
 
-Para instalar sin red, desmarca ambas herramientas. Si una descarga falla, la aplicación sigue disponible. En la versión instalada y la portable, **Ajustes de escritorio → Instalar herramientas** reintenta las descargas pendientes y habilita BIN al verificar el conjunto. Desmarcar una opción omite su descarga y conserva las herramientas anteriores. El editor no busca actualizaciones al arrancar.
+Para instalar sin red, desmarca ambas herramientas. Si una descarga falla, la aplicación sigue disponible. Para instalaciones silenciosas sin red, usa `/SILENT /COMPONENTS=editor,motor,analog,digital`. Cada descarga aplica un plazo límite total (60 s por archivo) y verifica HTTPS en cada redirección. En la versión instalada y la portable, **Ajustes de escritorio → Instalar herramientas** reintenta las descargas pendientes y habilita BIN al verificar el conjunto. Desmarcar una opción omite su descarga y conserva las herramientas anteriores. El editor no busca actualizaciones al arrancar.
 
 PNG y FPRJ están disponibles desde el inicio. Los paquetes de distribución excluyen EasyFace, el toolkit externo y las rutas privadas del equipo. La [ficha de herramientas](toolchain-lock.md) detalla procedencia, versiones y hashes. No se ha confirmado permiso para redistribuir el ejecutable de EasyFace.
 
@@ -104,9 +104,13 @@ La primera autoprueba podía detenerse al ocultar la ventana WebView2. La versi�
 
 Se probó primero una instalación personalizada sin herramientas y después una reinstalación sin parámetros de selección. El registro de Inno Setup confirmó `editor,motor,analog,digital,easyface,validador` y `desktopicon`. Se descargaron y verificaron los tres archivos en una carpeta de datos aislada. La edición instalada y la portable compiladas con esta actualización alcanzaron `VALIDATION_OK`. En una sesión independiente de WebView2 se pulsó **Instalar herramientas** y se comprobó que la exportación BIN funcionaba sin reiniciar el editor. Pytest registró 71 pruebas aprobadas y una omitida para Wine.
 
+### Interfaz visual
+
+La [interfaz visual](../editor/README.md#interfaz-visual) está disponible en ambas ediciones. La autoprueba de la portable recién extraída exportó FPRJ y BIN con `VALIDATION_OK` en WebView2. Se comprobó el guardado antes del cierre. El nuevo instalador se generó con los mismos recursos.
+
 Las huellas corresponden a esta compilación local de la versión 0.1.0. Cada nueva ejecución del empaquetador genera su propio `SHA256SUMS.txt`.
 
 | Archivo | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `installer.exe` | 18 482 258 | `bfb0e9a0fde556b73888a5ae360f761092c2d2f770826eb397ecfba3f283685f` |
-| `Esfera-Studio-Portable.zip` | 21 976 000 | `72fa12978be2c31ff6d405916fa167b4a02a63d699c5cb43f6bd55c73a960e60` |
+| `installer.exe` | 18 801 514 | `8c90c4578077c3754ad729b4d56ca8eb6aa5ac490d4e0854d809e891812bf9e7` |
+| `Esfera-Studio-Portable.zip` | 22 300 273 | `d84c152f2eb07612b3651e298e1058cf30cce7637b36d90585826332d0a1f889` |

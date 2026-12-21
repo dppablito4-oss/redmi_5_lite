@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/geist'
+import './fonts.css'
+import { reactor } from './presets'
 import { Editor, type InitialTab } from './Editor'
 import { checkedResponse, createDataLayer, fonts as builtInFonts, loadLayer, makeTabId,
   type FontOption, type Layer, type Profile } from './model'
 import { parseProject } from './projectFile'
 import { readProject, readWorkspace, type WorkspaceVersion } from './workspace'
 import './style.css'
+import './studio.css'
 
 function App() {
   const [loaded, setLoaded] = useState<{
@@ -23,6 +25,11 @@ function App() {
     fetch('/api/editor').then(checkedResponse).then(response => response.json())
       .then(async (profile: Profile) => {
         await document.fonts.load('600 24px "Geist Variable"')
+        await Promise.all([
+          'italic 800 48px "Geist Variable"',
+          '800 28px "Inter Variable"',
+          '600 18px "JetBrains Mono Variable"',
+        ].map(font => document.fonts.load(font)))
         const sampleLayers = await Promise.all(profile.layers.map(loadLayer))
         const lettersIndex = sampleLayers.findIndex(layer => layer.id === 'letters')
         const dataLayer = createDataLayer(profile.canvas)
@@ -38,6 +45,10 @@ function App() {
           const listing = workspace.index
           activeId = listing.activeId
           for (const entry of listing.tabs ?? []) {
+            if (entry.closed) {
+              tabs.push({ id: entry.id, name: entry.name, layers: [], closed: true })
+              continue
+            }
             try {
               const { raw, etag } = await readProject(entry.id)
               const parsed = await parseProject(raw, sampleLayers, profile)
@@ -55,7 +66,7 @@ function App() {
         const restored = tabs.some(tab => !tab.closed)
         if (!tabs.some(tab => !tab.closed)) {
           const id = makeTabId()
-          tabs.push({ id, name: 'Orbita', layers: sampleLayers })
+          tabs.push({ id, name: 'Reactor', layers: await reactor(sampleLayers, profile) })
           activeId = id
         } else if (!activeId || !tabs.some(tab => !tab.closed && tab.id === activeId)) {
           activeId = tabs.find(tab => !tab.closed)!.id

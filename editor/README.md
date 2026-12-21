@@ -21,18 +21,31 @@ npm.cmd --prefix editor run build
 
 Abre **http://127.0.0.1:8765/**. Si el puerto está ocupado, añade `--port 8766` al último comando.
 
+## Interfaz visual
+
+![Esfera Studio con la plantilla Reactor y sus controles de capa](../docs/images/editor-visual.png)
+
+La primera sesión sin proyectos abiertos empieza con **Reactor**. Si ya tienes documentos, el editor restaura las pestañas y el proyecto activo. Usa **+ → Reactor** para ver la plantilla de referencia en otra pestaña. **+** también ofrece **En blanco** y **Plantilla Órbita**. El botón **Digital** crea un proyecto Núcleo.
+
+- **Recursos** en el panel izquierdo ofrece cuatro fondos y tres estilos de manecillas. **Administrar variantes** abre las imágenes de la capa seleccionada. Las agujas del estilo Reactor utilizan el perfil ancho y pivotes nativos.
+- **Capas** permite bloquear, ocultar y arrastrar las decoraciones para cambiar su orden. **T** añade un texto editable. **Ctrl+D** duplica una decoración y **Supr** elimina una capa adicional. Se admiten hasta 32 capas adicionales dentro del límite de tamaño del proyecto. Las capas base se pueden ocultar. El orden de las piezas nativas permanece fijo.
+- **V** selecciona, **C** recorta imágenes, **H** activa la mano y **Espacio** permite desplazar el lienzo temporalmente. **R** alterna reglas y ajuste a bordes y centros. **Alt** evita el ajuste durante el arrastre. El botón de ayuda del pie muestra los demás atajos.
+- **D** activa la capa de datos compatible. Fecha, día, pasos y calorías son valores de ejemplo en el editor y proceden del reloj en el BIN. La batería y el pulso de la maqueta no se exportan. **Hora digital** selecciona el reloj digital o crea una pestaña Núcleo.
+- **Transformar** ofrece alineación, escala, rotación, opacidad, contraste, saturación y brillo. El inspector de las agujas y la tapa permite cambiar su tinte. Abre **Precisión exacta** para escribir coordenadas, cambiar la proporción y definir los márgenes de recorte.
+- **Vista previa → Descargar PNG** guarda una composición de 410 × 502 px a la hora indicada, sin guías ni carcasa. **Exportar** conserva las opciones de capas PNG, FPRJ y BIN. Las decoraciones adicionales del perfil digital se integran en el fondo al exportar. El archivo JSON conserva sus capas editables.
+
 ## En el lienzo
 
 - **Digital** abre [Núcleo](../docs/editor-digital.md) en otra pestaña. Selecciona **Hora digital** para ajustar las cifras, mover la hora y elegir colores. **Datos** controla la fecha y la actividad. Este perfil experimental tiene validación de escritorio y está pendiente de prueba física.
 
 - **Capas** muestra el arte activo de cada recurso. En **Recursos**, añade varios PNG, JPEG o WebP a la capa y alterna con sus miniaturas. Las variantes de capa completa recuerdan su transformación durante la sesión. El editor prepara una copia de hasta 2048 px por lado.
-- **Editar** muestra la imagen completa en transparencia mientras la capa elegida está activa. Arrástrala para moverla o usa las flechas con el lienzo enfocado. Gira con el tirador superior. **Recortar** permite mover las esquinas o escribir los márgenes en **Transformar**. **Quitar recorte** restaura la imagen completa. **Estirar** cambia el ancho y alto arrastrando las esquinas desde el centro. En **Transformar** puedes escribir medidas exactas o usar **Estirar al área**.
+- **Mover y seleccionar** muestra la imagen completa en transparencia mientras la capa elegida está activa. Arrástrala para moverla o usa las flechas con el lienzo enfocado. Gira con el tirador superior. **Recortar** permite mover las esquinas o escribir los márgenes en **Transformar**. **Quitar recorte** restaura la imagen completa. **Estirar** cambia el ancho y alto arrastrando las esquinas desde el centro. En **Transformar** puedes escribir medidas exactas o usar **Estirar al área**.
 - **Transformar** distingue el tamaño del arte y el del recurso. En las agujas y la tapa puedes definir el área del recurso en píxeles, hasta el tamaño del lienzo. Para alinear una aguja, elige `00:00:00`, usa arte transparente y coloca la base sobre la cruz del pivote.
-- **Vista previa** presenta la esfera en una carcasa simulada. **Enfocar lienzo** oculta los paneles para ampliar el espacio de trabajo.
-- **Hora de vista previa** permite escribir una hora, saltar a los cuatro momentos de referencia o usar la hora actual. La reproducción admite 1×, 10× y 60×.
-- **Zoom** va de 25 a 400 %. Usa el deslizador, los botones o **Ctrl** (o Alt) con la rueda del ratón. **Ajustar lienzo** vuelve al zoom automático.
+- **Vista previa** oculta los tiradores. **Marco** alterna la carcasa simulada. **Enfocar lienzo** oculta los paneles para ampliar el espacio de trabajo.
+- **Hora de vista previa** permite escribir una hora, saltar a los cinco momentos de referencia o usar la hora actual. La reproducción admite 1×, 10× y 60×.
+- **Zoom** va de 25 a 400 %. Pulsa el porcentaje para abrir el deslizador. También puedes usar los botones o **Ctrl** (o Alt) con la rueda del ratón. **Ajustar lienzo** vuelve al zoom automático.
 - **Deshacer / Rehacer** (`Ctrl+Z` / `Ctrl+Y`) permite revertir hasta 40 pasos de edición por pestaña.
-- **Pestañas y lienzo desde cero:** la barra superior permite trabajar con varias esferas a la vez (estilo pestañas de Excel/PDF), renombrar con doble clic, conservar los proyectos cerrados en **Reabrir…** y crear pestañas nuevas con **+ En blanco** (fondo negro puro y agujas mínimas) o **+ Plantilla**.
+- **Pestañas y lienzo desde cero:** la barra superior permite trabajar con varias esferas a la vez (estilo pestañas de Excel/PDF), renombrar con doble clic, conservar los proyectos cerrados en **Reabrir…** y crear pestañas nuevas con **+ → En blanco** (fondo negro puro y agujas mínimas), **Plantilla Órbita** o **Reactor**.
 - **Autoguardado local:** cada pestaña se guarda automáticamente como `.esfera.json` en `out/editor-projects/` (configurable con `--projects-dir`) para evitar el límite de 5 MB de `localStorage` y recuperar todo al cerrar y volver a abrir el editor. **Abrir** carga un `.esfera.json` en una pestaña nueva y **Guardar** descarga una copia de respaldo.
 - El pie de página y el diálogo de exportación muestran el porcentaje de **Negro puro** (`#000000`) de la esfera para controlar el consumo AMOLED. Al compilar un `.bin`, la paleta de la miniatura se reduce automáticamente si supera el límite de 65 KB.
 

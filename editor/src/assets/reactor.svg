@@ -1,0 +1,36 @@
+<svg viewBox="0 0 410 502" width="410" height="502" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="arcGlow" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.95"/>
+      <stop offset="28%" stop-color="#0284C7" stop-opacity="0.75"/>
+      <stop offset="52%" stop-color="#0F172A" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="armorRed" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#DC2626"/>
+      <stop offset="45%" stop-color="#7F1D1D"/>
+      <stop offset="100%" stop-color="#450A0A"/>
+    </linearGradient>
+    <linearGradient id="armorGold" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="50%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#78350F"/>
+    </linearGradient>
+  </defs>
+  <rect width="410" height="502" fill="#000000"/>
+  <!-- Bisel externo armadura roja/dorada -->
+  <circle cx="205" cy="251" r="186" fill="url(#armorRed)" stroke="url(#armorGold)" stroke-width="5"/>
+  <!-- Placas doradas superior e inferior -->
+  <path d="M155 72 Q205 58 255 72 L242 96 Q205 88 168 96 Z" fill="url(#armorGold)" stroke="#111" stroke-width="1.5"/>
+  <path d="M155 430 Q205 444 255 430 L242 406 Q205 414 168 406 Z" fill="url(#armorGold)" stroke="#111" stroke-width="1.5"/>
+  <!-- Interior oscuro metálico -->
+  <circle cx="205" cy="251" r="160" fill="url(#arcGlow)" stroke="#1E293B" stroke-width="4"/>
+  <!-- Anillo del reactor cian segmentado -->
+  <circle cx="205" cy="251" r="92" fill="none" stroke="#38BDF8" stroke-width="16" stroke-dasharray="28 14" opacity="0.85"/>
+  <circle cx="205" cy="251" r="92" fill="none" stroke="#E0F2FE" stroke-width="5" stroke-dasharray="28 14" opacity="0.9"/>
+  <!-- Núcleo interno -->
+  <circle cx="205" cy="251" r="54" fill="#082F49" stroke="#38BDF8" stroke-width="3"/>
+  <circle cx="205" cy="251" r="32" fill="#0C4A6E" stroke="#7DD3FC" stroke-width="2" stroke-dasharray="10 6"/>
+  <!-- Detalles mecánicos -->
+  <circle cx="205" cy="251" r="132" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>
+</svg>

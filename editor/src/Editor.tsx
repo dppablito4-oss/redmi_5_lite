@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Eye, EyeOff, FilePlus2, FolderOpen, ImagePlus, Layers3, Redo2, Save, Sparkles, Undo2, Watch, X } from 'lucide-react'
+import { ArrowDownToLine, Eye, EyeOff, FilePlus2, FolderOpen, Upload, LockKeyhole, LockKeyholeOpen, Plus, RectangleVertical, CircleHelp, Redo2, Save, Sparkles, Undo2, Watch, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { measurePureBlack, sprite, type EditTool } from './canvas'
@@ -7,6 +7,9 @@ import { createDigitalLayers, validDigital, type DigitalStyle } from './digital'
 import { ExportDialog } from './ExportDialog'
 import { DesktopSettings } from './DesktopSettings'
 import { Inspector, type InspectorTab } from './Inspector'
+import { ToolRail, ContextBar, Presets, Shortcuts } from './StudioTools'
+import { backgroundPreset, handPreset, reactor } from './presets'
+import { decorative, isExtra, layerKind } from './model'
 import { Stage } from './Stage'
 import { activeArt, asciiTitle, checkedResponse, createBlankLayers, customSize, decodeImage, defaultTransform,
   formatSize, initialTime, isData, isWidget, library, makeTabId, resizeLayer, slugForTitle,
@@ -114,7 +117,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const [tabs, setTabs] = useState<TabDoc[]>(() => initialTabs.filter(tab => !tab.closed).map(tab => ({
     id: tab.id, name: tab.name, selected: 'background', past: [], present: tab.layers, future: [],
   })))
-  const [closedTabs, setClosedTabs] = useState(() => initialTabs.filter(tab => tab.closed))
+  const [closedTabs, setClosedTabs] = useState<{ id: string; name: string }[]>(() =>
+    initialTabs.filter(tab => tab.closed).map(({ id, name }) => ({ id, name })))
   const closedTabsRef = useRef(closedTabs)
   const writeQueue = useRef(Promise.resolve())
   const lastWriteFailed = useRef(false)
@@ -123,7 +127,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const workspaceVersion = useRef(initialWorkspace)
   const workspaceBaseline = useRef<WorkspaceIndex>({
     activeId: restored ? initialActiveId : null,
-    tabs: initialTabs.filter(tab => tab.etag).map(({ id, name, closed }) => ({ id, name, closed })),
+    tabs: initialTabs.filter(tab => tab.etag || tab.closed).map(({ id, name, closed }) => ({ id, name, closed })),
   })
   const conflicts = useRef(new Set<string>())
   const [activeTabId, setActiveTabId] = useState(initialActiveId)
@@ -131,6 +135,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const [renameDraft, setRenameDraft] = useState('')
   const [tool, setTool] = useState<EditTool>('move')
   const [preview, setPreview] = useState(false)
+  const [frame, setFrame] = useState(true)
+  const [guides, setGuides] = useState(true)
+  const [pan, setPan] = useState(false)
+  const [space, setSpace] = useState(false)
+  const [panel, setPanel] = useState(true)
+  const [resources, setResources] = useState(false)
+  const shortcuts = useRef<HTMLDialogElement>(null)
   const [focusMode, setFocusMode] = useState(false)
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('transform')
   const [uploading, setUploading] = useState(false)
@@ -143,13 +154,14 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const activeTab = tabs.find(tab => tab.id === activeTabId) ?? tabs[0]
   const activeConflict = conflicts.current.has(activeTab.id)
   const layers = activeTab.present
-  const selected = activeTab.selected
-  const active = layers.find(layer => layer.id === selected) ?? layers[0]
+  const active = layers.find(layer => layer.id === activeTab.selected) ?? layers[0]
+  const selected = active.id
   const [pureBlack, setPureBlack] = useState(() => measurePureBlack(profile, layers, initialTime))
 
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLInputElement>(null)
+  const tabList = useRef<HTMLDivElement>(null)
   const layerList = useRef<HTMLUListElement>(null)
   const busy = useRef(false)
   const sampleLayersRef = useRef(sampleLayers)
@@ -168,18 +180,52 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   useLayoutEffect(() => {
     const list = layerList.current
     const row = list?.querySelector<HTMLLIElement>('.selected')
-    if (!list || !row || list.scrollWidth <= list.clientWidth) return
+    if (!list || !row) return
     const rail = list.getBoundingClientRect()
     const item = row.getBoundingClientRect()
-    if (item.left < rail.left || item.right > rail.right) {
-      list.scrollLeft += item.left - rail.left - (rail.width - item.width) / 2
+    if (item.top < rail.top || item.bottom > rail.bottom) {
+      list.scrollTop += item.top - rail.top - (rail.height - item.height) / 2
     }
-  }, [selected, activeTab.id, focusMode])
+  }, [selected, activeTab.id, focusMode, resources, panel])
+
+  useLayoutEffect(() => {
+    const rail = tabList.current
+    const tab = rail?.querySelector<HTMLElement>('.active')
+    if (!tab || !rail) return
+    const box = tab.getBoundingClientRect()
+    const bounds = rail.getBoundingClientRect()
+    if (box.left < bounds.left || box.right > bounds.right) rail.scrollLeft += box.left - bounds.left
+  }, [activeTab.id, tabs.length])
 
   useEffect(() => {
     const urls = assetUrls.current
     return () => { for (const url of urls) URL.revokeObjectURL(url) }
   }, [])
+
+  useEffect(() => {
+    const urls = assetUrls.current
+    if (!urls.size) return
+    const referenced = new Set<string>()
+    for (const tab of tabs) {
+      for (const stack of [tab.past, [tab.present], tab.future]) {
+        for (const snapshot of stack) {
+          for (const layer of snapshot) {
+            for (const lib of Object.values(layer.libraries)) {
+              for (const art of lib.entries) {
+                if (art.image.src.startsWith('blob:')) referenced.add(art.image.src)
+              }
+            }
+          }
+        }
+      }
+    }
+    for (const url of Array.from(urls)) {
+      if (!referenced.has(url)) {
+        URL.revokeObjectURL(url)
+        urls.delete(url)
+      }
+    }
+  }, [tabs])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -334,50 +380,69 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   }, [flushDirty])
 
   const commitLayers = useCallback((update: (previous: Layer[]) => Layer[], coalesceKey?: string, tabId = activeTabIdRef.current) => {
-    setTabs(previousTabs => previousTabs.map(tab => {
-      if (tab.id !== tabId) return tab
-      const next = update(tab.present)
-      if (next === tab.present) return tab
-      const now = Date.now()
-      if (coalesceKey && coalesceRef.current.key === coalesceKey && now - coalesceRef.current.at < 600) {
-        coalesceRef.current.at = now
-        return { ...tab, present: next }
-      }
-      coalesceRef.current = { key: coalesceKey ?? '', at: now }
-      const past = tab.past.length >= MAX_HISTORY
-        ? [...tab.past.slice(tab.past.length - MAX_HISTORY + 1), tab.present]
-        : [...tab.past, tab.present]
-      return { ...tab, past, present: next, future: [] }
-    }))
+    const currentTab = tabsRef.current.find(tab => tab.id === tabId)
+    if (!currentTab || update(currentTab.present) === currentTab.present) return
+    setTabs(previousTabs => {
+      const nextTabs = previousTabs.map(tab => {
+        if (tab.id !== tabId) return tab
+        const next = update(tab.present)
+        if (next === tab.present) return tab
+        const now = Date.now()
+        if (coalesceKey && coalesceRef.current.key === coalesceKey && now - coalesceRef.current.at < 600) {
+          coalesceRef.current.at = now
+          return { ...tab, present: next }
+        }
+        coalesceRef.current = { key: coalesceKey ?? '', at: now }
+        const past = tab.past.length >= MAX_HISTORY
+          ? [...tab.past.slice(tab.past.length - MAX_HISTORY + 1), tab.present]
+          : [...tab.past, tab.present]
+        return { ...tab, past, present: next, future: [] }
+      })
+      tabsRef.current = nextTabs
+      return nextTabs
+    })
     scheduleSave(tabId)
   }, [scheduleSave])
 
   const undo = useCallback(() => {
     const tabId = activeTabIdRef.current
+    const currentTab = tabsRef.current.find(tab => tab.id === tabId)
+    if (!currentTab || !currentTab.past.length) return
     coalesceRef.current = { key: '', at: 0 }
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    setTabs(previousTabs => previousTabs.map(tab => {
-      if (tab.id !== tabId || !tab.past.length) return tab
-      const previous = tab.past[tab.past.length - 1]
-      return { ...tab, past: tab.past.slice(0, -1), present: previous, future: [tab.present, ...tab.future] }
-    }))
+    setTabs(previousTabs => {
+      const nextTabs = previousTabs.map(tab => {
+        if (tab.id !== tabId || !tab.past.length) return tab
+        const previous = tab.past[tab.past.length - 1]
+        return { ...tab, past: tab.past.slice(0, -1), present: previous, future: [tab.present, ...tab.future] }
+      })
+      tabsRef.current = nextTabs
+      return nextTabs
+    })
     scheduleSave(tabId)
   }, [scheduleSave])
 
   const redo = useCallback(() => {
     const tabId = activeTabIdRef.current
+    const currentTab = tabsRef.current.find(tab => tab.id === tabId)
+    if (!currentTab || !currentTab.future.length) return
     coalesceRef.current = { key: '', at: 0 }
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    setTabs(previousTabs => previousTabs.map(tab => {
-      if (tab.id !== tabId || !tab.future.length) return tab
-      const next = tab.future[0]
-      return { ...tab, past: [...tab.past, tab.present], present: next, future: tab.future.slice(1) }
-    }))
+    setTabs(previousTabs => {
+      const nextTabs = previousTabs.map(tab => {
+        if (tab.id !== tabId || !tab.future.length) return tab
+        const next = tab.future[0]
+        return { ...tab, past: [...tab.past, tab.present], present: next, future: tab.future.slice(1) }
+      })
+      tabsRef.current = nextTabs
+      return nextTabs
+    })
     scheduleSave(tabId)
   }, [scheduleSave])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (busy.current || document.querySelector('dialog[open]')) return
       if ((!event.ctrlKey && !event.metaKey) || event.altKey) return
       const target = event.target as HTMLElement | null
       if (target && (target.tagName === 'TEXTAREA' || (target.tagName === 'INPUT' && ['text', 'number', 'time', 'search'].includes((target as HTMLInputElement).type)))) {
@@ -407,7 +472,16 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   }
 
   function changeLayer(id: LayerId, update: (layer: Layer) => Layer, coalesceKey?: string, tabId?: string) {
-    commitLayers(previous => previous.map(layer => layer.id === id ? update(layer) : layer), coalesceKey, tabId)
+    commitLayers(previous => {
+      let changed = false
+      const next = previous.map(layer => {
+        if (layer.id !== id || layer.locked) return layer
+        const updated = update(layer)
+        if (updated !== layer) changed = true
+        return updated
+      })
+      return changed ? next : previous
+    }, coalesceKey, tabId)
   }
 
   function removeVariant(slot: string, id: string) {
@@ -499,6 +573,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   }
 
   function chooseMode(mode: EditTool) {
+    setPan(false)
     setTool(mode)
     if (mode !== 'move') setInspectorTab('transform')
     setPreview(false)
@@ -508,6 +583,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     if (id === activeTab.id) return
     coalesceRef.current = { key: '', at: 0 }
     setRenamingId(null)
+    setInspectorTab('transform')
+    chooseMode('move')
     activeTabIdRef.current = id
     setActiveTabId(id)
     setNotice(prev => prev.error ? prev : { text: '', error: false })
@@ -516,9 +593,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
 
   async function appendTab(name: string, present: Layer[], selected: LayerId = 'background') {
     const id = makeTabId()
-    tabsRef.current = [...tabsRef.current, { id, name, selected, present, past: [], future: [] }]
+    const added: TabDoc = { id, name, selected, present, past: [], future: [] }
+    setTabs(prev => {
+      const nextTabs = [...prev, added]
+      tabsRef.current = nextTabs
+      return nextTabs
+    })
     activeTabIdRef.current = id
-    setTabs(tabsRef.current)
     setActiveTabId(id)
     scheduleSave(id)
     await flushDirty()
@@ -559,10 +640,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         ...workspaceBaseline.current,
         tabs: workspaceBaseline.current.tabs.map(item => item.id === tab.id ? { ...item, name } : item),
       }
-      tabsRef.current = tabsRef.current.map(item => item.id === tab.id
-        ? { ...item, name, present: loaded.layers, past: [], future: [] }
-        : item)
-      setTabs(tabsRef.current)
+      setTabs(prev => {
+        const nextTabs = prev.map(item => item.id === tab.id
+          ? { ...item, name, present: loaded.layers, past: [], future: [] }
+          : item)
+        tabsRef.current = nextTabs
+        return nextTabs
+      })
       await flushDirty()
       setNotice({ text: 'Versión guardada cargada: ' + name, error: false })
     } catch (reason) {
@@ -573,16 +657,18 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     }
   }
 
-  async function addTab(kind: 'blank' | 'template' | 'digital') {
+  async function addTab(kind: 'blank' | 'template' | 'digital' | 'reactor') {
     if (busy.current) return
     busy.current = true
     setUploading(true)
     try {
       const nextLayers = kind === 'digital' ? await createDigitalLayers(profile)
+        : kind === 'reactor' ? await reactor(sampleLayers, profile)
         : kind === 'blank' ? await createBlankLayers(profile) : sampleLayersRef.current
-      const name = nextTabName(kind === 'digital' ? 'Núcleo' : kind === 'blank' ? 'Lienzo' : 'Orbita', tabsRef.current)
-      setPreview(false)
-      setTool('move')
+      const name = nextTabName(kind === 'digital' ? 'Núcleo' : kind === 'reactor' ? 'Reactor' : kind === 'blank' ? 'Lienzo' : 'Orbita', tabsRef.current)
+      chooseMode('move')
+      setInspectorTab('transform')
+      setResources(false)
       if (await appendTab(name, nextLayers, kind === 'digital' ? 'digital' : 'background')) {
         setNotice({ text: (kind === 'blank' ? 'Nuevo lienzo en blanco: ' : 'Nueva plantilla: ') + name, error: false })
       }
@@ -608,19 +694,27 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         setNotice({ text: 'No se pudo guardar esta esfera. La pestaña sigue abierta.', error: true })
         return
       }
-      const closed = tabsRef.current.find(tab => tab.id === id)
-      if (!closed) return
-      const remaining = tabsRef.current.filter(tab => tab.id !== id)
-      if (replacement) {
-        remaining.push(replacement)
-        scheduleSave(replacement.id)
-      }
-      const nextActiveId = activeTabIdRef.current === id ? remaining[remaining.length - 1].id : activeTabIdRef.current
-      closedTabsRef.current = [...closedTabsRef.current, { id, name: closed.name, layers: closed.present, closed: true }]
+      let closedTab: TabDoc | undefined
+      let nextActiveId = activeTabIdRef.current
+      setTabs(prev => {
+        const target = prev.find(tab => tab.id === id)
+        if (!target) return prev
+        closedTab = target
+        const remaining = prev.filter(tab => tab.id !== id)
+        if (!remaining.length && replacement) {
+          remaining.push(replacement)
+          scheduleSave(replacement.id)
+        }
+        if (activeTabIdRef.current === id) {
+          nextActiveId = remaining[remaining.length - 1].id
+        }
+        tabsRef.current = remaining
+        return remaining
+      })
+      if (!closedTab) return
+      closedTabsRef.current = [...closedTabsRef.current, { id, name: closedTab.name }]
       setClosedTabs(closedTabsRef.current)
-      tabsRef.current = remaining
       activeTabIdRef.current = nextActiveId
-      setTabs(remaining)
       setActiveTabId(nextActiveId)
       setRenamingId(null)
       await flushDirty()
@@ -632,15 +726,38 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     }
   }
 
-  function reopenTab(id: string) {
+  async function reopenTab(id: string) {
     const closed = closedTabsRef.current.find(tab => tab.id === id)
     if (!closed || busy.current) return
-    closedTabsRef.current = closedTabsRef.current.filter(tab => tab.id !== id)
-    setClosedTabs(closedTabsRef.current)
-    tabsRef.current = [...tabsRef.current, { id, name: closed.name, present: closed.layers,
-      selected: 'background', past: [], future: [] }]
-    setTabs(tabsRef.current)
-    switchTab(id)
+    busy.current = true
+    setUploading(true)
+    try {
+      const { raw, etag } = await readProject(id)
+      const parsed = await parseProject(raw, sampleLayersRef.current, profile)
+      const mergedFonts = [...fontsRef.current]
+      for (const font of parsed.fonts) {
+        if (font.data && !mergedFonts.some(item => item.family === font.family)) mergedFonts.push(font)
+      }
+      fontsRef.current = mergedFonts
+      setFonts(mergedFonts)
+      projectRevisions.current.set(id, etag)
+      const name = parsed.name || closed.name
+      closedTabsRef.current = closedTabsRef.current.filter(tab => tab.id !== id)
+      setClosedTabs(closedTabsRef.current)
+      setTabs(prev => {
+        if (prev.some(tab => tab.id === id)) return prev
+        const nextTabs: TabDoc[] = [...prev, { id, name, present: parsed.layers,
+          selected: 'background', past: [], future: [] }]
+        tabsRef.current = nextTabs
+        return nextTabs
+      })
+      switchTab(id)
+    } catch (reason) {
+      setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo reabrir la pestaña.', error: true })
+    } finally {
+      busy.current = false
+      setUploading(false)
+    }
   }
 
   function startRename(tab: TabDoc) {
@@ -652,14 +769,16 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     const trimmed = renameDraft.trim().slice(0, 60)
     setRenamingId(null)
     if (!trimmed) return
-    const nextTabs = tabsRef.current.map(tab => tab.id === id ? { ...tab, name: trimmed } : tab)
-    tabsRef.current = nextTabs
-    setTabs(nextTabs)
+    setTabs(prev => {
+      const nextTabs = prev.map(tab => tab.id === id ? { ...tab, name: trimmed } : tab)
+      tabsRef.current = nextTabs
+      return nextTabs
+    })
     scheduleSave(id)
   }
 
   async function importImages(slot: string, files: File[]) {
-    if (busy.current || !files.length || isWidget(active.id)) return
+    if (active.locked || busy.current || !files.length || isWidget(active.id)) return
     const target = active
     const tabId = activeTabIdRef.current
     busy.current = true
@@ -815,22 +934,218 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     }
   }
 
+  function insertDecoration(copy: boolean) {
+    if (busy.current || (copy && (!decorative(selected) || active.locked))) return
+    if (layers.filter(layer => isExtra(layer.id)).length >= 32) {
+      setNotice({ text: 'Ya hay 32 capas adicionales.', error: true })
+      return
+    }
+    const original = copy ? active : sampleLayers.find(layer => layer.id === 'letters')!
+    const id: LayerId = ('extra-' + layerKind(original.id) + '-' + crypto.randomUUID().slice(-12)) as LayerId
+    const added: Layer = copy ? { ...original, id, label: (original.label + ' copia').slice(0, 60) } : {
+      ...original, id, label: 'Texto ' + (1 + layers.filter(l => isExtra(l.id) && layerKind(l.id) === 'letters').length),
+      libraries: {}, visible: true, dial: { ...original.dial!, text: 'Texto', color: '#f2bc6b', font: 'Inter Variable' },
+    }
+    const next = [...layers]
+    next.splice(copy ? layers.indexOf(active) + 1 : layers.filter(l => decorative(l.id)).length, 0, added)
+    try {
+      projectBlob(next, fontOptions, activeTab.name, profile.maxProjectBytes)
+    } catch (error) {
+      setNotice({ text: String(error), error: true })
+      return
+    }
+    commitLayers(() => next)
+    select(id)
+    chooseMode('move')
+    setFocusMode(false)
+    setPanel(true)
+    setResources(false)
+    if (added.dial) setInspectorTab('dial')
+    if (!copy) requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[name=dial-text]')?.select())
+  }
+
+  function removeDecoration() {
+    if (!isExtra(selected) || active.locked || busy.current) return
+    commitLayers(items => items.filter(item => item.id !== selected))
+    select('background')
+  }
+
+  function reorder(id: LayerId, to: LayerId | boolean) {
+    const source = layers.find(item => item.id === id)
+    if (!source || source.locked || !decorative(id) || busy.current) return
+    const art = layers.filter(item => decorative(item.id))
+    const index = typeof to === 'boolean' ? (to ? art.length - 1 : 0) : art.findIndex(item => item.id === to)
+    if (index < 0 || index === art.indexOf(source)) return
+    art.splice(art.indexOf(source), 1)
+    art.splice(index, 0, source)
+    commitLayers(() => [...art, ...layers.filter(item => !decorative(item.id))])
+  }
+
+  async function applyPreset(hands: boolean, index: number) {
+    if (busy.current) return
+    const target = (item: Layer) => hands ? customSize(item.id) : item.id === 'background'
+    if (layers.some(item => target(item) && item.locked)) {
+      setNotice({ text: 'Desbloquea las capas que quieras cambiar.', error: true })
+      return
+    }
+    busy.current = true
+    setUploading(true)
+    const tabId = activeTab.id
+    try {
+      const updated = await Promise.all(layers.filter(target).map(item =>
+        hands ? handPreset(item, index, profile) : backgroundPreset(item, index)))
+      const replace = (items: Layer[]) => items.map(item => updated.find(l => l.id === item.id) ?? item)
+      const current = tabsRef.current.find(tab => tab.id === tabId)
+      if (!current || current.present !== layers) throw Error('Cambió el proyecto. Vuelve a elegir el estilo.')
+      projectBlob(replace(layers), fontsRef.current, current.name, profile.maxProjectBytes)
+      commitLayers(replace, undefined, tabId)
+      if (activeTabIdRef.current === tabId) {
+        select(hands ? 'hour' : 'background')
+        chooseMode('move')
+      }
+    } catch (error) {
+      setNotice({ text: String(error), error: true })
+    } finally {
+      busy.current = false
+      setUploading(false)
+    }
+  }
+
+  function selectData() {
+    setPanel(true)
+    setResources(false)
+    setFocusMode(false)
+    chooseMode('move')
+    select('data')
+    const item = layers.find(layer => layer.id === 'data')
+    if (item && !item.visible && !item.locked) changeLayer('data', layer => ({ ...layer, visible: true }))
+  }
+
+  const shortcutHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
+  shortcutHandlerRef.current = (event: KeyboardEvent) => {
+    if (event.altKey || event.repeat || document.querySelector('dialog[open]') ||
+      (event.target as HTMLElement)?.closest('input, select, textarea, [contenteditable]')) return
+    const key = event.key.toLowerCase()
+    if (event.ctrlKey || event.metaKey) {
+      if (!['o', 's', 'd'].includes(key) || busy.current) return
+      event.preventDefault()
+      if (key === 's') saveProject()
+      if (key === 'o') projectInput.current?.click()
+      if (key === 'd') insertDecoration(true)
+      return
+    }
+    if (key === 'v' || key === 'escape') chooseMode('move')
+    if (key === 'c' && activeArt(active) && !active.locked) chooseMode('crop')
+    if (key === 'h') setPan(true)
+    if (key === 'r') setGuides(value => !value)
+    if (key === 't') insertDecoration(false)
+    if (key === 'd') selectData()
+    if (key === 'delete') removeDecoration()
+    if (key === '?') shortcuts.current?.showModal()
+    if (key === ' ' && !(event.target as HTMLElement)?.closest('button,summary')) {
+      event.preventDefault()
+      setSpace(true)
+    }
+  }
+
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => shortcutHandlerRef.current(event)
+    const up = (event: KeyboardEvent) => { if (event.key === ' ') setSpace(false) }
+    const reset = () => setSpace(false)
+    window.addEventListener('keydown', keydown)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', reset)
+    return () => {
+      window.removeEventListener('keydown', keydown)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', reset)
+    }
+  }, [])
+
   const saveLabel = saveState === 'saving' ? 'Guardando…' : saveState === 'error' ? 'Error al guardar'
     : saveState === 'conflict' ? 'Cambios pendientes por conflicto' : 'Guardado local'
 
-  return <div className={focusMode ? "studio is-focused" : "studio"}>
+  return <div className={'studio' + (focusMode ? ' is-focused' : '') + (panel ? '' : ' no-layers')}>
     <header className="app-header">
       <div className="identity">
-        <span className="brand-mark"><Watch size={22} strokeWidth={1.8} /></span>
+        <span className="brand-mark"><Watch size={17} strokeWidth={1.8} /></span>
         <strong>Esfera <span>Studio</span></strong>
       </div>
-      <span className="device-profile"><Watch size={14} /> Redmi Watch 5 Lite</span>
+      <span className="device-profile"><i /> Redmi Watch 5 Lite <small>· 410×502</small></span>
+      <div className="tab-bar" role="navigation" aria-label="Pestañas de esferas">
+        <div className="tab-list" role="tablist" ref={tabList}>
+          {tabs.map(tab => {
+            const isActive = tab.id === activeTab.id
+            return <div key={tab.id} className={'tab-item' + (isActive ? ' active' : '')} role="presentation">
+              {renamingId === tab.id ? (
+                <input
+                  name="tab-rename"
+                  className="tab-rename"
+                  autoFocus
+                  maxLength={60}
+                  value={renameDraft}
+                  onChange={event => setRenameDraft(event.currentTarget.value)}
+                  onBlur={() => commitRename(tab.id)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') commitRename(tab.id)
+                    else if (event.key === 'Escape') setRenamingId(null)
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className="tab-select"
+                  title="Doble clic para renombrar"
+                  onClick={() => switchTab(tab.id)}
+                  onDoubleClick={() => startRename(tab)}
+                >
+                  {tab.name}
+                </button>
+              )}
+              <button
+                type="button"
+                className="tab-close"
+                aria-label={'Cerrar pestaña ' + tab.name}
+                title="Cerrar pestaña"
+                disabled={uploading}
+                onClick={() => void closeTab(tab.id)}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          })}
+        </div>
+        <div className="tab-actions">
+          {!!closedTabs.length && <select aria-label="Reabrir proyecto" disabled={uploading} value=""
+            onChange={event => void reopenTab(event.currentTarget.value)}>
+            <option value="">Reabrir…</option>
+            {closedTabs.map(tab => <option key={tab.id} value={tab.id}>{tab.name}</option>)}
+          </select>}
+          <details className="new-menu" onBlur={e => {
+            if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
+          }}>
+            <summary title="Nuevo proyecto" aria-label="Nuevo proyecto"><Plus size={16} /></summary>
+            <div onClick={e => { e.currentTarget.closest('details')!.open = false }}>
+              <button type="button" disabled={uploading} onClick={() => void addTab('blank')}><FilePlus2 /> En blanco</button>
+              <button type="button" disabled={uploading} onClick={() => void addTab('template')}><Sparkles /> Plantilla Órbita</button>
+              <button type="button" disabled={uploading} onClick={() => void addTab('reactor')}><Watch /> Reactor</button>
+            </div>
+          </details>
+          <button type="button" className="secondary-button tab-new" disabled={uploading} onClick={() => void addTab('digital')}>
+            <Watch size={14} /> Digital
+          </button>
+        </div>
+      </div>
       <div className="header-actions">
         <DesktopSettings onCompiler={setCompiler} />
         <button className="icon-button" type="button" aria-label="Deshacer" title="Deshacer (Ctrl+Z)"
           disabled={!activeTab.past.length || uploading} onClick={undo}><Undo2 size={17} /></button>
         <button className="icon-button" type="button" aria-label="Rehacer" title="Rehacer (Ctrl+Y)"
           disabled={!activeTab.future.length || uploading} onClick={redo}><Redo2 size={17} /></button>
+        <button type="button" className="secondary-button frame-toggle" aria-pressed={frame} title="Mostrar u ocultar marco del reloj"
+          onClick={() => setFrame(value => !value)}><RectangleVertical size={14} /> Marco</button>
         <button className="secondary-button" type="button" disabled={uploading} onClick={() => projectInput.current?.click()}>
           <FolderOpen size={15} /> Abrir
         </button>
@@ -848,83 +1163,42 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         </button>
       </div>
     </header>
-    <div className="tab-bar" role="navigation" aria-label="Pestañas de esferas">
-      <div className="tab-list" role="tablist">
-        {tabs.map(tab => {
-          const isActive = tab.id === activeTab.id
-          return <div key={tab.id} className={'tab-item' + (isActive ? ' active' : '')} role="presentation">
-            {renamingId === tab.id ? (
-              <input
-                name="tab-rename"
-                className="tab-rename"
-                autoFocus
-                maxLength={60}
-                value={renameDraft}
-                onChange={event => setRenameDraft(event.currentTarget.value)}
-                onBlur={() => commitRename(tab.id)}
-                onKeyDown={event => {
-                  if (event.key === 'Enter') commitRename(tab.id)
-                  else if (event.key === 'Escape') setRenamingId(null)
-                }}
-              />
-            ) : (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                className="tab-select"
-                title="Doble clic para renombrar"
-                onClick={() => switchTab(tab.id)}
-                onDoubleClick={() => startRename(tab)}
-              >
-                {tab.name}
-              </button>
-            )}
-            <button
-              type="button"
-              className="tab-close"
-              aria-label={'Cerrar pestaña ' + tab.name}
-              title="Cerrar pestaña"
-              disabled={uploading}
-              onClick={() => void closeTab(tab.id)}
-            >
-              <X size={13} />
-            </button>
-          </div>
-        })}
-      </div>
-      <div className="tab-actions">
-        {!!closedTabs.length && <select aria-label="Reabrir proyecto" disabled={uploading} value=""
-          onChange={event => reopenTab(event.currentTarget.value)}>
-          <option value="">Reabrir…</option>
-          {closedTabs.map(tab => <option key={tab.id} value={tab.id}>{tab.name}</option>)}
-        </select>}
-        <button type="button" className="secondary-button tab-new" disabled={uploading} onClick={() => void addTab('blank')}>
-          <FilePlus2 size={14} /> En blanco
-        </button>
-        <button type="button" className="secondary-button tab-new" disabled={uploading} onClick={() => void addTab('template')}>
-          <Sparkles size={14} /> Plantilla
-        </button>
-        <button type="button" className="secondary-button tab-new" disabled={uploading} onClick={() => void addTab('digital')}>
-          <Watch size={14} /> Digital
-        </button>
-      </div>
-    </div>
     <div className="editor-grid">
+      <ToolRail mode={tool} choose={chooseMode} pan={pan || space} togglePan={() => setPan(value => !value)}
+        guides={guides} toggleGuides={() => setGuides(value => !value)} text={() => insertDecoration(false)} widgets={selectData} digital={() => { if (layers.some(item => item.digital)) { select('digital'); chooseMode('move') } else void addTab('digital') }}
+        canCrop={!!activeArt(active) && !active.locked} preview={preview} togglePreview={() => setPreview(!preview)}
+        focused={focusMode} focus={() => setFocusMode(!focusMode)} panel={panel}
+        togglePanel={() => { setFocusMode(false); setPanel(!panel) }} />
       <aside className="layers panel" aria-label="Capas de la esfera">
-        <div className="panel-heading"><h2><Layers3 size={17} /> Capas <span className="layer-count">{layers.length}</span></h2>
-          <button type="button" className="icon-button add-layer-art" title="Añadir imágenes a la capa activa"
-            aria-label="Añadir imágenes a la capa activa" disabled={uploading || isWidget(active.id)} onClick={() => input.current?.click()}><ImagePlus size={17} /></button>
+        <div className="panel-switch">
+          <button type="button" aria-pressed={!resources} onClick={() => setResources(false)}>Capas</button>
+          <button type="button" aria-pressed={resources} onClick={() => setResources(true)}>Recursos</button>
         </div>
+        {resources ? <Presets apply={applyPreset} digital={layers.some(layer => layer.digital)} busy={uploading}
+          library={() => {
+            if (isWidget(selected)) select('background')
+            setInspectorTab('art')
+            setResources(false)
+          }} /> : <>
+        <div className="layer-meta"><span>{layers.length} capas</span><span>Arrastra para ordenar</span></div>
         <ul className="layer-list" ref={layerList}>
           {[...layers].reverse().map(layer => <li key={layer.id}
+            draggable={decorative(layer.id) && !layer.locked} onDragStart={e => e.dataTransfer.setData('application/x-esfera-layer', layer.id)}
+            onDragOver={e => { if (decorative(layer.id) && e.dataTransfer.types.includes('application/x-esfera-layer')) e.preventDefault() }}
+            onDrop={e => { e.preventDefault(); reorder(e.dataTransfer.getData('application/x-esfera-layer') as LayerId, layer.id) }}
             className={'layer-row' + (layer.id === selected ? ' selected' : '') + (layer.visible ? '' : ' hidden')}>
             <button type="button" className="layer-select" aria-label={layer.label}
               aria-pressed={layer.id === selected} onClick={() => select(layer.id)}>
               <span className="layer-icon"><LayerThumbnail layer={layer} complications={profile.complications} /></span>
               <span className="layer-label"><strong>{layer.label}</strong><small>{layer.digital ? 'HH:MM · 24 h' : isData(layer.id) ? 'Indicadores' : customSize(layer.id) && layer.id !== 'center' ? 'Manecilla' : formatSize(layer.size)}</small></span>
             </button>
-            <button type="button" className="icon-button visibility"
+            <button type="button" className="icon-button lock" aria-pressed={!!layer.locked}
+              title={layer.locked ? 'Desbloquear capa' : 'Bloquear capa'} disabled={uploading}
+              aria-label={(layer.locked ? 'Desbloquear ' : 'Bloquear ') + layer.label}
+              onClick={() => commitLayers(items => items.map(item => item.id === layer.id ? { ...item, locked: !item.locked } : item))}>
+              {layer.locked ? <LockKeyhole size={14} /> : <LockKeyholeOpen size={14} />}
+            </button>
+            <button type="button" className="icon-button visibility" disabled={layer.locked}
               aria-label={(layer.visible ? 'Ocultar ' : 'Mostrar ') + layer.label.toLowerCase()}
               title={layer.visible ? 'Ocultar capa' : 'Mostrar capa'}
               onClick={() => changeLayer(layer.id, item => ({ ...item, visible: !item.visible }))}>
@@ -932,13 +1206,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
             </button>
           </li>)}
         </ul>
+        </>}
         <div className="import-area" onDragOver={event => event.preventDefault()} onDrop={event => {
           event.preventDefault()
           void importImages('main', Array.from(event.dataTransfer.files))
         }}>
-          <ImagePlus size={18} />
-          <button type="button" className="text-button" disabled={uploading || isWidget(active.id)} onClick={() => input.current?.click()}>
-            {isWidget(active.id) ? 'Ajustar en Propiedades' : 'Cargar en ' + active.label.toLowerCase()}
+          <button type="button" className="text-button" disabled={uploading || active.locked || isWidget(active.id)} onClick={() => input.current?.click()}>
+            <Upload size={14} /> {isWidget(active.id) ? 'Ajustar en Propiedades' : 'Cargar imagen en ' + active.label}
           </button>
           <small>PNG, JPEG o WebP</small>
           <input ref={input} name="layer-images" type="file" hidden multiple aria-label="Imágenes para la capa activa" accept=".png,.jpeg,.jpg,.webp"
@@ -949,7 +1223,10 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
             }} />
         </div>
       </aside>
-      <Stage key={activeTab.id} title={activeTab.name} focusMode={focusMode} onFocusMode={() => setFocusMode(value => !value)} profile={profile} layers={layers} selected={active} tool={tool} setTool={chooseMode} preview={preview}
+      <Stage key={activeTab.id} title={activeTab.name} pan={pan || space} guides={guides} frame={frame} blocked={uploading}
+        contextBar={<ContextBar layer={active} tool={tool} choose={chooseMode} edit={patch => edit(selected, patch)}
+          duplicate={() => insertDecoration(true)} remove={removeDecoration} reorder={front => reorder(selected, front)} />}
+        profile={profile} layers={layers} selected={active} tool={tool} setTool={chooseMode} preview={preview}
         setPreview={setPreview} onGestureStart={() => { coalesceRef.current = { key: '', at: 0 } }} onSelect={select} onEdit={edit} onDigital={editDigital} onDrop={files => void importImages('main', files)} />
       <Inspector key={activeTab.id + ':' + active.id} tab={inspectorTab === 'dial' && !active.dial ? 'transform' : inspectorTab} setTab={setInspectorTab} layer={active} profile={profile} working={uploading} tool={tool} setTool={chooseMode}
         onEdit={update => edit(selected, update)} onSize={size => changeLayer(selected, layer => resizeLayer(layer, size, profile.center))}
@@ -974,14 +1251,18 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     {saveError && <p className="save-error error-text" role="alert">{saveError}</p>}
     <footer className="app-footer">
       <span className={notice.error ? 'error-text' : 'save-message'} role="status">{notice.text || saveLabel}</span>
+      {!notice.text && <span className="status-hint">Arrastra para mover · Shift fija ángulos · Doble clic para recortar · Alt+Clic capa inferior</span>}
       <span className="footer-meta">
         {notice.text && <span>{saveLabel}</span>}
         {projectBytes !== undefined && <span aria-label="Tamaño del proyecto">
           {formatProjectSize(projectBytes)} / {formatProjectSize(profile.maxProjectBytes)}
         </span>}
-        <span className="black-reading"><i aria-hidden="true" /> Negro puro <strong>{pureBlack.toFixed(1)} %</strong></span>
+        <span className="black-reading"><i aria-hidden="true" /> Negro puro AMOLED <strong>{pureBlack.toFixed(1)} %</strong></span>
+        <button type="button" className="icon-button" aria-label="Atajos de teclado" title="Atajos de teclado"
+          onClick={() => shortcuts.current?.showModal()}><CircleHelp size={14} /></button>
       </span>
     </footer>
+    <Shortcuts dialog={shortcuts} />
     <ExportDialog key={activeTab.id} profile={{ ...profile, compiler }} layers={layers} dialog={dialog} blocked={uploading}
       pureBlack={pureBlack} defaultTitle={asciiTitle(activeTab.name)}
       onSuccess={text => setNotice({ text, error: false })} />

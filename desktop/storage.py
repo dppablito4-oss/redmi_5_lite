@@ -40,7 +40,7 @@ class Storage:
             value = json.loads(self.settings.read_text(encoding="utf-8"))["external"]
             if isinstance(value, str) and Path(value).is_absolute():
                 linked = Path(value)
-        except (FileNotFoundError, KeyError, ValueError, TypeError):
+        except (OSError, KeyError, ValueError, TypeError):
             pass
         if self.components.is_dir() and not compiler_status(self.compiler(linked))["available"]:
             return self.components
@@ -80,7 +80,9 @@ class Storage:
         return count
 
 
-def storage_for(application: Path, local_app_data: Path) -> Storage:
+def storage_for(application: Path, local_app_data: Path | None = None) -> Storage:
     if (application / "portable.ini").is_file():
         return Storage(application / "Datos", True)
+    if local_app_data is None:
+        raise RuntimeError("Falta la variable LOCALAPPDATA.")
     return Storage(local_app_data / "Esfera Studio", False)

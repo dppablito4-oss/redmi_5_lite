@@ -23,7 +23,7 @@ function renderGlyphCanvas([width, height]: Pair, text: string, fontSize: number
   canvas.height = height
   const context = canvas.getContext('2d', { willReadFrequently: true })!
   context.clearRect(0, 0, width, height)
-  context.font = '600 ' + fontSize + 'px "' + font + '", sans-serif'
+  context.font = '600 ' + fontSize + 'px ' + JSON.stringify(font) + ', sans-serif'
   context.textAlign = 'center'
   context.textBaseline = 'middle'
   context.fillStyle = color
@@ -81,7 +81,7 @@ export function renderDataPanelsCanvas(layer: Layer, spec: ComplicationsSpec): H
         context.stroke()
       }
     }
-    context.font = '600 13px "' + data.font + '", sans-serif'
+    context.font = '600 13px ' + JSON.stringify(data.font) + ', sans-serif'
     context.textAlign = 'center'
     context.textBaseline = 'middle'
     context.fillStyle = data.labelColor

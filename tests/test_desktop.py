@@ -81,3 +81,104 @@ def test_native_close_waits_for_autosave_and_respects_cancel(result, confirm, cl
     guard._flush()
     assert not guard.pending.is_set()
     assert guard.approved == window.destroyed == closed
+
+
+def test_close_guard_falls_back_when_evaluate_js_or_dialog_raises():
+    class BrokenEvalWindow:
+        destroyed = False
+        prompted = False
+
+        def evaluate_js(self, script, callback):
+            raise RuntimeError("WebView2 crashed")
+
+        def create_confirmation_dialog(self, title, detail):
+            self.prompted = True
+            return False
+
+        def destroy(self):
+            self.destroyed = True
+
+    window = BrokenEvalWindow()
+    guard = CloseGuard(window)
+    guard.pending.set()
+    guard._flush()
+    assert window.prompted and not window.destroyed and not guard.approved
+
+    class BrokenDialogWindow(BrokenEvalWindow):
+        def create_confirmation_dialog(self, title, detail):
+            raise RuntimeError("dialog failed")
+
+    window2 = BrokenDialogWindow()
+    guard2 = CloseGuard(window2)
+    guard2.pending.set()
+    guard2._flush()
+    assert guard2.approved and window2.destroyed
+
+
+def test_smoke_execute_approves_guard_on_error(tmp_path):
+    from types import SimpleNamespace
+    from desktop.smoke import Smoke
+
+    data = Storage(tmp_path, True)
+    smoke = Smoke(data)
+    guard = SimpleNamespace(approved=False)
+
+    class FailingWindow:
+        destroyed = False
+
+        class events:
+            class loaded:
+                @staticmethod
+                def wait(_timeout):
+                    return False
+
+        def destroy(self):
+            self.destroyed = True
+
+    window = FailingWindow()
+    smoke.execute(window, guard)
+    assert guard.approved is True
+    assert window.destroyed is True
+    assert smoke.error
+
+
+def test_configured_tools_fallback_and_storage_edge_cases(tmp_path, monkeypatch):
+    from desktop.build import verify_bundle
+
+    # Portable works without LOCALAPPDATA; installed raises clearly.
+    portable_app = tmp_path / "portable"
+    portable_app.mkdir()
+    (portable_app / "portable.ini").touch()
+    assert storage_for(portable_app, None).portable is True
+    installed_app = tmp_path / "installed"
+    installed_app.mkdir()
+    with pytest.raises(RuntimeError, match="LOCALAPPDATA"):
+        storage_for(installed_app, None)
+
+    # configured_tools tolerates unreadable herramientas.json (e.g. directory) and falls back to componentes.
+    data = Storage(tmp_path / "datos", False)
+    data.settings.mkdir(parents=True)
+    data.components.mkdir(parents=True)
+    monkeypatch.setattr("desktop.storage.compiler_status", lambda _cfg: {"available": False})
+    assert data.configured_tools() == data.components
+
+    # import_workspace rejects empty or invalid-ID directory.
+    empty_src = tmp_path / "empty_src"
+    empty_src.mkdir()
+    (empty_src / "BAD_ID.esfera.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="No se encontraron"):
+        data.import_workspace(empty_src)
+
+    # verify_bundle allows main exe + Python.Runtime.deps.json and rejects forbidden files.
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "Esfera Studio.exe").write_bytes(b"ok")
+    (bundle / "Python.Runtime.deps.json").write_text("{}", encoding="utf-8")
+    verify_bundle(bundle)
+
+    for bad_name in ("other.exe", "face.bin", "DeviceInfo.db", "debug.log", "lib.jar", "extra.json", "xiaomi_bin_fixer.py"):
+        bad = bundle / bad_name
+        bad.write_bytes(b"x")
+        with pytest.raises(RuntimeError, match="inesperado"):
+            verify_bundle(bundle)
+        bad.unlink()

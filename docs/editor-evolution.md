@@ -1,5 +1,38 @@
 # Evolución de Esfera Studio
 
+## 21 de diciembre de 2026 · Eliminación de restricciones visuales heredadas y línea de investigación
+
+Se retiraron las dos restricciones estéticas heredadas del primer prototipo analógico de fondo negro:
+
+- **Pivote exclusivamente lógico:** `src/watchfaces/validate.py` ya no exige píxeles opacos en la coordenada central ni que el `bbox` contenga el eje. Solo verifica que la manecilla tenga contenido visible, que el pivote esté dentro de las dimensiones del recurso y que el radio real de los píxeles visibles (`alpha > 16`) no exceda `max_radius`. Esto admite manecillas con arandela hueca, curvas o separadas del eje.
+- **Fondo libre de cualquier color opaco:** se eliminó la exigencia de esquinas y centro negros en `validate.py` y el sobrescrito de píxeles a negro en `src/watchfaces/editor.py` (`quantize_rgba(background, 256)`). Se conservan las validaciones técnicas: dimensiones `410 × 502`, canal alfa opaco en fondo / transparente en tapa, complicaciones y manecillas, límite de 256 colores indexados nativos, límite de ranura (`0xC7000`) y verificación del compilador.
+
+### Perfil experimental de manecillas más anchas (futura línea de investigación)
+
+Las geometrías verificadas en Redmi Watch 5 Lite (perfil `3652`, firmware `5.2.154`) **no se modifican**:
+
+- **Estándar:** horario `20 × 502`, minutero `20 × 502`, segundero `44 × 502`, tapa `20 × 20`.
+- **Ancho:** horario `64 × 502`, minutero `80 × 502`, segundero `44 × 502`, tapa `56 × 56`.
+
+Una futura geometría extra-ancha (para manecillas muy curvas, en media luna o arcos grandes que superen `64 / 80 / 44 px` de ancho) queda planteada como línea de investigación y **no** se habilitará hasta contar con:
+
+1. Compilación real con EasyFace 4.51 y verificación `VALIDATION_OK` del BIN generado.
+2. Control de memoria y tamaño de ranura (`≤ 0xC7000` bytes) con los recursos indexados sin compresión.
+3. Comprobación de giro completo (00:00, 03:15, 06:30, 09:45) sin recortes en los bordes de `410 × 502`.
+4. Prueba física en el dispositivo del propietario sin reinicios ni fallos de renderizado (`DEVICE_TESTED`).
+
+## 21 de diciembre de 2026 · Interfaz de edición visual
+
+La rama `feature/editor-visual` adapta el HTML de referencia aportado por el propietario a los componentes React de Esfera Studio. Conserva el servidor local, el espacio de trabajo y la compilación Python. Los SVG de los cuatro fondos proceden del artefacto y se sirven localmente. Inter y JetBrains Mono se incluyen mediante Fontsource. Las licencias se copian al empaquetar Windows. La [guía del editor](../editor/README.md#interfaz-visual) muestra el resultado, los controles y sus límites.
+
+Los proyectos JSON de versión 1 admiten campos opcionales de bloqueo, brillo, tinte y volteo. Los identificadores de las capas adicionales conservan el tipo de decoración original. La carga mantiene las plantillas anteriores y recupera el orden de las decoraciones. En analógico el servidor comprueba identificadores, dimensiones y orden antes de componer el fondo. En digital el editor rasteriza las decoraciones antes de llamar al perfil existente. Las manecillas, los pivotes y las fuentes de datos nativas conservan su función.
+
+### Comprobaciones de integración
+
+1. Ejecutar `npm --prefix editor run build` y `python -m pytest -q -rs`. Pasaron 73 pruebas. Windows omitió la prueba de rutas de Wine.
+2. Iniciar `python -m watchfaces.editor --port 8792 --projects-dir out/studio-visual-qa/projects --builds-dir out/studio-visual-qa/builds`. Probar en Chrome un proyecto anterior, Reactor y Núcleo. Se comprobaron el bloqueo, el arrastre, el recorte, las guías, el desplazamiento, la edición de texto, las variantes, la duplicación, el orden, deshacer y rehacer, el guardado, la reapertura y las descargas. Se revisaron ventanas de 1440, 1280, 980 y 390 px de ancho.
+3. Exportar desde Chrome con el compilador local. Reactor, Galaxia con texto y Núcleo con texto alcanzaron `VALIDATION_OK`. La autoprueba de la portable en WebView2 completó FPRJ, BIN y el guardado al cerrar. No se instalaron estas esferas en el reloj.
+
 ## 21 de diciembre de 2026 · Integración en `main`
 
 Se integraron las mejoras de guardado del editor (`interface_future_editor`, `d867c37`), el perfil Núcleo (`experimental/digital-watchfaces`, `60436a0`) y las ediciones de Windows (`experimental/desktop-pywebview`, `433049b`). La última rama contiene las dos anteriores. Una sola fusión conserva el historial de las tres.

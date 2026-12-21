@@ -50,7 +50,7 @@ from .editor_workspace import (
 )
 from .native import build_native
 from .preview import PREVIEW_TIMES, render, write_previews
-from .project import write_project
+from .project import project_xml, write_project
 from .validate import validate_previews, validate_project
 
 MAX_UPLOAD = 32 * 1024 * 1024
@@ -153,6 +153,20 @@ def read_layers(payload: dict) -> dict[str, Image.Image]:
     try:
         encoded = payload["layers"]
         images = {}
+        if not isinstance(encoded, dict):
+            raise ValueError("La lista de imágenes no es válida.")
+        extra = [key for key in encoded if isinstance(key, str) and key.startswith("extra-")]
+        if len(extra) > 32:
+            raise ValueError("El proyecto supera las 32 capas adicionales.")
+        for key in extra:
+            if not re.fullmatch(r"extra-(letters|background|ticks|numbers)-[0-9a-f]{12}", key):
+                raise ValueError("Identificador de capa decorativa inválido.")
+            raw = base64.b64decode(encoded[key], validate=True)
+            with Image.open(io.BytesIO(raw), formats=("PNG",)) as image:
+                if image.size != CANVAS:
+                    raise ValueError("La decoración debe medir 410 × 502 px.")
+                images[key] = image.convert("RGBA")
+                images[key].info.clear()
         for layer in LAYERS:
             # Exports from the original editor did not include an independent tick layer.
             if layer.key == "ticks" and layer.key not in encoded:
@@ -253,10 +267,19 @@ def prepare_native_project(
     face_id, title = payload.get("faceId"), payload.get("title")
     if not isinstance(face_id, str) or not isinstance(title, str):
         raise ValueError("Indica un nombre y un ID para el proyecto.")
+    project_xml(
+        face_id, native=True, title=title,
+        complications=complications, data_above_hands=data_above_hands, wide_hands=wide,
+    )
 
     background = Image.new("RGBA", CANVAS, BLACK)
-    for name in ("background", "ticks", "numbers", "letters"):
-        if name not in hidden and name in layers:
+    decorations = [name for name in ("background", "ticks", "numbers", "letters") if name in layers]
+    decorations.extend(key for key in layers if key.startswith("extra-"))
+    order = payload.get("decorationOrder", decorations)
+    if not isinstance(order, list) or not all(isinstance(key, str) for key in order) or sorted(order) != sorted(decorations):
+        raise ValueError("Orden de capas decorativas inválido.")
+    for name in order:
+        if name not in hidden:
             background.alpha_composite(layers[name])
     glyphs: dict[str, Image.Image] = {}
     if complications:
@@ -264,10 +287,7 @@ def prepare_native_project(
         if panels is not None:
             background.alpha_composite(panels)
         glyphs = read_glyphs(payload)
-    background = quantize_rgba(background, 255)
-    width, height = CANVAS
-    for point in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1), CENTER):
-        background.putpixel(point, BLACK)
+    background = quantize_rgba(background, 256)
 
     native_images: dict[str, Image.Image] = {"background.png": background}
     sizes = dict(geometry.images)
@@ -483,6 +503,9 @@ def export_digital_artifact(payload: dict, compiler: CompilerConfig) -> tuple[by
 
 
 class EditorServer(ThreadingHTTPServer):
+    daemon_threads = True
+    block_on_close = False
+
     def __init__(
         self,
         port: int,
@@ -527,7 +550,8 @@ class EditorHandler(BaseHTTPRequestHandler):
 
     def from_local_editor(self) -> bool:
         return (self.headers.get("Host") == self.server.host
-                and self.headers.get("Origin") in (None, f"http://{self.server.host}"))
+                and self.headers.get("Origin") in (None, f"http://{self.server.host}")
+                and self.headers.get("Sec-Fetch-Site") in (None, "same-origin", "none"))
 
     def do_GET(self):
         if not self.from_local_editor():
@@ -637,10 +661,12 @@ class EditorHandler(BaseHTTPRequestHandler):
             if url == "/api/import":
                 return self.respond(png_bytes(prepare_import(data)), "image/png")
             result, media_type, headers = export_artifact(json.loads(data), self.server.compiler)
-        except json.JSONDecodeError:
+        except (UnicodeError, json.JSONDecodeError):
             return self.error(422, "La exportación no contiene un JSON válido.")
         except FileNotFoundError as error:
             return self.error(503, str(error))
+        except OSError:
+            return self.error(500, "No se pudo completar la operación local.")
         except subprocess.TimeoutExpired:
             return self.error(504, "EasyFace excedió el tiempo límite de compilación.")
         except (ValueError, AssertionError, struct.error) as error:
@@ -658,6 +684,8 @@ class EditorHandler(BaseHTTPRequestHandler):
             result = delete_saved_project(self.server.projects_dir, project_id)
         except ValueError as error:
             return self.error(400, str(error))
+        except OSError:
+            return self.error(500, "No se pudo eliminar el proyecto local.")
         self.respond(json.dumps(result).encode("utf-8"), "application/json")
 
 

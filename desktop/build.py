@@ -18,12 +18,27 @@ OUTPUT = ROOT / "out" / "windows"
 
 
 def iscc() -> Path:
-    for candidate in (os.getenv("ISCC"), shutil.which("ISCC.exe"),
-                      Path(os.environ["LOCALAPPDATA"]) / "Programs/Inno Setup 6/ISCC.exe",
-                      Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"):
+    local_app_data = os.getenv("LOCALAPPDATA")
+    program_files_x86 = os.getenv("ProgramFiles(x86)")
+    candidates = [
+        os.getenv("ISCC"),
+        shutil.which("ISCC.exe"),
+        Path(local_app_data) / "Programs/Inno Setup 6/ISCC.exe" if local_app_data else None,
+        Path(program_files_x86) / "Inno Setup 6/ISCC.exe" if program_files_x86 else None,
+    ]
+    for candidate in candidates:
         if candidate and Path(candidate).is_file():
             return Path(candidate).resolve()
     raise FileNotFoundError("Instala Inno Setup 6 o define ISCC con la ruta a ISCC.exe.")
+
+
+def verify_bundle(bundle: Path, executable_name: str = f"{NAME}.exe") -> None:
+    for file in bundle.rglob("*"):
+        if (file.suffix.lower() in {".log", ".bin", ".db", ".jar", ".face"}
+                or (file.suffix.lower() == ".json" and file.name != "Python.Runtime.deps.json")
+                or file.name == "xiaomi_bin_fixer.py"
+                or (file.suffix.lower() == ".exe" and file != bundle / executable_name)):
+            raise RuntimeError(f"Archivo inesperado en la distribución: {file.name}")
 
 
 def make_icon(target: Path):
@@ -48,7 +63,8 @@ def notices(bundle: Path):
         for file in dist.files:
             if file.name.lower().startswith(("license", "copying")):
                 shutil.copyfile(file.locate(), dest / f"{name}-{dist.version}-{file.name}.txt")
-    for name in ("react", "react-dom", "scheduler", "lucide-react", "@fontsource-variable/geist"):
+    for name in ("react", "react-dom", "scheduler", "lucide-react", "@fontsource-variable/geist",
+                 "@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono"):
         source = ROOT / "editor/node_modules" / name / "LICENSE"
         shutil.copyfile(source, dest / (source.parent.name + ".txt"))
     shutil.copyfile(ROOT / "desktop/LEEME.txt", bundle / "LEEME.txt")
@@ -79,12 +95,7 @@ def build():
         # pywebview's upstream hook also collects its Android library on Windows.
         (bundle / "_internal/webview/lib/pywebview-android.jar").unlink(missing_ok=True)
         notices(bundle)
-        for file in bundle.rglob("*"):
-            if (file.suffix.lower() in {".log", ".bin", ".db", ".jar", ".face"}
-                    or (file.suffix.lower() == ".json" and file.name != "Python.Runtime.deps.json")
-                    or file.name == "xiaomi_bin_fixer.py"
-                    or (file.suffix.lower() == ".exe" and file != bundle / f"{NAME}.exe")):
-                raise RuntimeError(f"Archivo inesperado en la distribución: {file.name}")
+        verify_bundle(bundle)
         subprocess.run([str(compiler), "/Q", f"/DStudioVersion={version}", f"/DStudioIcon={icon}",
                         f"/DBundle={bundle}", f"/O{stage}", str(ROOT / "desktop/setup.iss")], check=True)
         portable = stage / "Esfera-Studio-Portable.zip"

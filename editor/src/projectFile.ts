@@ -1,4 +1,4 @@
-import { customSize, decodeImage, fonts as builtInFonts, resizeLayer, type DataStyle, type DialStyle,
+import { decorative, isExtra, layerKind, customSize, decodeImage, fonts as builtInFonts, resizeLayer, type DataStyle, type DialStyle,
   type FontOption, type Layer, type LayerId, type Library, type Pair, type Profile, type Transform } from './model'
 import { digitalLayer, validDigital, type DigitalStyle } from './digital'
 
@@ -18,6 +18,8 @@ interface SavedLibrary {
 }
 
 interface SavedLayer {
+  locked?: boolean
+  label?: string
   id: LayerId
   visible: boolean
   size: Pair
@@ -97,7 +99,7 @@ function serializeProject(layers: Layer[], fontOptions: FontOption[], name?: str
       }
     }
     return {
-      id: layer.id,
+      id: layer.id, locked: layer.locked, label: isExtra(layer.id) ? layer.label : undefined,
       visible: layer.visible,
       size: layer.size,
       transform: layer.transform,
@@ -139,6 +141,10 @@ function isTransform(value: unknown): value is Transform {
   if (!isRecord(value)) return false
   const { x, y, width, height, rotation, contrast, saturation, opacity, crop } = value
   return [x, y, width, height, rotation, contrast, saturation].every(part => Number.isFinite(part)) &&
+    (value.brightness === undefined || typeof value.brightness === 'number' && value.brightness >= 0 && value.brightness <= 200) &&
+    (value.flipX === undefined || typeof value.flipX === 'boolean') &&
+    (value.flipY === undefined || typeof value.flipY === 'boolean') &&
+    (value.tint === undefined || typeof value.tint === 'string' && /^#[0-9a-f]{6}$/i.test(value.tint)) &&
     (opacity === undefined || (typeof opacity === 'number' && opacity >= 0 && opacity <= 100)) &&
     typeof width === 'number' && width >= 1 && width <= 8192 &&
     typeof height === 'number' && height >= 1 && height <= 8192 &&
@@ -175,8 +181,15 @@ function readProject(raw: string, baseLayers: Layer[], canvas: Pair): ProjectFil
   }
   const baseById = new Map(baseLayers.map(layer => [layer.id, layer]))
   baseById.set('digital', digitalLayer(canvas))
-  const seen = new Set<string>()
+  const seen = new Set<LayerId>()
+  let extras = 0
   for (const saved of parsed.layers) {
+    if (isRecord(saved) && typeof saved.id === 'string' && /^extra-(letters|background|numbers|ticks)-[a-f0-9]{12}$/.test(saved.id)) {
+      if (++extras > 32) throw new Error('El proyecto supera las 32 capas adicionales.')
+      const id = saved.id as LayerId
+      const template = baseById.get(layerKind(id))!
+      baseById.set(id, { ...template, id })
+    }
     const base = isRecord(saved) ? baseById.get(saved.id as LayerId) : undefined
     if (!base || seen.has(base.id)) throw new Error('El proyecto tiene una capa desconocida o duplicada.')
     seen.add(base.id)
@@ -213,7 +226,7 @@ function readProject(raw: string, baseLayers: Layer[], canvas: Pair): ProjectFil
       }
     }
   }
-  if (seen.has('digital') && [...seen].some(id => !['background', 'digital', 'data'].includes(id))) {
+  if (seen.has('digital') && [...seen].some(id => !isExtra(id) && !['background', 'digital', 'data'].includes(id))) {
     throw new Error('Este perfil experimental admite Fondo, Hora digital y Datos.')
   }
   if (parsed.fonts !== undefined && (!Array.isArray(parsed.fonts) || parsed.fonts.some(font =>
@@ -250,7 +263,21 @@ export async function parseProject(
     ? [baseLayers.find(layer => layer.id === 'background')!, digitalLayer(profile.canvas),
       baseLayers.find(layer => layer.id === 'data')!]
     : baseLayers
-  for (const base of templates) {
+  const extras = parsed.layers.filter(item => isExtra(item.id)).map(item => {
+    const template = baseLayers.find(base => base.id === layerKind(item.id))!
+    return { ...template, id: item.id, label: typeof item.label === 'string' ? item.label.slice(0, 60) : template.label }
+  })
+  const order = Array.from(savedById.keys())
+  const art = [...templates.filter(item => decorative(item.id)), ...extras]
+  const orderedArt = order
+    .map(id => art.find(item => item.id === id))
+    .filter((item): item is Layer => Boolean(item))
+  for (const [defaultIndex, item] of art.entries()) {
+    if (!savedById.has(item.id)) {
+      orderedArt.splice(Math.min(defaultIndex, orderedArt.length), 0, item)
+    }
+  }
+  for (const base of [...orderedArt, ...templates.filter(item => !decorative(item.id))]) {
     const saved = savedById.get(base.id)
     if (!saved) {
       layers.push(base)
@@ -277,12 +304,13 @@ export async function parseProject(
       : base
     layers.push({
       ...resized,
+      locked: saved.locked === true,
       visible: typeof saved.visible === 'boolean' ? saved.visible : base.visible,
       transform: saved.transform ?? base.transform,
       dial: saved.dial ? { ...base.dial, ...saved.dial } : base.dial,
       data: saved.data ? { ...base.data, ...saved.data } : base.data,
       digital: base.digital ? saved.digital : undefined,
-      libraries: Object.keys(libraries).length ? libraries : base.libraries,
+      libraries: saved.libraries !== undefined ? libraries : base.libraries,
     })
   }
   return { name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : undefined,

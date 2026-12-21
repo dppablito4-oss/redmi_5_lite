@@ -69,12 +69,58 @@ def test_wrong_pivot_is_rejected(project):
         validate_project(project)
 
 
-def test_unpainted_pivot_is_rejected(project):
+def test_hollow_ring_pivot_is_accepted(project):
     images = project.parent / "images"
     hour = read_png(images / "hour.png")
-    hour.putpixel(HANDS[0].pivot, (0, 0, 0, 0))
+    px, py = HANDS[0].pivot
+    for dy in range(-1, 2):
+        for dx in range(-1, 2):
+            hour.putpixel((px + dx, py + dy), (0, 0, 0, 0))
     hour.save(images / "hour.png")
-    with pytest.raises(ValueError, match="pivote"):
+    validate_assets(images)
+
+
+def test_curved_or_detached_hand_with_logical_pivot_is_accepted(project):
+    from PIL import Image
+
+    images = project.parent / "images"
+    hour = read_png(images / "hour.png")
+    detached = Image.new("RGBA", hour.size, (0, 0, 0, 0))
+    for y in range(5, 60):
+        detached.putpixel((HANDS[0].pivot[0], y), (255, 255, 255, 255))
+    detached.save(images / "hour.png")
+    validate_assets(images)
+
+
+def test_hand_exceeding_rotation_radius_is_rejected(project):
+    from PIL import Image
+
+    images = project.parent / "images"
+    second = read_png(images / "second.png")
+    # Place an opaque pixel 205 px above pivot (251 - 46 = 205 >= max_radius).
+    make_assets(images, native=True)
+    native_second = read_png(images / "second.png")
+    native_second.putpixel((22, 46), (255, 0, 0, 255))
+    native_second.save(images / "second.png")
+    with pytest.raises(ValueError, match="recorte"):
+        validate_assets(images, native=True)
+
+    empty = Image.new("RGBA", native_second.size, (0, 0, 0, 0))
+    empty.save(images / "second.png")
+    with pytest.raises(ValueError, match="canal alfa"):
+        validate_assets(images, native=True)
+
+
+def test_out_of_canvas_pivot_is_rejected(project, monkeypatch):
+    from dataclasses import replace
+    from watchfaces import validate as validate_module
+    from watchfaces.assets import Geometry
+
+    images = project.parent / "images"
+    bad_hand = replace(HANDS[0], pivot=(HANDS[0].size[0], HANDS[0].pivot[1]))
+    bad_geometry = Geometry((bad_hand, *HANDS[1:]), (14, 132))
+    monkeypatch.setattr(validate_module, "face_geometry", lambda *_a, **_kw: bad_geometry)
+    with pytest.raises(ValueError, match="pivote fuera del lienzo"):
         validate_assets(images)
 
 
@@ -93,13 +139,21 @@ def test_invalid_id(project: Path, value: str):
         write_project(project.parent, value)
 
 
-@pytest.mark.parametrize("corner", [(409, 0), (0, 501), (409, 501)])
-def test_non_black_corner_is_rejected(project: Path, corner: tuple[int, int]):
+@pytest.mark.parametrize("point", [(0, 0), (409, 0), (0, 501), (409, 501), (205, 251)])
+def test_non_black_background_pixels_are_accepted(project: Path, point: tuple[int, int]):
     images = project.parent / "images"
     background = read_png(images / "background.png")
-    background.putpixel(corner, (255, 0, 0, 255))
+    background.putpixel(point, (255, 0, 0, 255))
     background.save(images / "background.png")
-    with pytest.raises(ValueError, match="esquinas"):
+    validate_assets(images)
+
+
+def test_translucent_background_is_rejected(project: Path):
+    images = project.parent / "images"
+    background = read_png(images / "background.png")
+    background.putpixel((0, 0), (255, 0, 0, 128))
+    background.save(images / "background.png")
+    with pytest.raises(ValueError, match="canal alfa"):
         validate_assets(images)
 
 

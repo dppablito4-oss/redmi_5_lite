@@ -1,0 +1,18 @@
+<svg viewBox="0 0 410 502" width="410" height="502" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="chronoBg" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#2B2114"/>
+      <stop offset="65%" stop-color="#110D08"/>
+      <stop offset="100%" stop-color="#000000"/>
+    </radialGradient>
+    <linearGradient id="goldRing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F7D58B"/>
+      <stop offset="50%" stop-color="#B87E2A"/>
+      <stop offset="100%" stop-color="#F2BC6B"/>
+    </linearGradient>
+  </defs>
+  <rect width="410" height="502" fill="#000"/>
+  <circle cx="205" cy="251" r="184" fill="url(#chronoBg)" stroke="url(#goldRing)" stroke-width="6"/>
+  <circle cx="205" cy="251" r="168" fill="none" stroke="rgba(242,188,107,0.3)" stroke-width="1"/>
+  <circle cx="205" cy="251" r="95" fill="none" stroke="rgba(242,188,107,0.18)" stroke-width="1.5" stroke-dasharray="3 6"/>
+</svg>
