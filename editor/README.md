@@ -21,6 +21,8 @@ Abre **http://127.0.0.1:8765/**. Si el puerto está ocupado, añade `--port 8766
 
 ## En el lienzo
 
+- **Digital** abre [Núcleo](../docs/editor-digital.md) en otra pestaña. Selecciona **Hora digital** para ajustar las cifras, mover la hora y elegir colores. **Datos** controla la fecha y la actividad. Este perfil experimental tiene validación de escritorio y está pendiente de prueba física.
+
 - **Capas** muestra el arte activo de cada recurso. En **Recursos**, añade varios PNG, JPEG o WebP a la capa y alterna con sus miniaturas. Las variantes de capa completa recuerdan su transformación durante la sesión. El editor prepara una copia de hasta 2048 px por lado.
 - **Editar** muestra la imagen completa en transparencia mientras la capa elegida está activa. Arrástrala para moverla o usa las flechas con el lienzo enfocado. Gira con el tirador superior. **Recortar** permite mover las esquinas o escribir los márgenes en **Transformar**. **Quitar recorte** restaura la imagen completa. **Estirar** cambia el ancho y alto arrastrando las esquinas desde el centro. En **Transformar** puedes escribir medidas exactas o usar **Estirar al área**.
 - **Transformar** distingue el tamaño del arte y el del recurso. En las agujas y la tapa puedes definir el área del recurso en píxeles, hasta el tamaño del lienzo. Para alinear una aguja, elige `00:00:00`, usa arte transparente y coloca la base sobre la cruz del pivote.

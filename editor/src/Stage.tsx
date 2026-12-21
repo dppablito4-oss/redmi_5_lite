@@ -1,7 +1,8 @@
 import { Clock3, Crop, Eye, Focus, Maximize, Minimize, Minus, Move, Pause, Play, Plus, Scaling } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { handlePoints, hitLayer, margin, render, rotatePoint, toArt, type EditTool } from './canvas'
-import { activeArt, clamp, formatSize, handAngle, initialTime, isData, nextSecond, referenceTimes,
+import { colonWidth, type DigitalStyle } from './digital'
+import { activeArt, clamp, formatSize, handAngle, initialTime, isWidget, nextSecond, referenceTimes,
   type Layer, type LayerId, type Pair, type Profile, type Rect, type Transform } from './model'
 
 type Drag = { kind: 'move' | 'rotate' | 'crop' | 'stretch'; layer: Layer; start: Pair; at: string; handle: number; pointer: number }
@@ -25,10 +26,11 @@ function dragCrop(layer: Layer, corner: number, [x, y]: Pair): Rect {
   return result
 }
 
-export function Stage({ title, focusMode, onFocusMode, profile, layers, selected, tool, setTool, preview, setPreview, onSelect, onEdit, onDrop, onGestureStart }: {
+export function Stage({ title, focusMode, onFocusMode, profile, layers, selected, tool, setTool, preview, setPreview, onSelect, onEdit, onDigital, onDrop, onGestureStart }: {
   title: string; focusMode: boolean; onFocusMode: () => void
   profile: Profile; layers: Layer[]; selected: Layer; tool: EditTool; setTool: (tool: EditTool) => void
   preview: boolean; setPreview: (preview: boolean) => void
+  onDigital: (update: Partial<DigitalStyle>) => void
   onGestureStart: () => void
   onSelect: (id: LayerId) => void; onEdit: (id: LayerId, change: Partial<Transform>) => void; onDrop: (files: File[]) => void
 }) {
@@ -91,12 +93,12 @@ export function Stage({ title, focusMode, onFocusMode, profile, layers, selected
   function start(event: PointerEvent<HTMLCanvasElement>) {
     if (preview || event.button !== 0 || drag.current) return
     const point = position(event.currentTarget, event)
-    const canTransformSelected = selected.visible && !isData(selected.id)
+    const canTransformSelected = selected.visible && !isWidget(selected.id)
     const artPoint = toArt(point, profile.center, selected, at)
     const handle = canTransformSelected ? handlePoints(selected, mode, unit).findIndex(([x, y]) =>
       Math.hypot(artPoint[0] - x, artPoint[1] - y) <= 10 * unit) : -1
     const layer = handle >= 0 ? selected : hitLayer(point, profile.center, layers, at, event.altKey ? undefined : selected)
-    if (!layer || isData(layer.id)) return
+    if (!layer || layer.id === 'data') return
     onGestureStart()
     onSelect(layer.id)
     setPlaying(false)
@@ -107,11 +109,20 @@ export function Stage({ title, focusMode, onFocusMode, profile, layers, selected
     setMoving(true)
   }
 
+  function moveClock(clock: DigitalStyle, dx: number, dy: number) {
+    onDigital({
+      x: clamp(clock.x + Math.round(dx), 0, width - 4 * clock.width - colonWidth),
+      y: clamp(clock.y + Math.round(dy), 0, height - clock.height),
+    })
+  }
+
   function move(event: PointerEvent<HTMLCanvasElement>) {
     if (!drag.current || drag.current.pointer !== event.pointerId) return
     const { layer, at, start, kind, handle } = drag.current
     const point = position(event.currentTarget, event)
-    if (kind === 'crop') {
+    if (layer.digital) {
+      moveClock(layer.digital, point[0] - start[0], point[1] - start[1])
+    } else if (kind === 'crop') {
       const [x, y] = toArt(point, profile.center, layer, at)
       const [sx, sy] = toArt(start, profile.center, layer, at)
       const [hx, hy] = handlePoints(layer, 'crop', unit)[handle]
@@ -197,9 +208,10 @@ export function Stage({ title, focusMode, onFocusMode, profile, layers, selected
             onKeyDown={event => {
               const directions: Record<string, Pair> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
               const direction = directions[event.key]
-              if (preview || !selected.visible || isData(selected.id) || !direction) return
+              if (preview || !selected.visible || selected.id === 'data' || !direction) return
               event.preventDefault()
               const step = event.shiftKey ? 10 : 1
+              if (selected.digital) return moveClock(selected.digital, direction[0] * step, direction[1] * step)
               const [dx, dy] = rotatePoint(direction, -handAngle(selected.id, at))
               onEdit(selected.id, { x: clamp(selected.transform.x + Math.round(dx * step), -4096, 4096),
                 y: clamp(selected.transform.y + Math.round(dy * step), -4096, 4096) })
@@ -237,7 +249,8 @@ export function Stage({ title, focusMode, onFocusMode, profile, layers, selected
           onClick={() => selectTime(time)}>{time}</button>)}
       </div>
       <span className="canvas-hint">{preview ? 'Simulación de escritorio'
-        : isData(selected.id) ? 'Edita los indicadores en el panel derecho'
+        : selected.digital ? 'Arrastra la hora o usa las flechas para moverla'
+        : isWidget(selected.id) ? 'Edita los datos de esta capa en el panel derecho'
         : mode === 'crop' ? 'Arrastra una esquina para recortar'
         : mode === 'stretch' ? 'Arrastra una esquina para estirar'
         : 'Alt + clic para seleccionar otra capa'}</span>

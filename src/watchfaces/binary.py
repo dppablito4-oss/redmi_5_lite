@@ -12,6 +12,7 @@ from PIL import Image
 from .assets import CENTER, LEGACY_GEOMETRY, THUMBNAIL, face_geometry, read_png
 from .build import sha256
 from .complications import DATA_ANCHORS, LISTS, NUMBERS, SOURCES
+from .digital import is_digital_project
 from .project import TITLE
 from .validate import validate_project
 
@@ -136,6 +137,8 @@ def verify_binary(path: Path, project: Path, toolkit) -> dict:
 
 
 def fix_binary(raw: Path, project: Path, toolkit_dir: Path, output: Path) -> Path:
+    if is_digital_project(ET.parse(project).getroot()):
+        raise ValueError("Usa el comando digital para compilar ese FPRJ.")
     face_id = validate_project(project)
     toolkit = load_toolkit(toolkit_dir)
     data = raw.read_bytes()

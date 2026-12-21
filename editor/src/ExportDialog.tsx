@@ -2,6 +2,7 @@ import { ArrowDownToLine, X } from 'lucide-react'
 import { useState, type FormEvent, type RefObject } from 'react'
 import { sprite } from './canvas'
 import { renderComplicationGlyphs, renderDataPanelsCanvas } from './data'
+import { digitalGlyphs } from './digital'
 import { checkedResponse, customSize, faceIdForTitle, formatSize, isData, slugForTitle, type Geometry, type Layer, type Profile } from './model'
 
 type ExportMode = 'bin' | 'project' | 'png'
@@ -19,6 +20,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
   const [error, setError] = useState('')
   const faceId = customId ?? faceIdForTitle(title)
   const dataLayer = layers.find(layer => isData(layer.id))
+  const clock = layers.find(layer => layer.digital)
   const complications = Boolean(dataLayer?.visible && dataLayer.data)
   const wantsWide = layers.some(layer => profile.geometries.standard[layer.id]?.some((value, index) => layer.size[index] > value))
   const selected = geometry ?? (wantsWide ? 'wide' : 'standard')
@@ -34,12 +36,21 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
     try {
       const cleanTitle = title.trim()
       const slug = slugForTitle(cleanTitle)
-      const images = Object.fromEntries(layers.filter(layer => !isData(layer.id)).map(layer => [
-        layer.id, sprite(layer).toDataURL('image/png').split(',')[1],
-      ]))
-      const body: Record<string, unknown> = {
-        mode, geometry: selected, title: cleanTitle, faceId, layers: images,
-        hidden: layers.filter(layer => !layer.visible && !isData(layer.id)).map(layer => layer.id),
+      const png = (canvas: HTMLCanvasElement) => canvas.toDataURL('image/png').split(',')[1]
+      const body: Record<string, unknown> = { mode, title: cleanTitle, faceId }
+      if (clock?.digital) {
+        const background = layers.find(layer => layer.id === 'background')!
+        if (mode !== 'png' && !background.visible) throw new Error('Activa el fondo para exportar el perfil digital.')
+        Object.assign(body, {
+          faceType: 'digital', clock: clock.digital, clockVisible: clock.visible, background: png(sprite(background)),
+          clockGlyphs: Object.fromEntries(Object.entries(digitalGlyphs(clock.digital)).map(([name, canvas]) => [name, png(canvas)])),
+        })
+      } else {
+        Object.assign(body, {
+          geometry: selected,
+          layers: Object.fromEntries(layers.filter(layer => !isData(layer.id)).map(layer => [layer.id, png(sprite(layer))])),
+          hidden: layers.filter(layer => !layer.visible && !isData(layer.id)).map(layer => layer.id),
+        })
       }
       if (complications && dataLayer?.data) {
         body.complications = true
@@ -94,9 +105,10 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
         </label>
         <label className="export-choice"><input type="radio" name="format" checked={mode === 'png'}
           onChange={() => { setMode('png'); setError('') }} />
-          <span><strong>Capas PNG (.zip)</strong><small>Incluye las capas ocultas y sus tamaños de edición</small></span>
+          <span><strong>Capas PNG (.zip)</strong><small>{clock ? 'Fondo y glifos de la hora e indicadores activos' : 'Incluye las capas ocultas y sus tamaños de edición'}</small></span>
         </label>
         {mode !== 'png' && <>
+          {clock ? <p className="export-advice">Perfil digital experimental · HH:MM nativa · Prueba física pendiente.</p> : <>
           <label className="wide-field export-profile"><span>Perfil de agujas</span>
             <select name="geometry" value={selected} onChange={event => { setGeometry(event.currentTarget.value as Geometry); setError('') }}>
               <option value="standard">Estándar</option><option value="wide">Ancho</option>
@@ -106,18 +118,18 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
               <dt>{['Horario', 'Minutero', 'Segundero', 'Tapa'][index]}</dt><dd>{formatSize(sizes[id]!)}</dd>
             </div>)}
           </dl>
+          </>}
           <p className="export-advice">
             Negro puro (AMOLED): {pureBlack.toFixed(1)} %.
           </p>
           <p className="export-advice">
             {mode === 'bin'
               ? 'Compila y valida el BIN localmente. Los logs y validation.json se guardan en out/editor-builds/.'
-              : 'El FPRJ comprueba que todo el arte cabe en este perfil. Las marcas, números y letras se integran al fondo.'}
+              : clock ? 'El proyecto contiene los glifos editables y sus fuentes de hora y minuto.'
+                : 'El FPRJ comprueba que todo el arte cabe en este perfil. Las marcas, números y letras se integran al fondo.'}
           </p>
           {complications && dataLayer?.data && (
-            <p className="export-advice">
-              Indicadores incluidos: fecha, día, pasos y kcal ({dataLayer.data.aboveHands ? 'sobre las agujas' : 'bajo las agujas'}).
-            </p>
+            <p className="export-advice">Indicadores incluidos: fecha, día, pasos y kcal{!clock && (dataLayer.data.aboveHands ? ' (sobre las agujas)' : ' (bajo las agujas)')}.</p>
           )}
           <div className="export-fields">
             <label>Nombre sin tildes<input name="title" value={title} required maxLength={23} pattern="[ -~]{1,23}"

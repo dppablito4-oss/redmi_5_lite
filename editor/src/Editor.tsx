@@ -2,11 +2,12 @@ import { ArrowDownToLine, Eye, EyeOff, FilePlus2, FolderOpen, ImagePlus, Layers3
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { measurePureBlack, sprite, type EditTool } from './canvas'
 import { dataPreviewSprite } from './data'
+import { createDigitalLayers, validDigital, type DigitalStyle } from './digital'
 import { ExportDialog } from './ExportDialog'
 import { Inspector, type InspectorTab } from './Inspector'
 import { Stage } from './Stage'
 import { activeArt, asciiTitle, checkedResponse, createBlankLayers, customSize, decodeImage, defaultTransform,
-  formatSize, initialTime, isData, library, makeTabId, resizeLayer, slugForTitle,
+  formatSize, initialTime, isData, isWidget, library, makeTabId, resizeLayer, slugForTitle,
   type Art, type ComplicationsSpec, type DataStyle, type DialStyle, type FontOption, type Layer,
   type LayerId, type Profile, type Rect, type Transform } from './model'
 import { hourImageSlot } from './numbering'
@@ -411,6 +412,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     projectBlob(tab.present.map(layer => layer.id === id ? update(layer) : layer), fonts, tab.name, profile.maxProjectBytes)
   }
 
+  function editDigital(update: Partial<DigitalStyle>) {
+    changeLayer('digital', item => {
+      const digital = { ...item.digital, ...update }
+      return validDigital(digital, profile.canvas) ? { ...item, digital } : item
+    }, 'digital:' + activeTabIdRef.current + ':' + Object.keys(update).join(','))
+  }
+
   function edit(id: LayerId, update: Partial<Transform>) {
     setNotice(prev => prev.error ? prev : { text: '', error: false })
     const key = 'transform:' + activeTabIdRef.current + ':' + id + ':' + Object.keys(update).sort().join(',')
@@ -539,16 +547,17 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     }
   }
 
-  async function addTab(kind: 'blank' | 'template') {
+  async function addTab(kind: 'blank' | 'template' | 'digital') {
     if (busy.current) return
     busy.current = true
     setUploading(true)
     try {
-      const nextLayers = kind === 'blank' ? await createBlankLayers(profile) : sampleLayersRef.current
-      const name = nextTabName(kind === 'blank' ? 'Lienzo' : 'Orbita', tabsRef.current)
+      const nextLayers = kind === 'digital' ? await createDigitalLayers(profile)
+        : kind === 'blank' ? await createBlankLayers(profile) : sampleLayersRef.current
+      const name = nextTabName(kind === 'digital' ? 'Núcleo' : kind === 'blank' ? 'Lienzo' : 'Orbita', tabsRef.current)
       setPreview(false)
       setTool('move')
-      if (await appendTab(name, nextLayers)) {
+      if (await appendTab(name, nextLayers, kind === 'digital' ? 'digital' : 'background')) {
         setNotice({ text: (kind === 'blank' ? 'Nuevo lienzo en blanco: ' : 'Nueva plantilla: ') + name, error: false })
       }
     } catch (reason) {
@@ -624,7 +633,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   }
 
   async function importImages(slot: string, files: File[]) {
-    if (busy.current || !files.length || isData(active.id)) return
+    if (busy.current || !files.length || isWidget(active.id)) return
     const target = active
     const tabId = activeTabIdRef.current
     busy.current = true
@@ -869,13 +878,16 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         <button type="button" className="secondary-button tab-new" disabled={uploading} onClick={() => void addTab('template')}>
           <Sparkles size={14} /> Plantilla
         </button>
+        <button type="button" className="secondary-button tab-new" disabled={uploading} onClick={() => void addTab('digital')}>
+          <Watch size={14} /> Digital
+        </button>
       </div>
     </div>
     <div className="editor-grid">
       <aside className="layers panel" aria-label="Capas de la esfera">
         <div className="panel-heading"><h2><Layers3 size={17} /> Capas <span className="layer-count">{layers.length}</span></h2>
           <button type="button" className="icon-button add-layer-art" title="Añadir imágenes a la capa activa"
-            aria-label="Añadir imágenes a la capa activa" disabled={uploading || isData(active.id)} onClick={() => input.current?.click()}><ImagePlus size={17} /></button>
+            aria-label="Añadir imágenes a la capa activa" disabled={uploading || isWidget(active.id)} onClick={() => input.current?.click()}><ImagePlus size={17} /></button>
         </div>
         <ul className="layer-list" ref={layerList}>
           {[...layers].reverse().map(layer => <li key={layer.id}
@@ -883,7 +895,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
             <button type="button" className="layer-select" aria-label={layer.label}
               aria-pressed={layer.id === selected} onClick={() => select(layer.id)}>
               <span className="layer-icon"><LayerThumbnail layer={layer} complications={profile.complications} /></span>
-              <span className="layer-label"><strong>{layer.label}</strong><small>{isData(layer.id) ? 'Indicadores' : customSize(layer.id) && layer.id !== 'center' ? 'Manecilla' : formatSize(layer.size)}</small></span>
+              <span className="layer-label"><strong>{layer.label}</strong><small>{layer.digital ? 'HH:MM · 24 h' : isData(layer.id) ? 'Indicadores' : customSize(layer.id) && layer.id !== 'center' ? 'Manecilla' : formatSize(layer.size)}</small></span>
             </button>
             <button type="button" className="icon-button visibility"
               aria-label={(layer.visible ? 'Ocultar ' : 'Mostrar ') + layer.label.toLowerCase()}
@@ -898,8 +910,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
           void importImages('main', Array.from(event.dataTransfer.files))
         }}>
           <ImagePlus size={18} />
-          <button type="button" className="text-button" disabled={uploading || isData(active.id)} onClick={() => input.current?.click()}>
-            {isData(active.id) ? 'Capa de indicadores' : 'Cargar en ' + active.label.toLowerCase()}
+          <button type="button" className="text-button" disabled={uploading || isWidget(active.id)} onClick={() => input.current?.click()}>
+            {isWidget(active.id) ? 'Ajustar en Propiedades' : 'Cargar en ' + active.label.toLowerCase()}
           </button>
           <small>PNG, JPEG o WebP</small>
           <input ref={input} name="layer-images" type="file" hidden multiple aria-label="Imágenes para la capa activa" accept=".png,.jpeg,.jpg,.webp"
@@ -911,11 +923,12 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         </div>
       </aside>
       <Stage key={activeTab.id} title={activeTab.name} focusMode={focusMode} onFocusMode={() => setFocusMode(value => !value)} profile={profile} layers={layers} selected={active} tool={tool} setTool={chooseMode} preview={preview}
-        setPreview={setPreview} onGestureStart={() => { coalesceRef.current = { key: '', at: 0 } }} onSelect={select} onEdit={edit} onDrop={files => void importImages('main', files)} />
+        setPreview={setPreview} onGestureStart={() => { coalesceRef.current = { key: '', at: 0 } }} onSelect={select} onEdit={edit} onDigital={editDigital} onDrop={files => void importImages('main', files)} />
       <Inspector key={activeTab.id + ':' + active.id} tab={inspectorTab === 'dial' && !active.dial ? 'transform' : inspectorTab} setTab={setInspectorTab} layer={active} profile={profile} working={uploading} tool={tool} setTool={chooseMode}
         onEdit={update => edit(selected, update)} onSize={size => changeLayer(selected, layer => resizeLayer(layer, size, profile.center))}
         onReset={() => changeLayer(selected, layer => ({ ...layer, transform: defaultTransform(layer, activeArt(layer)?.image) }))}
         onDial={update => editDial(selected, update)} onData={update => editData(selected, update)}
+        digitalFace={layers.some(layer => layer.digital)} onDigital={editDigital}
         onToggleVisible={() => changeLayer(selected, item => ({ ...item, visible: !item.visible }))}
         onImport={(slot, files) => void importImages(slot, files)}
         onChoose={(slot, id) => changeLayer(selected, layer => selectVariant(layer, slot, id, profile))}

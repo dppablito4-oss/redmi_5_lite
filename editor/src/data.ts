@@ -57,11 +57,27 @@ export function renderDataPanelsCanvas(layer: Layer, spec: ComplicationsSpec): H
     const context = canvas.getContext('2d')!
     if (data.showPanels) {
       for (const [left, top, right, bottom] of spec.panels) {
-        roundedRect(context, left, top, right, bottom, 8)
+        if (data.bevel) {
+          const path = [[left + 9, top], [right - 9, top], [right + 3, top + 12], [right + 3, bottom - 12],
+            [right - 9, bottom], [left + 9, bottom], [left - 3, bottom - 12], [left - 3, top + 12]]
+          context.beginPath()
+          for (const [x, y] of path) context.lineTo(x, y)
+          context.closePath()
+          context.strokeStyle = '#09090b'
+          context.lineWidth = 6
+          context.stroke()
+          const rim = context.createLinearGradient(left, top, right, bottom)
+          for (const [i, color] of [data.panelBorder, '#ffefc8', data.panelBorder, '#633b21',
+            data.panelBorder, '#ffefc8', data.panelBorder].entries()) rim.addColorStop(i / 6, color)
+          context.strokeStyle = rim
+          context.lineWidth = 3.5
+        } else {
+          roundedRect(context, left, top, right, bottom, 8)
+          context.strokeStyle = data.panelBorder
+          context.lineWidth = 1
+        }
         context.fillStyle = data.panelFill
         context.fill()
-        context.strokeStyle = data.panelBorder
-        context.lineWidth = 1
         context.stroke()
       }
     }

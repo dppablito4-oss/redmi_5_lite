@@ -36,6 +36,7 @@ from .complications import (
     WEEKDAY_SIZE,
     WEEKDAYS,
 )
+from .digital import DigitalGeometry, write_digital_project
 from .editor_assets import LAYERS, example_images
 from .editor_workspace import (
     MAX_PROJECT_SAVE,
@@ -404,10 +405,81 @@ def export_artifact(
     mode = payload.get("mode")
     if mode not in ("bin", "project", "png"):
         raise ValueError("Selecciona BIN, FPRJ o PNG.")
+    if payload.get("faceType") == "digital":
+        return export_digital_artifact(payload, compiler or CompilerConfig())
     if mode == "bin":
         data, headers = compile_binary(read_layers(payload), payload, compiler or CompilerConfig())
         return data, "application/octet-stream", headers
     return export(payload), "application/zip", {}
+
+
+def export_digital_artifact(payload: dict, compiler: CompilerConfig) -> tuple[bytes, str, dict[str, str]]:
+    def read_image(encoded: str, size: tuple[int, int], name: str) -> Image.Image:
+        try:
+            decoded = base64.b64decode(encoded, validate=True)
+            with Image.open(io.BytesIO(decoded), formats=("PNG",)) as image:
+                if image.size != size:
+                    raise ValueError(f"{name}: se esperaban {size[0]} × {size[1]} px.")
+                return image.convert("RGBA")
+        except (TypeError, binascii.Error, OSError, Image.DecompressionBombError) as error:
+            raise ValueError(f"El recurso PNG {name} no es válido.") from error
+
+    mode = payload["mode"]
+    requested = payload.get("clock")
+    if not isinstance(requested, dict):
+        raise ValueError("Faltan los ajustes de la hora digital.")
+    geometry = DigitalGeometry(*(requested.get(key) for key in ("x", "y", "width", "height")))
+    if mode != "png" and payload.get("clockVisible") is not True:
+        raise ValueError("Activa la capa Hora digital para exportar este perfil.")
+    assets = payload.get("clockGlyphs")
+    if not isinstance(assets, dict):
+        raise ValueError("Faltan los glifos de la hora digital.")
+    images = {name: read_image(assets.get(name), size, name) for name, size in geometry.glyph_sizes().items()}
+    background = Image.new("RGBA", CANVAS, BLACK)
+    background.alpha_composite(read_image(payload.get("background"), CANVAS, "background.png"))
+    complications = payload.get("complications") is True
+    if complications:
+        panels = read_panels(payload)
+        if panels is not None:
+            if mode == "png":
+                images["data-panels.png"] = panels
+            else:
+                background.alpha_composite(panels)
+        images.update(read_glyphs(payload))
+    images["background.png"] = background
+    if mode == "png":
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for name, image in images.items():
+                archive.writestr(f"capas/{name}", png_bytes(image))
+        return data.getvalue(), "application/zip", {}
+    face_id, title = payload.get("faceId"), payload.get("title")
+    with tempfile.TemporaryDirectory(prefix="esfera-digital-src-") as temp:
+        directory = Path(temp)
+        (directory / "images").mkdir()
+        for name, image in images.items():
+            image.save(directory / "images" / name)
+        project = write_digital_project(directory, face_id, title, geometry, complications)
+        if mode == "project":
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for path in sorted(directory.rglob("*")):
+                    if path.is_file():
+                        archive.write(path, path.relative_to(directory))
+            return data.getvalue(), "application/zip", {}
+        status = compiler_status(compiler)
+        if not status["available"]:
+            raise FileNotFoundError(str(status["reason"]))
+        compiler.builds_dir.mkdir(parents=True, exist_ok=True)
+        build_root = Path(tempfile.mkdtemp(prefix=f"digital-{face_id}-", dir=compiler.builds_dir))
+        with _COMPILE_LOCK:
+            path = build_native(compiler.compiler_dir, compiler.toolkit_dir, build_root / "build",
+                                face_id, compiler.wine, compiler.wine_launcher, digital_project=project)
+        return path.read_bytes(), "application/octet-stream", {
+            "X-Watchface-Status": "VALIDATION_OK",
+            "X-Watchface-Sha256": sha256(path),
+            "X-Watchface-Id": face_id,
+        }
 
 
 class EditorServer(ThreadingHTTPServer):
@@ -572,7 +644,7 @@ class EditorHandler(BaseHTTPRequestHandler):
         except subprocess.TimeoutExpired:
             return self.error(504, "EasyFace excedió el tiempo límite de compilación.")
         except (ValueError, AssertionError, struct.error) as error:
-            return self.error(422, str(error))
+            return self.error(422, str(error) or "El verificador rechazó la estructura del BIN.")
         self.respond(result, media_type, headers=headers)
 
     def do_DELETE(self):

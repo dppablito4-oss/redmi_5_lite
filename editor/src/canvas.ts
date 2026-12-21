@@ -1,6 +1,7 @@
 import { renderDataPanelsCanvas, renderDataValuesCanvas } from './data'
 import { drawDial } from './dial'
-import { activeArt, handAngle, isData, isHand, type Layer, type Pair, type Profile, type Rect } from './model'
+import { colonWidth, drawDigital } from './digital'
+import { activeArt, handAngle, initialTime, isData, isHand, isWidget, type Layer, type Pair, type Profile, type Rect } from './model'
 
 export const margin = 74
 const guideAccent = '#E8BA82'
@@ -49,6 +50,11 @@ export function sprite(layer: Layer): HTMLCanvasElement {
   canvas.width = layer.size[0]
   canvas.height = layer.size[1]
   const context = canvas.getContext('2d', { willReadFrequently: true })!
+  if (layer.digital) {
+    drawDigital(context, layer.digital, initialTime)
+    sprites.set(layer, canvas)
+    return canvas
+  }
   const { contrast, saturation, width, height } = layer.transform
   context.globalAlpha = (layer.transform.opacity ?? 100) / 100
   context.imageSmoothingQuality = 'high'
@@ -151,6 +157,10 @@ function drawComposition(
   context.fillRect(0, 0, width, height)
   const drawLayer = (layer: Layer) => {
     if (!layer.visible || isData(layer.id)) return
+    if (layer.digital) {
+      drawDigital(context, layer.digital, at)
+      return
+    }
     context.save()
     placeLayer(context, layer, at, profile.center)
     context.drawImage(sprite(layer), 0, 0)
@@ -158,13 +168,15 @@ function drawComposition(
   }
   const dataLayer = layers.find(layer => isData(layer.id))
   for (const layer of layers) {
-    if (!isHand(layer.id) && layer.id !== 'center' && !isData(layer.id)) drawLayer(layer)
+    if (!isHand(layer.id) && layer.id !== 'center' && !isWidget(layer.id)) drawLayer(layer)
   }
   if (dataLayer?.visible) {
     context.drawImage(renderDataPanelsCanvas(dataLayer, profile.complications), 0, 0)
-    if (!dataLayer.data?.aboveHands) {
-      context.drawImage(renderDataValuesCanvas(dataLayer, profile.complications), 0, 0)
-    }
+  }
+  const clock = layers.find(layer => layer.digital)
+  if (clock) drawLayer(clock)
+  if (dataLayer?.visible && !dataLayer.data?.aboveHands) {
+    context.drawImage(renderDataValuesCanvas(dataLayer, profile.complications), 0, 0)
   }
   for (const layer of layers) {
     if (isHand(layer.id)) drawLayer(layer)
@@ -212,18 +224,23 @@ export function render(
   drawComposition(context, profile, layers, at)
   context.restore()
   if (selected?.visible) {
-    if (isData(selected.id)) {
+    if (selected.digital || isData(selected.id)) {
       context.save()
       context.strokeStyle = guideAccent
       context.lineWidth = unit
       context.setLineDash([4 * unit, 4 * unit])
-      for (const [left, top, right, bottom] of profile.complications.panels) {
+      const digital = selected.digital
+      const areas = digital ? [[digital.x, digital.y, digital.x + 4 * digital.width + colonWidth, digital.y + digital.height]]
+        : profile.complications.panels
+      for (const [left, top, right, bottom] of areas) {
         context.strokeRect(left, top, right - left, bottom - top)
       }
       context.restore()
     } else {
       guides(context, selected, profile.center, at, tool, unit)
     }
+  }
+  if (selected?.visible && !layers.some(layer => layer.digital)) {
     const [x, y] = profile.center
     context.strokeStyle = guideAccent
     context.lineWidth = unit
@@ -238,13 +255,17 @@ export function render(
 }
 
 export function hitLayer(point: Pair, center: Pair, layers: Layer[], at: string, current: Layer | undefined) {
-  if (current?.visible && !isData(current.id)) {
+  const clock = layers.find(layer => layer.digital && layer.visible)
+  const style = clock?.digital
+  if (style && point[0] >= style.x && point[0] < style.x + 4 * style.width + colonWidth &&
+      point[1] >= style.y && point[1] < style.y + style.height) return clock
+  if (current?.visible && !isWidget(current.id)) {
     const [x, y] = toArt(point, center, current, at)
     const [left, top, w, h] = cropRect(current, false)
     if (x >= left && y >= top && x < left + w && y < top + h) return current
   }
   return [...layers].reverse().find(layer => {
-    if (!layer.visible || isData(layer.id)) return false
+    if (!layer.visible || isWidget(layer.id)) return false
     const [x, y] = toLayer(point, center, layer, at)
     if (x < 0 || y < 0 || x >= layer.size[0] || y >= layer.size[1]) return false
     return sprite(layer).getContext('2d')!.getImageData(Math.floor(x), Math.floor(y), 1, 1).data[3] > 16

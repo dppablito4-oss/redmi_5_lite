@@ -1,5 +1,6 @@
 import { customSize, decodeImage, fonts as builtInFonts, resizeLayer, type DataStyle, type DialStyle,
   type FontOption, type Layer, type LayerId, type Library, type Pair, type Profile, type Transform } from './model'
+import { digitalLayer, validDigital, type DigitalStyle } from './digital'
 
 const PROJECT_VERSION = 1
 const projectImages = new WeakMap<HTMLImageElement, string>()
@@ -23,6 +24,7 @@ interface SavedLayer {
   transform: Transform
   dial?: DialStyle
   data?: DataStyle
+  digital?: DigitalStyle
   libraries: Record<string, SavedLibrary>
 }
 
@@ -101,6 +103,7 @@ function serializeProject(layers: Layer[], fontOptions: FontOption[], name?: str
       transform: layer.transform,
       dial: layer.dial,
       data: layer.data,
+      digital: layer.digital,
       libraries,
     }
   })
@@ -171,11 +174,15 @@ function readProject(raw: string, baseLayers: Layer[], canvas: Pair): ProjectFil
     throw new Error('Formato de proyecto no compatible (se esperaba version: ' + PROJECT_VERSION + ').')
   }
   const baseById = new Map(baseLayers.map(layer => [layer.id, layer]))
+  baseById.set('digital', digitalLayer(canvas))
   const seen = new Set<string>()
   for (const saved of parsed.layers) {
     const base = isRecord(saved) ? baseById.get(saved.id as LayerId) : undefined
     if (!base || seen.has(base.id)) throw new Error('El proyecto tiene una capa desconocida o duplicada.')
     seen.add(base.id)
+    if (base.id === 'digital' && !validDigital(saved.digital, canvas)) {
+      throw new Error('Los ajustes de la hora digital no caben en el lienzo.')
+    }
     const fitsCanvas = (size: unknown) => isSize(size) && size.every((part, index) => part <= canvas[index])
     if ((saved.size !== undefined && !fitsCanvas(saved.size)) ||
         (saved.transform !== undefined && !isTransform(saved.transform))) {
@@ -205,6 +212,9 @@ function readProject(raw: string, baseLayers: Layer[], canvas: Pair): ProjectFil
         throw new Error('Ajuste de imagen inválido en ' + base.label + '.')
       }
     }
+  }
+  if (seen.has('digital') && [...seen].some(id => !['background', 'digital', 'data'].includes(id))) {
+    throw new Error('Este perfil experimental admite Fondo, Hora digital y Datos.')
   }
   if (parsed.fonts !== undefined && (!Array.isArray(parsed.fonts) || parsed.fonts.some(font =>
       !isRecord(font) || typeof font.family !== 'string' || !font.family ||
@@ -236,7 +246,11 @@ export async function parseProject(
   }
 
   const layers: Layer[] = []
-  for (const base of baseLayers) {
+  const templates = savedById.has('digital')
+    ? [baseLayers.find(layer => layer.id === 'background')!, digitalLayer(profile.canvas),
+      baseLayers.find(layer => layer.id === 'data')!]
+    : baseLayers
+  for (const base of templates) {
     const saved = savedById.get(base.id)
     if (!saved) {
       layers.push(base)
@@ -267,6 +281,7 @@ export async function parseProject(
       transform: saved.transform ?? base.transform,
       dial: saved.dial ? { ...base.dial, ...saved.dial } : base.dial,
       data: saved.data ? { ...base.data, ...saved.data } : base.data,
+      digital: base.digital ? saved.digital : undefined,
       libraries: Object.keys(libraries).length ? libraries : base.libraries,
     })
   }

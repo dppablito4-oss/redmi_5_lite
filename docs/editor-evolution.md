@@ -1,5 +1,11 @@
 # Evolución de Esfera Studio
 
+## 21 de diciembre de 2026 · Esferas digitales
+
+La rama `experimental/digital-watchfaces` parte de `d867c37`. El botón **Digital** crea una pestaña Núcleo con tres capas. La hora se puede arrastrar y editar en tres estilos. Las horas, los minutos y el separador admiten colores independientes. Se mantienen el flujo analógico y los archivos JSON anteriores.
+
+El perfil digital ya pasó la validación de escritorio con y sin indicadores. Falta la prueba en el reloj. La [guía de Núcleo](editor-digital.md) incluye las vistas previas, los comandos, las fuentes nativas, los resultados y los límites de esta rama.
+
 ## Inventario y auditoría inicial
 
 La rama de trabajo parte de `dc983f6`. La primera versión del editor ya tenía tres rutas de salida: JSON editable, ZIP de capas PNG o de FPRJ, y BIN validado. El ZIP de FPRJ contiene recursos y vistas previas; el JSON es el archivo que se reabre en Esfera Studio. La línea base pasó el build de frontend y registró 48 pruebas aprobadas y una omitida.
@@ -36,3 +42,4 @@ La rama de trabajo parte de `dc983f6`. La primera versión del editor ya tenía 
 
 - Persistencia separada del servidor, verificación de referencias, IDs estables, campos compartidos y opacidad rasterizada.
 - Numeración global y por hora, asignación por nombres del 1 al 12, e índices con ajustes e imágenes por posición.
+- Perfil digital experimental de una pantalla. El modo híbrido sigue pendiente.

@@ -4,6 +4,8 @@ Consulta inicial del 18 de diciembre de 2026. El hito de escritorio inicial cubr
 
 ## 1. Alcance y datos del dispositivo
 
+El [perfil digital experimental de Esfera Studio](editor-digital.md) usa una pantalla activa, dos listas de cifras nativas y un separador estático. El informe de la variante analógica no acredita una prueba física de Núcleo.
+
 Xiaomi documenta una pantalla AMOLED de 1,96 pulgadas, 410 × 502 píxeles, batería de 470 mAh y Bluetooth 5.3 [1]. El toolkit comunitario identifica DeviceType 3652, identificador `lchz.watch.n65bgl` y firmware de referencia 5.2.154 [4]. Estos últimos datos son hallazgos de terceros, no una especificación oficial universal: confirmar el firmware y perfil reales antes de compilar. No usar perfiles de Watch 5 ni Watch 5 Active. No asumir compatibilidad con Wear OS, Lua ni con emuladores de otro modelo.
 
 ## 2. Fuentes y dependencias

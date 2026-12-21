@@ -1,6 +1,8 @@
+import type { DigitalStyle } from './digital'
+
 export type Pair = [number, number]
 export type Rect = [number, number, number, number]
-export type LayerId = 'background' | 'ticks' | 'numbers' | 'letters' | 'data' | 'hour' | 'minute' | 'second' | 'center'
+export type LayerId = 'background' | 'ticks' | 'numbers' | 'letters' | 'data' | 'hour' | 'minute' | 'second' | 'center' | 'digital'
 export type Fit = 'contain' | 'cover' | 'stretch'
 export type Geometry = 'standard' | 'wide'
 export type DialShape = 'circle' | 'ellipse' | 'square'
@@ -32,6 +34,7 @@ export interface ComplicationsSpec {
 }
 
 export interface DataStyle {
+  bevel?: boolean
   aboveHands: boolean
   showPanels: boolean
   font: string
@@ -165,12 +168,14 @@ export interface Layer extends Omit<LayerDefinition, 'png'> {
   libraries: Record<string, Library>
   dial?: DialStyle
   data?: DataStyle
+  digital?: DigitalStyle
 }
 
 export const initialTime = '10:08:35'
 export const referenceTimes = ['00:00:00', '03:15:30', '06:30:45', initialTime]
 export const isHand = (id: LayerId) => id === 'hour' || id === 'minute' || id === 'second'
 export const isData = (id: LayerId) => id === 'data'
+export const isWidget = (id: LayerId) => isData(id) || id === 'digital'
 export const customSize = (id: LayerId) => isHand(id) || id === 'center'
 export interface FontOption {
   family: string

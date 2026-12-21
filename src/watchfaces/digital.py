@@ -1,0 +1,138 @@
+"""FPRJ and preview for the experimental one-screen digital profile."""
+
+from dataclasses import dataclass
+from datetime import time
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+from PIL import Image, ImageChops
+
+from .assets import CANVAS, THUMBNAIL, read_png
+from .complications import LISTS, has_complications, render_data, write_widgets
+from .preview import PREVIEW_TIMES
+from .project import DEVICE_TYPE, shape
+
+COLON_WIDTH = 24
+THUMBNAIL_COLORS = 32
+CLOCK_SOURCES = ("0811", "1011")
+CLOCK_DIGITS = tuple(tuple(f"{part}-{i}.png" for i in range(10)) for part in ("hour", "minute"))
+
+
+@dataclass(frozen=True)
+class DigitalGeometry:
+    x: int
+    y: int
+    width: int
+    height: int
+
+    def __post_init__(self):
+        if not all(type(value) is int for value in (self.x, self.y, self.width, self.height)):
+            raise ValueError("La posición y el tamaño de la hora digital deben ser enteros.")
+        if not (24 <= self.width <= 64 and 40 <= self.height <= 132
+                and 0 <= self.x <= CANVAS[0] - 4 * self.width - COLON_WIDTH
+                and 0 <= self.y <= CANVAS[1] - self.height):
+            raise ValueError("La hora digital no cabe en el perfil experimental de 410 × 502.")
+
+    @property
+    def minute_x(self) -> int:
+        return self.x + 2 * self.width + COLON_WIDTH
+
+    def glyph_sizes(self) -> dict[str, tuple[int, int]]:
+        sizes = {name: (self.width, self.height) for names in CLOCK_DIGITS for name in names}
+        sizes["colon.png"] = (COLON_WIDTH, self.height)
+        return sizes
+
+
+def is_digital_project(root: ET.Element) -> bool:
+    return root.find("Screen/Widget[@Name='DigitalHours']") is not None
+
+
+def digital_xml(face_id: str, title: str, geometry: DigitalGeometry, complications: bool) -> ET.Element:
+    if not isinstance(face_id, str) or len(face_id) != 9 or not face_id.isascii() or not face_id.isdecimal():
+        raise ValueError("El ID de este proyecto debe tener nueve dígitos ASCII.")
+    if not isinstance(title, str) or not 1 <= len(title) <= 23 or not title.isascii() or not title.isprintable():
+        raise ValueError("El título nativo admite entre 1 y 23 caracteres ASCII imprimibles.")
+    x, y, width, height = geometry.x, geometry.y, geometry.width, geometry.height
+    root = ET.Element("FaceProject", DeviceType=DEVICE_TYPE, Id=face_id)
+    screen = ET.SubElement(root, "Screen", Title=title, Bitmap="thumbnail.png")
+    ET.SubElement(screen, "Widget", shape("30", "Background", (0, 0), CANVAS), Bitmap="background.png")
+    for name, left, source, glyphs in zip(("DigitalHours", "DigitalMinutes"), (x, geometry.minute_x),
+                                         CLOCK_SOURCES, CLOCK_DIGITS, strict=True):
+        ET.SubElement(screen, "Widget", shape("32", name, (left, y), (width, height)),
+                      Value_Src=source, Digits="2", Alignment="0", Spacing="0", Blanking="0",
+                      BitmapList="|".join((*glyphs, glyphs[0])))
+    ET.SubElement(screen, "Widget", shape("30", "DigitalColon", (x + 2 * width, y), (COLON_WIDTH, height)),
+                  Bitmap="colon.png")
+    if complications:
+        write_widgets(screen)
+    return root
+
+
+def render_digital(images: Path, geometry: DigitalGeometry, at: time, complications: bool) -> Image.Image:
+    image = read_png(images / "background.png")
+    for number, left, digit_names in zip((at.hour, at.minute), (geometry.x, geometry.minute_x),
+                                        CLOCK_DIGITS, strict=True):
+        for i, digit in enumerate(f"{number:02d}"):
+            image.alpha_composite(read_png(images / digit_names[int(digit)]), (left + i * geometry.width, geometry.y))
+    image.alpha_composite(read_png(images / "colon.png"), (geometry.x + 2 * geometry.width, geometry.y))
+    if complications:
+        render_data(image, images)
+    return image
+
+
+def digital_thumbnail(frame: Image.Image, colors: int = THUMBNAIL_COLORS) -> Image.Image:
+    return frame.resize(THUMBNAIL, Image.Resampling.LANCZOS).convert("RGB").quantize(colors).convert("RGBA")
+
+
+def write_digital_project(directory: Path, face_id: str, title: str, geometry: DigitalGeometry,
+                          complications: bool = False) -> Path:
+    root = digital_xml(face_id, title, geometry, complications)
+    images = directory / "images"
+    previews = directory / "previews"
+    previews.mkdir()
+    for at in PREVIEW_TIMES:
+        render_digital(images, geometry, at, complications).save(previews / f"{at:%H%M%S}.png")
+    digital_thumbnail(render_digital(images, geometry, PREVIEW_TIMES[-1], complications)).save(images / "thumbnail.png")
+    path = directory / "digital.fprj"
+    ET.indent(root)
+    ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+    validate_digital_project(path, root, previews=True)
+    return path
+
+
+def validate_digital_project(path: Path, root: ET.Element, *, previews: bool = False) -> str:
+    hours = root.find("Screen/Widget[@Name='DigitalHours']")
+    if hours is None:
+        raise ValueError("Falta el descriptor de horas digitales.")
+    try:
+        geometry = DigitalGeometry(*(int(hours.attrib[key]) for key in ("X", "Y", "Width", "Height")))
+    except (KeyError, ValueError) as error:
+        raise ValueError("Geometría de hora digital inválida.") from error
+    title, face_id = root.find("Screen").get("Title"), root.get("Id", "")
+    complications = has_complications(root)
+    expected = digital_xml(face_id, title, geometry, complications)
+    if [(el.tag, el.attrib, len(el)) for el in root.iter()] != [
+            (el.tag, el.attrib, len(el)) for el in expected.iter()]:
+        raise ValueError("El FPRJ no coincide con el perfil digital experimental.")
+    images = path.parent / "images"
+    glyphs = geometry.glyph_sizes()
+    if complications:
+        glyphs.update((name, size) for size, names in LISTS for name in names)
+    for name, size in glyphs.items():
+        image = read_png(images / name)
+        alpha = image.getchannel("A").getextrema()
+        if image.size != size or alpha[0] != 0 or alpha[1] == 0:
+            raise ValueError(f"{name}: dimensiones o transparencia incorrectas.")
+    background = read_png(images / "background.png")
+    thumbnail = read_png(images / "thumbnail.png")
+    if (background.size != CANVAS or thumbnail.size != THUMBNAIL
+            or background.getchannel("A").getextrema() != (255, 255)
+            or thumbnail.getchannel("A").getextrema() != (255, 255) or thumbnail.getcolors(256) is None):
+        raise ValueError("Fondo o miniatura incorrectos para el perfil digital.")
+    if previews:
+        for at in PREVIEW_TIMES:
+            actual = read_png(path.parent / "previews" / f"{at:%H%M%S}.png")
+            expected = render_digital(images, geometry, at, complications)
+            if actual.size != CANVAS or ImageChops.difference(actual, expected).getbbox(alpha_only=False):
+                raise ValueError(f"La vista previa digital {at} difiere de los glifos del proyecto.")
+    return face_id

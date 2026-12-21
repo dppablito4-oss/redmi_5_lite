@@ -2,18 +2,20 @@ import json
 from pathlib import Path
 import shutil
 import struct
+from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 import zlib
 
 from PIL import Image
 
-from .assets import face_geometry, make_assets, read_png
-from .binary import ID_FIELD, TITLE_FIELD, inspect_layout, load_toolkit, verify_pixels
+from .assets import THUMBNAIL, face_geometry, make_assets, read_png
+from .binary import ID_FIELD, TITLE_FIELD, TOOLKIT_SHA256, inspect_layout, load_toolkit, verify_pixels
 from .build import check_compiler_tools, compile_face, sha256
 from .complications import LISTS, SOURCES, data_over_hands, has_complications
-from .preview import write_previews
+from .digital import CLOCK_SOURCES, THUMBNAIL_COLORS, digital_thumbnail, is_digital_project, validate_digital_project
+from .preview import PREVIEW_TIMES, write_previews
 from .project import NATIVE_TITLE, project_xml, uses_wide_hands, write_project
-from .validate import validate_previews
+from .validate import validate_previews, validate_project
 
 
 INDEXED = b"\x10\x00\x00\x00"
@@ -175,9 +177,9 @@ def encode_image_list(images: Path, size, names, toolkit) -> bytes:
     return header + struct.pack(f"<{len(blocks)}I", *sizes) + b"".join(blocks)
 
 
-def verify_image_lists(data: bytes, desc, images: Path, toolkit) -> None:
+def verify_image_lists(data: bytes, desc, images: Path, toolkit, lists=LISTS) -> None:
     records = [record for record in desc.records if record.section_idx == 3]
-    for record, (size, names) in zip(records, LISTS, strict=True):
+    for record, (size, names) in zip(records, lists, strict=True):
         at = record.doff
         if data[at + 1] != len(names) or struct.unpack_from("<HH", data, at + 4) != size:
             raise ValueError("Dimensiones o cantidad de imágenes incorrectas en el indicador")
@@ -220,7 +222,10 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
                  wine: Path | None = None, launcher: Path | None = None, *,
                  source_images: Path | None = None, title: str | None = None,
                  thumbnail_colors: int = 256, complications: bool = False,
-                 data_above_hands: bool = False, wide_hands: bool = False) -> Path:
+                 data_above_hands: bool = False, wide_hands: bool = False,
+                 digital_project: Path | None = None) -> Path:
+    if digital_project is not None:
+        return build_digital(compiler, toolkit_dir, output, face_id, digital_project, wine, launcher)
     if not 1 <= thumbnail_colors <= 256:
         raise ValueError("La miniatura admite entre 1 y 256 colores")
     project_xml(face_id, native=True, title=title, complications=complications,
@@ -298,4 +303,139 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
         validation["complication_sources"] = list(SOURCES)
         validation["data_above_hands"] = data_above_hands
     (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def digital_resources(screen: ET.Element, images: Path):
+    singles = {}
+    lists = {}
+    for widget in screen.findall("Widget"):
+        if "Bitmap" in widget.attrib:
+            name = widget.attrib["Bitmap"]
+            singles[name] = read_png(images / name)
+        elif widget.attrib["BitmapList"] not in lists:
+            names = widget.attrib["BitmapList"]
+            files = tuple(name.rsplit(":", 1)[-1] for name in names.split("|"))
+            lists[names] = (read_png(images / files[0]).size, files)
+    return singles, lists
+
+
+def verify_digital(path: Path, project: Path, toolkit) -> None:
+    face_id = validate_project(project)
+    toolkit.verify_bin(path)
+    data = path.read_bytes()
+    desc = toolkit._parse_bin_descriptors(data)
+    screen = ET.parse(project).getroot().find("Screen")
+    if (desc.screen_count != 1 or desc.preview_dims != THUMBNAIL
+            or desc.preview_span[1] - desc.preview_span[0] > 65536
+            or data[ID_FIELD].split(b"\0", 1)[0] != face_id.encode()
+            or data[TITLE_FIELD].split(b"\0", 1)[0] != screen.get("Title").encode()):
+        raise ValueError("Cabecera o miniatura incorrecta para el BIN digital.")
+    widgets = screen.findall("Widget")
+    layers = [record for record in desc.records if record.section_idx == 0]
+    singles = [record for record in desc.records if record.section_idx == 2]
+    lists = [record for record in desc.records if record.section_idx == 3]
+    pointers = [record for record in desc.records if record.section_idx == 7]
+    images = project.parent / "images"
+    single_images, image_lists = digital_resources(screen, images)
+    single_names, list_names = list(single_images), list(image_lists)
+    if (len(desc.records) != len(layers) + len(singles) + len(lists) + len(pointers)
+            or len(layers) != len(widgets) or len(singles) != len(single_names) or len(lists) != len(list_names)
+            or len(pointers) != len(widgets) - len(single_names)):
+        raise ValueError("La estructura compilada no coincide con el FPRJ digital.")
+    for record, image in zip(singles, single_images.values(), strict=True):
+        if IMAGE_HEADER.unpack_from(data, record.doff) != (COMPRESSED, *image.size, record.dsz - IMAGE_HEADER.size):
+            raise ValueError("Cabecera de imagen digital incorrecta.")
+        verify_pixels(data[record.doff + IMAGE_HEADER.size:record.doff + record.dsz], image, toolkit)
+    preview_start, preview_end = desc.preview_span
+    verify_pixels(data[preview_start + IMAGE_HEADER.size:preview_end], read_png(images / "thumbnail.png"), toolkit)
+    verify_image_lists(data, desc, images, toolkit, image_lists.values())
+    dynamic = iter(pointers)
+    for widget, layer in zip(widgets, layers, strict=True):
+        x, y = int(widget.get("X")), int(widget.get("Y"))
+        bitmap = widget.get("Bitmap")
+        if bitmap is not None:
+            ref = singles[single_names.index(bitmap)].rid
+        else:
+            pointer = next(dynamic)
+            ref = pointer.rid
+            source = widget.get("Value_Src") or widget.get("Index_Src")
+            image_list = lists[list_names.index(widget.get("BitmapList"))]
+            if (pointer.dsz != (20 if widget.get("Shape") == "32" else 44)
+                    or data[pointer.doff:pointer.doff + 2] != bytes.fromhex(source.zfill(4))
+                    or struct.unpack_from("<I", data, pointer.doff + 8)[0] != image_list.rid):
+                raise ValueError(f"Fuente o lista incorrecta para {widget.get('Name')}.")
+            if widget.get("Shape") == "32":
+                if data[pointer.doff + 2] != int(widget.get("Digits")):
+                    raise ValueError("Cantidad incorrecta de cifras digitales.")
+                if widget.get("Alignment") == "1":
+                    x += int(widget.get("Width")) // 2
+        if layer.dsz != 16 or struct.unpack_from("<IHH", data, layer.doff) != (ref, x, y):
+            raise ValueError(f"Posición o referencia incorrecta para {widget.get('Name')}.")
+
+
+def build_digital(compiler: Path, toolkit_dir: Path, output: Path, face_id: str, source: Path,
+                  wine: Path | None, launcher: Path | None) -> Path:
+    root = ET.parse(source).getroot()
+    if not is_digital_project(root) or validate_project(source) != face_id:
+        raise ValueError("El ID no coincide con el proyecto digital.")
+    validate_digital_project(source, root, previews=True)
+    if any(output.resolve().is_relative_to((source.parent / folder).resolve()) for folder in ("images", "previews")):
+        raise ValueError("El directorio de salida debe estar fuera de images/ y previews/.")
+    check_compiler_tools(compiler, wine, launcher)
+    toolkit = load_toolkit(toolkit_dir)
+    output.mkdir(parents=True, exist_ok=False)
+    project = output / "project" / source.name
+    project.parent.mkdir()
+    shutil.copy2(source, project)
+    shutil.copytree(source.parent / "images", project.parent / "images")
+    shutil.copytree(source.parent / "previews", project.parent / "previews")
+    frame = read_png(project.parent / "previews" / f"{PREVIEW_TIMES[-1]:%H%M%S}.png")
+    for colors in (THUMBNAIL_COLORS, 16, 8, 4, 2):
+        thumbnail = digital_thumbnail(frame, colors)
+        block = toolkit._pad4_block(toolkit.encode_4c18_block(thumbnail))
+        if len(block) + IMAGE_HEADER.size <= 65536:
+            thumbnail.save(project.parent / "images" / "thumbnail.png")
+            break
+    else:
+        raise ValueError("La miniatura digital no cabe en el límite del selector.")
+    raw_path = compile_face(project, compiler, output / "compiled", wine, launcher)
+    raw = raw_path.read_bytes()
+    before = toolkit._parse_bin_descriptors(raw)
+    # EasyFace may mix indexed and true-color blocks. Re-encode each from its
+    # original PNG, just like the native data widgets, for exact pixel checks.
+    images = project.parent / "images"
+    singles, lists = digital_resources(root.find("Screen"), images)
+    replacements = {before.preview_off: IMAGE_HEADER.pack(COMPRESSED, *THUMBNAIL, len(block)) + block}
+    single_records = [r for r in before.records if r.section_idx == 2]
+    list_records = [r for r in before.records if r.section_idx == 3]
+    for record, image in zip(single_records, singles.values(), strict=True):
+        encoded = toolkit._pad4_block(toolkit.encode_4c18_block(image))
+        replacements[record.doff] = IMAGE_HEADER.pack(COMPRESSED, *image.size, len(encoded)) + encoded
+    for record, (size, names) in zip(list_records, lists.values(), strict=True):
+        replacements[record.doff] = encode_image_list(images, size, names, toolkit)
+    normalized = bytearray(raw)
+    normalized[ID_FIELD] = face_id.encode().ljust(ID_FIELD.stop - ID_FIELD.start, b"\0")
+    path = output / "digital.bin"
+    with TemporaryDirectory(dir=output) as temp:
+        temporary = Path(temp)
+        candidate = temporary / path.name
+        candidate.write_bytes(replace_blocks(bytes(normalized), before, replacements))
+        verify_digital(candidate, project, toolkit)
+        final = candidate.read_bytes()
+        after = toolkit._parse_bin_descriptors(final)
+        for old, new in zip(before.records, after.records, strict=True):
+            if (old.rid, old.flg) != (new.rid, new.flg):
+                raise ValueError("Cambió la identidad de un recurso digital compilado.")
+            if old.section_idx in (0, 7) and raw[old.doff:old.doff + old.dsz] != final[new.doff:new.doff + new.dsz]:
+                raise ValueError("Cambió un descriptor de datos digitales.")
+        validation = {
+            "status": "VALIDATION_OK", "profile": "Redmi Watch 5 Lite / 3652 / digital experimental",
+            "id": face_id, "size": len(final), "sha256": sha256(candidate), "raw_sha256": sha256(raw_path),
+            "toolkit_sha256": TOOLKIT_SHA256, "clock_sources": list(CLOCK_SOURCES), "thumbnail_colors": colors,
+            "device_tested": False, "codec": "4c182000", "title": root.find("Screen").get("Title"),
+            "complication_sources": list(SOURCES) if has_complications(root) else [],
+        }
+        (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n", encoding="utf-8")
+        candidate.replace(path)
     return path
