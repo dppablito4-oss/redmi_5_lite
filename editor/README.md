@@ -1,5 +1,7 @@
 # Esfera Studio
 
+Para crear o usar el **instalador y el portable para Windows**, consulta la [guía de escritorio](../docs/editor-desktop.md). Las rutas `out/editor-projects/` y `out/editor-builds/` descritas aquí corresponden al servidor de desarrollo.
+
 > [!NOTE]
 > **Editor visual local.** Esfera Studio forma parte del repositorio junto al flujo CLI en Python. Opera solo en `127.0.0.1`, guarda pestañas en `out/editor-projects/` y usa el pipeline local real `build_native` (EasyFace 4.51 + toolkit fijado) para generar `PROJECT_OK` (FPRJ) o `VALIDATION_OK` (`.bin`, logs y `validation.json` en `out/editor-builds/`). La instalación en el reloj y `DEVICE_TESTED` siguen bajo control del propietario; ver [AGENTS.md](../AGENTS.md).
 

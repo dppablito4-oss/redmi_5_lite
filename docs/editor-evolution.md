@@ -1,5 +1,9 @@
 # Evolución de Esfera Studio
 
+## 21 de diciembre de 2026 · Aplicación de escritorio
+
+La rama `experimental/desktop-pywebview` parte de `60436a0` e incluye Núcleo. La [guía de Windows](editor-desktop.md) explica el empaquetado local con PyInstaller e Inno Setup, las rutas instaladas y portables, la copia inicial de proyectos y el enlace a las herramientas de compilación. El frontend comparte el mismo código con el navegador. El cierre de la ventana espera el autoguardado y permite cancelar ante un conflicto.
+
 ## 21 de diciembre de 2026 · Esferas digitales
 
 La rama `experimental/digital-watchfaces` parte de `d867c37`. El botón **Digital** crea una pestaña Núcleo con tres capas. La hora se puede arrastrar y editar en tres estilos. Las horas, los minutos y el separador admiten colores independientes. Se mantienen el flujo analógico y los archivos JSON anteriores.

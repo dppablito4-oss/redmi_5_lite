@@ -1,0 +1,16 @@
+# Python 3.12 x64, Windows. Install after the main project.
+pywebview==6.2.1
+pythonnet==3.2.1
+clr_loader==0.3.1
+cffi==2.1.1
+pycparser==3.12
+typing_extensions==4.16.0
+proxy_tools==0.1.0
+bottle==0.13.5
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+altgraph==0.17.5
+packaging==26.4
+pefile==2024.8.26
+pywin32-ctypes==0.2.3
+setuptools==84.2.1

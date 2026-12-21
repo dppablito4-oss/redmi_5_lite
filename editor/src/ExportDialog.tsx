@@ -74,8 +74,8 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       dialog.current?.close()
       onSuccess(mode === 'bin'
-        ? 'VALIDATION_OK · BIN descargado' + (sha ? ' · SHA-256 ' + sha.slice(0, 12) : '')
-        : mode === 'project' ? 'PROJECT_OK · FPRJ descargado' : 'Capas PNG descargadas')
+        ? 'VALIDATION_OK · BIN preparado' + (sha ? ' · SHA-256 ' + sha.slice(0, 12) : '')
+        : mode === 'project' ? 'PROJECT_OK · FPRJ preparado' : 'Capas PNG preparadas')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No se pudo preparar la descarga.')
     } finally {
@@ -124,7 +124,8 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
           </p>
           <p className="export-advice">
             {mode === 'bin'
-              ? 'Compila y valida el BIN localmente. Los logs y validation.json se guardan en out/editor-builds/.'
+              ? window.pywebview ? 'Consulta los registros y validation.json en Ajustes de escritorio → Abrir carpeta de datos → compilaciones.'
+                : 'Compila y valida el BIN localmente. Los logs y validation.json se guardan en out/editor-builds/.'
               : clock ? 'El proyecto contiene los glifos editables y sus fuentes de hora y minuto.'
                 : 'El FPRJ comprueba que todo el arte cabe en este perfil. Las marcas, números y letras se integran al fondo.'}
           </p>

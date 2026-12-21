@@ -1,9 +1,11 @@
 import { ArrowDownToLine, Eye, EyeOff, FilePlus2, FolderOpen, ImagePlus, Layers3, Redo2, Save, Sparkles, Undo2, Watch, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { measurePureBlack, sprite, type EditTool } from './canvas'
 import { dataPreviewSprite } from './data'
 import { createDigitalLayers, validDigital, type DigitalStyle } from './digital'
 import { ExportDialog } from './ExportDialog'
+import { DesktopSettings } from './DesktopSettings'
 import { Inspector, type InspectorTab } from './Inspector'
 import { Stage } from './Stage'
 import { activeArt, asciiTitle, checkedResponse, createBlankLayers, customSize, decodeImage, defaultTransform,
@@ -115,6 +117,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const [closedTabs, setClosedTabs] = useState(() => initialTabs.filter(tab => tab.closed))
   const closedTabsRef = useRef(closedTabs)
   const writeQueue = useRef(Promise.resolve())
+  const lastWriteFailed = useRef(false)
+  const [compiler, setCompiler] = useState(profile.compiler)
   const projectRevisions = useRef(new Map(initialTabs.flatMap(tab => tab.etag ? [[tab.id, tab.etag]] : [])))
   const workspaceVersion = useRef(initialWorkspace)
   const workspaceBaseline = useRef<WorkspaceIndex>({
@@ -264,6 +268,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       } catch (reason) {
         failure ||= reason instanceof Error ? reason.message : 'No se pudieron guardar las pestañas.'
       }
+      lastWriteFailed.current = Boolean(failure)
       setSaveError(failure)
       const pending = [...dirtyTabsRef.current.keys()].some(id => !conflicts.current.has(id))
       setSaveState(failure ? 'error' : pending ? 'saving' : conflicts.current.size ? 'conflict' : 'saved')
@@ -290,6 +295,25 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   }, [])
 
   useEffect(() => {
+    window.esferaClose = async () => {
+      if (busy.current || dialog.current?.querySelector('fieldset:disabled')) {
+        setNotice({ text: 'Espera a que termine la operación antes de cerrar.', error: true })
+        return 'busy'
+      }
+      // Number inputs commit and clamp their draft on blur. Finish that React
+      // update before taking the snapshot that will be written on close.
+      flushSync(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      })
+      document.body.inert = true
+      try {
+        await flushDirty()
+        if (!lastWriteFailed.current && !dirtyTabsRef.current.size) return 'ready'
+        return 'blocked'
+      } finally {
+        document.body.inert = false
+      }
+    }
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!dirtyTabsRef.current.size) return
       event.preventDefault()
@@ -301,6 +325,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     window.addEventListener('beforeunload', onBeforeUnload)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
+      delete window.esferaClose
       window.removeEventListener('beforeunload', onBeforeUnload)
       document.removeEventListener('visibilitychange', onVisibility)
       window.clearTimeout(saveTimerRef.current)
@@ -756,7 +781,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       void flushDirty()
-      setNotice({ text: 'Respaldo descargado: ' + filename, error: false })
+      setNotice({ text: (window.pywebview ? 'Respaldo preparado: ' : 'Respaldo descargado: ') + filename, error: false })
     } catch (reason) {
       setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo guardar el proyecto.', error: true })
     }
@@ -800,6 +825,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       </div>
       <span className="device-profile"><Watch size={14} /> Redmi Watch 5 Lite</span>
       <div className="header-actions">
+        <DesktopSettings onCompiler={setCompiler} />
         <button className="icon-button" type="button" aria-label="Deshacer" title="Deshacer (Ctrl+Z)"
           disabled={!activeTab.past.length || uploading} onClick={undo}><Undo2 size={17} /></button>
         <button className="icon-button" type="button" aria-label="Rehacer" title="Rehacer (Ctrl+Y)"
@@ -955,7 +981,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         <span className="black-reading"><i aria-hidden="true" /> Negro puro <strong>{pureBlack.toFixed(1)} %</strong></span>
       </span>
     </footer>
-    <ExportDialog key={activeTab.id} profile={profile} layers={layers} dialog={dialog} blocked={uploading}
+    <ExportDialog key={activeTab.id} profile={{ ...profile, compiler }} layers={layers} dialog={dialog} blocked={uploading}
       pureBlack={pureBlack} defaultTitle={asciiTitle(activeTab.name)}
       onSuccess={text => setNotice({ text, error: false })} />
   </div>
