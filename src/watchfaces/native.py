@@ -321,11 +321,16 @@ def digital_resources(screen: ET.Element, images: Path):
 
 
 def verify_digital(path: Path, project: Path, toolkit) -> None:
+    root = ET.parse(project).getroot()
+    if not is_digital_project(root):
+        raise ValueError("El FPRJ no coincide con el perfil digital experimental.")
     face_id = validate_project(project)
     toolkit.verify_bin(path)
     data = path.read_bytes()
     desc = toolkit._parse_bin_descriptors(data)
-    screen = ET.parse(project).getroot().find("Screen")
+    if any(not 0 <= span.start < span.end <= len(data) for span in desc.spans):
+        raise ValueError("Bloque fuera de los límites del BIN digital.")
+    screen = root.find("Screen")
     if (desc.screen_count != 1 or desc.preview_dims != THUMBNAIL
             or desc.preview_span[1] - desc.preview_span[0] > 65536
             or data[ID_FIELD].split(b"\0", 1)[0] != face_id.encode()
@@ -429,13 +434,13 @@ def build_digital(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
                 raise ValueError("Cambió la identidad de un recurso digital compilado.")
             if old.section_idx in (0, 7) and raw[old.doff:old.doff + old.dsz] != final[new.doff:new.doff + new.dsz]:
                 raise ValueError("Cambió un descriptor de datos digitales.")
+        candidate.replace(path)
         validation = {
             "status": "VALIDATION_OK", "profile": "Redmi Watch 5 Lite / 3652 / digital experimental",
-            "id": face_id, "size": len(final), "sha256": sha256(candidate), "raw_sha256": sha256(raw_path),
+            "id": face_id, "size": len(final), "sha256": sha256(path), "raw_sha256": sha256(raw_path),
             "toolkit_sha256": TOOLKIT_SHA256, "clock_sources": list(CLOCK_SOURCES), "thumbnail_colors": colors,
             "device_tested": False, "codec": "4c182000", "title": root.find("Screen").get("Title"),
             "complication_sources": list(SOURCES) if has_complications(root) else [],
         }
         (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n", encoding="utf-8")
-        candidate.replace(path)
     return path

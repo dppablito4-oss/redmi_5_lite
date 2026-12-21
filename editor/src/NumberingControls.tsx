@@ -42,7 +42,13 @@ export function NumberingControls({ layer, hour, setHour, onDial, fonts, onImpor
   const image = activeArt(layer, 'hour-' + hour)
 
   function updateHour(change: HourOverride) {
-    onDial({ numbering: { ...numbering, hours: { ...hours, [hour]: { ...individual, ...change } } } })
+    const merged = Object.fromEntries(
+      Object.entries({ ...individual, ...change }).filter(([, value]) => value !== undefined),
+    ) as HourOverride
+    const nextHours = { ...hours }
+    if (Object.keys(merged).length) nextHours[hour] = merged
+    else delete nextHours[hour]
+    onDial({ numbering: { ...numbering, hours: nextHours } })
   }
 
   function resetHour() {

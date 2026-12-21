@@ -269,8 +269,15 @@ export async function parseProject(
   })
   const order = Array.from(savedById.keys())
   const art = [...templates.filter(item => decorative(item.id)), ...extras]
-  if (templates.every(item => savedById.has(item.id))) art.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
-  for (const base of [...art, ...templates.filter(item => !decorative(item.id))]) {
+  const orderedArt = order
+    .map(id => art.find(item => item.id === id))
+    .filter((item): item is Layer => Boolean(item))
+  for (const [defaultIndex, item] of art.entries()) {
+    if (!savedById.has(item.id)) {
+      orderedArt.splice(Math.min(defaultIndex, orderedArt.length), 0, item)
+    }
+  }
+  for (const base of [...orderedArt, ...templates.filter(item => !decorative(item.id))]) {
     const saved = savedById.get(base.id)
     if (!saved) {
       layers.push(base)
@@ -303,7 +310,7 @@ export async function parseProject(
       dial: saved.dial ? { ...base.dial, ...saved.dial } : base.dial,
       data: saved.data ? { ...base.data, ...saved.data } : base.data,
       digital: base.digital ? saved.digital : undefined,
-      libraries: Object.keys(libraries).length ? libraries : base.libraries,
+      libraries: saved.libraries !== undefined ? libraries : base.libraries,
     })
   }
   return { name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : undefined,

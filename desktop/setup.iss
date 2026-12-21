@@ -43,6 +43,10 @@ Name: "validador"; Description: "Validador BIN (descarga si falta)"; Types: full
 [Tasks]
 Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"
 
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\Licencias"
+
 [Files]
 Source: "{#Bundle}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

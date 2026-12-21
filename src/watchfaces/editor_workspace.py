@@ -2,8 +2,10 @@
 
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
+import tempfile
 import threading
 
 MAX_PROJECT_SAVE = 32 * 1024 * 1024
@@ -28,19 +30,31 @@ def _read_optional(path: Path) -> bytes | None:
 
 
 def valid_project_id(project_id: str) -> bool:
-    return bool(PROJECT_ID_RE.fullmatch(project_id))
+    return project_id != "workspace" and bool(PROJECT_ID_RE.fullmatch(project_id))
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_bytes(data)
-    tmp.replace(path)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            tmp.write(data)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def list_workspace(projects_dir: Path) -> tuple[dict, str]:
     with _WORKSPACE_LOCK:
-        raw_index = _read_optional(projects_dir / "workspace.json")
-        if not projects_dir.exists():
+        base = projects_dir.resolve()
+        raw_index = _read_optional(base / "workspace.json")
+        if not base.exists():
             return {"activeId": None, "tabs": []}, _revision(raw_index)
         tabs: list[dict[str, str | bool]] = []
         seen: set[str] = set()
@@ -62,18 +76,22 @@ def list_workspace(projects_dir: Path) -> tuple[dict, str]:
                         tab_id, tab_name = item.get("id"), item.get("name")
                         if not (isinstance(tab_id, str) and valid_project_id(tab_id)):
                             continue
-                        if tab_id in seen or not (projects_dir / f"{tab_id}.esfera.json").is_file():
+                        target = (base / f"{tab_id}.esfera.json").resolve()
+                        if tab_id in seen or not target.is_relative_to(base) or not target.is_file():
                             continue
                         name = tab_name.strip()[:60] if isinstance(tab_name, str) and tab_name.strip() else tab_id
                         tabs.append({"id": tab_id, "name": name, **({"closed": True} if item.get("closed") is True else {})})
                         seen.add(tab_id)
-        for path in sorted(projects_dir.glob("*.esfera.json")):
+        for path in sorted(base.glob("*.esfera.json")):
             tab_id = path.name.removesuffix(".esfera.json")
             if not valid_project_id(tab_id) or tab_id in seen:
                 continue
+            resolved = path.resolve()
+            if not resolved.is_relative_to(base) or not resolved.is_file():
+                continue
             name = tab_id
             try:
-                doc = json.loads(path.read_text(encoding="utf-8"))
+                doc = json.loads(resolved.read_text(encoding="utf-8"))
                 raw_name = doc.get("name") if isinstance(doc, dict) else None
                 if isinstance(raw_name, str) and raw_name.strip():
                     name = raw_name.strip()[:60]
@@ -125,11 +143,12 @@ def save_workspace(projects_dir: Path, payload: dict, expected_revision: str) ->
 def read_saved_project(projects_dir: Path, project_id: str) -> tuple[bytes, str]:
     if not valid_project_id(project_id):
         raise ValueError("ID de proyecto inválido.")
-    base = projects_dir.resolve()
-    path = (base / f"{project_id}.esfera.json").resolve()
-    if not path.is_relative_to(base) or not path.is_file():
-        raise FileNotFoundError("Proyecto no encontrado.")
-    data = path.read_bytes()
+    with _WORKSPACE_LOCK:
+        base = projects_dir.resolve()
+        path = (base / f"{project_id}.esfera.json").resolve()
+        if not path.is_relative_to(base) or not path.is_file():
+            raise FileNotFoundError("Proyecto no encontrado.")
+        data = path.read_bytes()
     return data, _revision(data)
 
 

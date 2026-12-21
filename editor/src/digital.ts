@@ -113,12 +113,15 @@ export function drawDigital(ctx: CanvasRenderingContext2D, style: DigitalStyle, 
 }
 
 export async function createDigitalLayers(profile: Profile): Promise<Layer[]> {
-  const canvas = createCanvas(...profile.canvas)
   const art = await decodeImage(new URL('./assets/nucleo.png', import.meta.url).href)
-  const ctx = canvas.getContext('2d')!
-  ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(art, 0, 0, ...profile.canvas)
-  const image = await decodeImage(canvas.toDataURL('image/png'))
+  let image = art
+  if (art.naturalWidth !== profile.canvas[0] || art.naturalHeight !== profile.canvas[1]) {
+    const canvas = createCanvas(...profile.canvas)
+    const ctx = canvas.getContext('2d')!
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(art, 0, 0, ...profile.canvas)
+    image = await decodeImage(canvas.toDataURL('image/png'))
+  }
   const data = createDataLayer(profile.canvas)
   data.visible = true
   data.data = { ...data.data!, valueColor: '#f1faff', labelColor: '#ffca71', panelFill: '#08090b',

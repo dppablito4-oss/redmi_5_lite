@@ -579,3 +579,148 @@ def test_workspace_http_round_trip_and_security(tmp_path):
             assert json.loads(data) == {"activeId": None, "tabs": []}
         finally:
             server.shutdown()
+
+
+def test_compile_binary_rejects_invalid_id_and_title_before_creating_dirs(tmp_path, monkeypatch):
+    from watchfaces import editor as editor_module
+
+    builds_dir = tmp_path / "builds"
+    compiler = CompilerConfig(
+        compiler_dir=tmp_path / "easyface",
+        toolkit_dir=tmp_path / "toolkit",
+        builds_dir=builds_dir,
+    )
+    monkeypatch.setattr(editor_module, "compiler_status", lambda _cfg: {"available": True})
+    layers = {key: encoded(image) for key, image in example_images().items()}
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("ok", encoding="utf-8")
+
+    with EditorServer(0, dist, compiler, projects_dir=tmp_path / "projects") as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            for face_id, title in (
+                ("a\\..\\..\\escaped", "Orbita"),
+                ("bad/id", "Orbita"),
+                ("1234", "Orbita"),
+                ("746000123", "Órbita"),
+            ):
+                body = json.dumps({
+                    "mode": "bin",
+                    "geometry": "standard",
+                    "title": title,
+                    "faceId": face_id,
+                    "layers": layers,
+                }).encode("utf-8")
+                connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                connection.putrequest("POST", "/api/export", skip_host=True)
+                connection.putheader("Host", server.host)
+                connection.putheader("Content-Type", "application/json")
+                connection.putheader("Content-Length", str(len(body)))
+                connection.endheaders()
+                connection.send(body)
+                response = connection.getresponse()
+                response.read()
+                connection.close()
+                assert response.status == 422, (face_id, title, response.status)
+        finally:
+            server.shutdown()
+
+    assert not builds_dir.exists()
+    assert not any(p.name.startswith("escaped") for p in tmp_path.iterdir())
+
+
+def test_reserved_workspace_id_and_http_error_handling(tmp_path, monkeypatch):
+    from watchfaces import editor as editor_module
+    from watchfaces.editor_workspace import valid_project_id
+
+    assert not valid_project_id("workspace")
+    assert EditorServer.daemon_threads is True
+    assert EditorServer.block_on_close is False
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("ok", encoding="utf-8")
+    projects_dir = tmp_path / "projects"
+    projects_dir.mkdir()
+    (projects_dir / "workspace.esfera.json").write_text(
+        json.dumps({"version": 1, "name": "Collision", "layers": []}), encoding="utf-8"
+    )
+
+    with EditorServer(0, dist, projects_dir=projects_dir) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            def req(method: str, path: str, body: bytes | None = None, **headers: str):
+                connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                connection.putrequest(method, path, skip_host=True)
+                req_headers = {"Host": server.host, **headers}
+                if body is not None:
+                    req_headers.setdefault("Content-Type", "application/json")
+                    req_headers["Content-Length"] = str(len(body))
+                for name, value in req_headers.items():
+                    connection.putheader(name, value)
+                connection.endheaders()
+                if body is not None:
+                    connection.send(body)
+                response = connection.getresponse()
+                data = response.read()
+                connection.close()
+                return response.status, data
+
+            code, data = req("GET", "/api/projects")
+            assert code == 200
+            assert json.loads(data) == {"activeId": None, "tabs": []}
+            assert req("GET", "/api/projects/workspace")[0] == 400
+            assert req("DELETE", "/api/projects/workspace")[0] == 400
+            assert req("GET", "/api/projects", **{"Sec-Fetch-Site": "cross-site"})[0] == 403
+
+            code, data = req("POST", "/api/export", b"\xff")
+            assert code == 422
+            assert json.loads(data)["error"] == "La exportación no contiene un JSON válido."
+
+            def fail_delete(*_args):
+                raise PermissionError("locked")
+
+            monkeypatch.setattr(editor_module, "delete_saved_project", fail_delete)
+            code, data = req("DELETE", "/api/projects/tab-1")
+            assert code == 500
+            assert "error" in json.loads(data)
+        finally:
+            server.shutdown()
+
+
+def test_concurrent_workspace_reads_and_writes(tmp_path):
+    from watchfaces.editor_workspace import read_saved_project, write_saved_project
+
+    projects_dir = tmp_path / "projects"
+    initial = json.dumps({"version": 1, "name": "v0", "layers": []}).encode("utf-8")
+    _, rev = write_saved_project(projects_dir, "shared-1", initial, None)
+    errors: list[Exception] = []
+    lock = threading.Lock()
+    state = {"rev": rev, "n": 0}
+
+    def writer():
+        try:
+            for _ in range(15):
+                with lock:
+                    state["n"] += 1
+                    payload = json.dumps({"version": 1, "name": f"v{state['n']}", "layers": []}).encode("utf-8")
+                    _, state["rev"] = write_saved_project(projects_dir, "shared-1", payload, state["rev"])
+        except Exception as exc:
+            errors.append(exc)
+
+    def reader():
+        try:
+            for _ in range(30):
+                raw, _ = read_saved_project(projects_dir, "shared-1")
+                assert json.loads(raw)["version"] == 1
+        except Exception as exc:
+            errors.append(exc)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(writer), pool.submit(reader), pool.submit(reader), pool.submit(reader)]
+        for f in futures:
+            f.result()
+
+    assert not errors

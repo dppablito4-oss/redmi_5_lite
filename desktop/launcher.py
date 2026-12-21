@@ -66,20 +66,28 @@ class CloseGuard:
 
         try:
             self.window.evaluate_js("window.esferaClose?.() ?? Promise.resolve('ready')", received)
-            if finished.wait(20) and result[0] == "ready":
-                self.approved = True
-                self.window.destroy()
-                return
-            if result and result[0] == "busy":
-                return
-            if self.window.create_confirmation_dialog(
-                TITLE, "Quedan cambios sin guardar. ¿Cerrar y perder esos cambios? "
-                       "Pulsa Cancelar para volver al editor y guardar una copia."
-            ):
-                self.approved = True
-                self.window.destroy()
+            completed = finished.wait(20)
         except Exception:
-            logging.exception("No se pudo completar el cierre")
+            logging.exception("No se pudo consultar el guardado antes de cerrar")
+            completed = False
+        try:
+            if completed and result and result[0] == "ready":
+                self.approved = True
+                self.window.destroy()
+                return
+            if completed and result and result[0] == "busy":
+                return
+            try:
+                confirmed = self.window.create_confirmation_dialog(
+                    TITLE, "Quedan cambios sin guardar. ¿Cerrar y perder esos cambios? "
+                           "Pulsa Cancelar para volver al editor y guardar una copia."
+                )
+            except Exception:
+                logging.exception("No se pudo mostrar la confirmación de cierre")
+                confirmed = True
+            if confirmed:
+                self.approved = True
+                self.window.destroy()
         finally:
             self.pending.clear()
 
@@ -89,6 +97,7 @@ def run(data: Storage, dist: Path, check=False):
 
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.settings["ALLOW_FILE_URLS"] = False
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
     if not (dist / "index.html").is_file():
         raise FileNotFoundError("Falta la interfaz compilada de Esfera Studio.")
     tools = data.configured_tools()
@@ -131,7 +140,7 @@ def run(data: Storage, dist: Path, check=False):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            webview.start(func=smoke.execute if check else None, args=(window,) if check else None,
+            webview.start(func=smoke.execute if check else None, args=(window, guard) if check else None,
                           gui="edgechromium", private_mode=False, storage_path=str(data.root / "WebView2"),
                           localization={"windows.fileFilter.allFiles": "Todos los archivos"})
             if window.gui.renderer != "edgechromium":
@@ -142,7 +151,7 @@ def run(data: Storage, dist: Path, check=False):
                 smoke.verify()
         finally:
             server.shutdown()
-            thread.join()
+            thread.join(timeout=5)
 
 
 def main():
@@ -150,10 +159,12 @@ def main():
     frozen = getattr(sys, "frozen", False)
     base = Path(sys.executable).parent if frozen else Path(__file__).resolve().parents[1]
     dist = Path(sys._MEIPASS) / "editor" if frozen else base / "editor" / "dist"
-    data = storage_for(base, Path(os.environ["LOCALAPPDATA"]))
+    local_app_data = Path(os.environ["LOCALAPPDATA"]) if "LOCALAPPDATA" in os.environ else None
     check = "--autoprueba" in sys.argv
     installing = sys.argv[1:2] == ["--componentes"]
+    data = None
     try:
+        data = storage_for(base, local_app_data)
         data.root.mkdir(parents=True, exist_ok=True)
         if sys.stderr is None:
             sys.stderr = open(data.root / "prueba.log" if check else os.devnull, "a", encoding="utf-8", buffering=1)
@@ -172,7 +183,8 @@ def main():
     except Exception as error:
         logging.exception("Error al iniciar Esfera Studio")
         if not check and not installing:
-            ctypes.windll.user32.MessageBoxW(None, f"{error}\n\nDatos: {data.root}", TITLE, 0x10)
+            location = str(data.root) if data is not None else str(base)
+            ctypes.windll.user32.MessageBoxW(None, f"{error}\n\nDatos: {location}", TITLE, 0x10)
         return 1
     return 0
 

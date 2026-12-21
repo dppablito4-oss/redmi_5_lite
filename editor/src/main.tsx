@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/geist'
-import '@fontsource-variable/inter'
-import '@fontsource-variable/jetbrains-mono'
+import './fonts.css'
 import { reactor } from './presets'
 import { Editor, type InitialTab } from './Editor'
 import { checkedResponse, createDataLayer, fonts as builtInFonts, loadLayer, makeTabId,
@@ -27,7 +25,11 @@ function App() {
     fetch('/api/editor').then(checkedResponse).then(response => response.json())
       .then(async (profile: Profile) => {
         await document.fonts.load('600 24px "Geist Variable"')
-        await Promise.all(['800 28px "Inter Variable"', '600 18px "JetBrains Mono Variable"'].map(font => document.fonts.load(font)))
+        await Promise.all([
+          'italic 800 48px "Geist Variable"',
+          '800 28px "Inter Variable"',
+          '600 18px "JetBrains Mono Variable"',
+        ].map(font => document.fonts.load(font)))
         const sampleLayers = await Promise.all(profile.layers.map(loadLayer))
         const lettersIndex = sampleLayers.findIndex(layer => layer.id === 'letters')
         const dataLayer = createDataLayer(profile.canvas)
@@ -43,6 +45,10 @@ function App() {
           const listing = workspace.index
           activeId = listing.activeId
           for (const entry of listing.tabs ?? []) {
+            if (entry.closed) {
+              tabs.push({ id: entry.id, name: entry.name, layers: [], closed: true })
+              continue
+            }
             try {
               const { raw, etag } = await readProject(entry.id)
               const parsed = await parseProject(raw, sampleLayers, profile)

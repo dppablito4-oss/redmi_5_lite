@@ -1,6 +1,7 @@
 """Optional packaged WebView2 check. Uses a fresh workspace, never user documents."""
 import json
 from pathlib import Path
+import shutil
 from tempfile import mkdtemp
 import threading
 
@@ -12,7 +13,7 @@ class Smoke:
         self.error = "WebView2 no inició"
         self.result = None
 
-    def execute(self, window):
+    def execute(self, window, guard=None):
         done = threading.Event()
 
         def receive(result):
@@ -34,6 +35,8 @@ class Smoke:
             self.error = None
         except Exception as error:
             self.error = str(error)
+            if guard is not None:
+                guard.approved = True
         finally:
             window.destroy()
 
@@ -47,6 +50,7 @@ class Smoke:
         if clock["x"] != 72 or len(workspace["tabs"]) != 2 or self.result["portable"] != self.portable:
             raise RuntimeError("Fallo al guardar antes del cierre o al elegir el modo de almacenamiento")
         (self.folder / "resultado.json").write_text(json.dumps(self.result, indent=2), encoding="utf-8")
+        shutil.rmtree(self.folder / "WebView2", ignore_errors=True)
 
 
 CHECK = """

@@ -117,7 +117,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const [tabs, setTabs] = useState<TabDoc[]>(() => initialTabs.filter(tab => !tab.closed).map(tab => ({
     id: tab.id, name: tab.name, selected: 'background', past: [], present: tab.layers, future: [],
   })))
-  const [closedTabs, setClosedTabs] = useState(() => initialTabs.filter(tab => tab.closed))
+  const [closedTabs, setClosedTabs] = useState<{ id: string; name: string }[]>(() =>
+    initialTabs.filter(tab => tab.closed).map(({ id, name }) => ({ id, name })))
   const closedTabsRef = useRef(closedTabs)
   const writeQueue = useRef(Promise.resolve())
   const lastWriteFailed = useRef(false)
@@ -126,7 +127,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const workspaceVersion = useRef(initialWorkspace)
   const workspaceBaseline = useRef<WorkspaceIndex>({
     activeId: restored ? initialActiveId : null,
-    tabs: initialTabs.filter(tab => tab.etag).map(({ id, name, closed }) => ({ id, name, closed })),
+    tabs: initialTabs.filter(tab => tab.etag || tab.closed).map(({ id, name, closed }) => ({ id, name, closed })),
   })
   const conflicts = useRef(new Set<string>())
   const [activeTabId, setActiveTabId] = useState(initialActiveId)
@@ -200,6 +201,31 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     const urls = assetUrls.current
     return () => { for (const url of urls) URL.revokeObjectURL(url) }
   }, [])
+
+  useEffect(() => {
+    const urls = assetUrls.current
+    if (!urls.size) return
+    const referenced = new Set<string>()
+    for (const tab of tabs) {
+      for (const stack of [tab.past, [tab.present], tab.future]) {
+        for (const snapshot of stack) {
+          for (const layer of snapshot) {
+            for (const lib of Object.values(layer.libraries)) {
+              for (const art of lib.entries) {
+                if (art.image.src.startsWith('blob:')) referenced.add(art.image.src)
+              }
+            }
+          }
+        }
+      }
+    }
+    for (const url of Array.from(urls)) {
+      if (!referenced.has(url)) {
+        URL.revokeObjectURL(url)
+        urls.delete(url)
+      }
+    }
+  }, [tabs])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -354,50 +380,69 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   }, [flushDirty])
 
   const commitLayers = useCallback((update: (previous: Layer[]) => Layer[], coalesceKey?: string, tabId = activeTabIdRef.current) => {
-    setTabs(previousTabs => previousTabs.map(tab => {
-      if (tab.id !== tabId) return tab
-      const next = update(tab.present)
-      if (next === tab.present) return tab
-      const now = Date.now()
-      if (coalesceKey && coalesceRef.current.key === coalesceKey && now - coalesceRef.current.at < 600) {
-        coalesceRef.current.at = now
-        return { ...tab, present: next }
-      }
-      coalesceRef.current = { key: coalesceKey ?? '', at: now }
-      const past = tab.past.length >= MAX_HISTORY
-        ? [...tab.past.slice(tab.past.length - MAX_HISTORY + 1), tab.present]
-        : [...tab.past, tab.present]
-      return { ...tab, past, present: next, future: [] }
-    }))
+    const currentTab = tabsRef.current.find(tab => tab.id === tabId)
+    if (!currentTab || update(currentTab.present) === currentTab.present) return
+    setTabs(previousTabs => {
+      const nextTabs = previousTabs.map(tab => {
+        if (tab.id !== tabId) return tab
+        const next = update(tab.present)
+        if (next === tab.present) return tab
+        const now = Date.now()
+        if (coalesceKey && coalesceRef.current.key === coalesceKey && now - coalesceRef.current.at < 600) {
+          coalesceRef.current.at = now
+          return { ...tab, present: next }
+        }
+        coalesceRef.current = { key: coalesceKey ?? '', at: now }
+        const past = tab.past.length >= MAX_HISTORY
+          ? [...tab.past.slice(tab.past.length - MAX_HISTORY + 1), tab.present]
+          : [...tab.past, tab.present]
+        return { ...tab, past, present: next, future: [] }
+      })
+      tabsRef.current = nextTabs
+      return nextTabs
+    })
     scheduleSave(tabId)
   }, [scheduleSave])
 
   const undo = useCallback(() => {
     const tabId = activeTabIdRef.current
+    const currentTab = tabsRef.current.find(tab => tab.id === tabId)
+    if (!currentTab || !currentTab.past.length) return
     coalesceRef.current = { key: '', at: 0 }
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    setTabs(previousTabs => previousTabs.map(tab => {
-      if (tab.id !== tabId || !tab.past.length) return tab
-      const previous = tab.past[tab.past.length - 1]
-      return { ...tab, past: tab.past.slice(0, -1), present: previous, future: [tab.present, ...tab.future] }
-    }))
+    setTabs(previousTabs => {
+      const nextTabs = previousTabs.map(tab => {
+        if (tab.id !== tabId || !tab.past.length) return tab
+        const previous = tab.past[tab.past.length - 1]
+        return { ...tab, past: tab.past.slice(0, -1), present: previous, future: [tab.present, ...tab.future] }
+      })
+      tabsRef.current = nextTabs
+      return nextTabs
+    })
     scheduleSave(tabId)
   }, [scheduleSave])
 
   const redo = useCallback(() => {
     const tabId = activeTabIdRef.current
+    const currentTab = tabsRef.current.find(tab => tab.id === tabId)
+    if (!currentTab || !currentTab.future.length) return
     coalesceRef.current = { key: '', at: 0 }
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    setTabs(previousTabs => previousTabs.map(tab => {
-      if (tab.id !== tabId || !tab.future.length) return tab
-      const next = tab.future[0]
-      return { ...tab, past: [...tab.past, tab.present], present: next, future: tab.future.slice(1) }
-    }))
+    setTabs(previousTabs => {
+      const nextTabs = previousTabs.map(tab => {
+        if (tab.id !== tabId || !tab.future.length) return tab
+        const next = tab.future[0]
+        return { ...tab, past: [...tab.past, tab.present], present: next, future: tab.future.slice(1) }
+      })
+      tabsRef.current = nextTabs
+      return nextTabs
+    })
     scheduleSave(tabId)
   }, [scheduleSave])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (busy.current || document.querySelector('dialog[open]')) return
       if ((!event.ctrlKey && !event.metaKey) || event.altKey) return
       const target = event.target as HTMLElement | null
       if (target && (target.tagName === 'TEXTAREA' || (target.tagName === 'INPUT' && ['text', 'number', 'time', 'search'].includes((target as HTMLInputElement).type)))) {
@@ -427,7 +472,16 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   }
 
   function changeLayer(id: LayerId, update: (layer: Layer) => Layer, coalesceKey?: string, tabId?: string) {
-    commitLayers(previous => previous.map(layer => layer.id === id && !layer.locked ? update(layer) : layer), coalesceKey, tabId)
+    commitLayers(previous => {
+      let changed = false
+      const next = previous.map(layer => {
+        if (layer.id !== id || layer.locked) return layer
+        const updated = update(layer)
+        if (updated !== layer) changed = true
+        return updated
+      })
+      return changed ? next : previous
+    }, coalesceKey, tabId)
   }
 
   function removeVariant(slot: string, id: string) {
@@ -539,9 +593,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
 
   async function appendTab(name: string, present: Layer[], selected: LayerId = 'background') {
     const id = makeTabId()
-    tabsRef.current = [...tabsRef.current, { id, name, selected, present, past: [], future: [] }]
+    const added: TabDoc = { id, name, selected, present, past: [], future: [] }
+    setTabs(prev => {
+      const nextTabs = [...prev, added]
+      tabsRef.current = nextTabs
+      return nextTabs
+    })
     activeTabIdRef.current = id
-    setTabs(tabsRef.current)
     setActiveTabId(id)
     scheduleSave(id)
     await flushDirty()
@@ -582,10 +640,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         ...workspaceBaseline.current,
         tabs: workspaceBaseline.current.tabs.map(item => item.id === tab.id ? { ...item, name } : item),
       }
-      tabsRef.current = tabsRef.current.map(item => item.id === tab.id
-        ? { ...item, name, present: loaded.layers, past: [], future: [] }
-        : item)
-      setTabs(tabsRef.current)
+      setTabs(prev => {
+        const nextTabs = prev.map(item => item.id === tab.id
+          ? { ...item, name, present: loaded.layers, past: [], future: [] }
+          : item)
+        tabsRef.current = nextTabs
+        return nextTabs
+      })
       await flushDirty()
       setNotice({ text: 'Versión guardada cargada: ' + name, error: false })
     } catch (reason) {
@@ -633,19 +694,27 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         setNotice({ text: 'No se pudo guardar esta esfera. La pestaña sigue abierta.', error: true })
         return
       }
-      const closed = tabsRef.current.find(tab => tab.id === id)
-      if (!closed) return
-      const remaining = tabsRef.current.filter(tab => tab.id !== id)
-      if (replacement) {
-        remaining.push(replacement)
-        scheduleSave(replacement.id)
-      }
-      const nextActiveId = activeTabIdRef.current === id ? remaining[remaining.length - 1].id : activeTabIdRef.current
-      closedTabsRef.current = [...closedTabsRef.current, { id, name: closed.name, layers: closed.present, closed: true }]
+      let closedTab: TabDoc | undefined
+      let nextActiveId = activeTabIdRef.current
+      setTabs(prev => {
+        const target = prev.find(tab => tab.id === id)
+        if (!target) return prev
+        closedTab = target
+        const remaining = prev.filter(tab => tab.id !== id)
+        if (!remaining.length && replacement) {
+          remaining.push(replacement)
+          scheduleSave(replacement.id)
+        }
+        if (activeTabIdRef.current === id) {
+          nextActiveId = remaining[remaining.length - 1].id
+        }
+        tabsRef.current = remaining
+        return remaining
+      })
+      if (!closedTab) return
+      closedTabsRef.current = [...closedTabsRef.current, { id, name: closedTab.name }]
       setClosedTabs(closedTabsRef.current)
-      tabsRef.current = remaining
       activeTabIdRef.current = nextActiveId
-      setTabs(remaining)
       setActiveTabId(nextActiveId)
       setRenamingId(null)
       await flushDirty()
@@ -657,15 +726,38 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     }
   }
 
-  function reopenTab(id: string) {
+  async function reopenTab(id: string) {
     const closed = closedTabsRef.current.find(tab => tab.id === id)
     if (!closed || busy.current) return
-    closedTabsRef.current = closedTabsRef.current.filter(tab => tab.id !== id)
-    setClosedTabs(closedTabsRef.current)
-    tabsRef.current = [...tabsRef.current, { id, name: closed.name, present: closed.layers,
-      selected: 'background', past: [], future: [] }]
-    setTabs(tabsRef.current)
-    switchTab(id)
+    busy.current = true
+    setUploading(true)
+    try {
+      const { raw, etag } = await readProject(id)
+      const parsed = await parseProject(raw, sampleLayersRef.current, profile)
+      const mergedFonts = [...fontsRef.current]
+      for (const font of parsed.fonts) {
+        if (font.data && !mergedFonts.some(item => item.family === font.family)) mergedFonts.push(font)
+      }
+      fontsRef.current = mergedFonts
+      setFonts(mergedFonts)
+      projectRevisions.current.set(id, etag)
+      const name = parsed.name || closed.name
+      closedTabsRef.current = closedTabsRef.current.filter(tab => tab.id !== id)
+      setClosedTabs(closedTabsRef.current)
+      setTabs(prev => {
+        if (prev.some(tab => tab.id === id)) return prev
+        const nextTabs: TabDoc[] = [...prev, { id, name, present: parsed.layers,
+          selected: 'background', past: [], future: [] }]
+        tabsRef.current = nextTabs
+        return nextTabs
+      })
+      switchTab(id)
+    } catch (reason) {
+      setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo reabrir la pestaña.', error: true })
+    } finally {
+      busy.current = false
+      setUploading(false)
+    }
   }
 
   function startRename(tab: TabDoc) {
@@ -677,9 +769,11 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     const trimmed = renameDraft.trim().slice(0, 60)
     setRenamingId(null)
     if (!trimmed) return
-    const nextTabs = tabsRef.current.map(tab => tab.id === id ? { ...tab, name: trimmed } : tab)
-    tabsRef.current = nextTabs
-    setTabs(nextTabs)
+    setTabs(prev => {
+      const nextTabs = prev.map(tab => tab.id === id ? { ...tab, name: trimmed } : tab)
+      tabsRef.current = nextTabs
+      return nextTabs
+    })
     scheduleSave(id)
   }
 
@@ -927,32 +1021,35 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     if (item && !item.visible && !item.locked) changeLayer('data', layer => ({ ...layer, visible: true }))
   }
 
-  useEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
-      if (event.altKey || event.repeat || document.querySelector('dialog[open]') ||
-        (event.target as HTMLElement)?.closest('input, select, textarea, [contenteditable]')) return
-      const key = event.key.toLowerCase()
-      if (event.ctrlKey || event.metaKey) {
-        if (!['o', 's', 'd'].includes(key) || busy.current) return
-        event.preventDefault()
-        if (key === 's') saveProject()
-        if (key === 'o') projectInput.current?.click()
-        if (key === 'd') insertDecoration(true)
-        return
-      }
-      if (key === 'v' || key === 'escape') chooseMode('move')
-      if (key === 'c' && activeArt(active) && !active.locked) chooseMode('crop')
-      if (key === 'h') setPan(true)
-      if (key === 'r') setGuides(value => !value)
-      if (key === 't') insertDecoration(false)
-      if (key === 'd') selectData()
-      if (key === 'delete') removeDecoration()
-      if (key === '?') shortcuts.current?.showModal()
-      if (key === ' ' && !(event.target as HTMLElement)?.closest('button,summary')) {
-        event.preventDefault()
-        setSpace(true)
-      }
+  const shortcutHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
+  shortcutHandlerRef.current = (event: KeyboardEvent) => {
+    if (event.altKey || event.repeat || document.querySelector('dialog[open]') ||
+      (event.target as HTMLElement)?.closest('input, select, textarea, [contenteditable]')) return
+    const key = event.key.toLowerCase()
+    if (event.ctrlKey || event.metaKey) {
+      if (!['o', 's', 'd'].includes(key) || busy.current) return
+      event.preventDefault()
+      if (key === 's') saveProject()
+      if (key === 'o') projectInput.current?.click()
+      if (key === 'd') insertDecoration(true)
+      return
     }
+    if (key === 'v' || key === 'escape') chooseMode('move')
+    if (key === 'c' && activeArt(active) && !active.locked) chooseMode('crop')
+    if (key === 'h') setPan(true)
+    if (key === 'r') setGuides(value => !value)
+    if (key === 't') insertDecoration(false)
+    if (key === 'd') selectData()
+    if (key === 'delete') removeDecoration()
+    if (key === '?') shortcuts.current?.showModal()
+    if (key === ' ' && !(event.target as HTMLElement)?.closest('button,summary')) {
+      event.preventDefault()
+      setSpace(true)
+    }
+  }
+
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => shortcutHandlerRef.current(event)
     const up = (event: KeyboardEvent) => { if (event.key === ' ') setSpace(false) }
     const reset = () => setSpace(false)
     window.addEventListener('keydown', keydown)
@@ -963,7 +1060,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', reset)
     }
-  })
+  }, [])
 
   const saveLabel = saveState === 'saving' ? 'Guardando…' : saveState === 'error' ? 'Error al guardar'
     : saveState === 'conflict' ? 'Cambios pendientes por conflicto' : 'Guardado local'
@@ -1022,7 +1119,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         </div>
         <div className="tab-actions">
           {!!closedTabs.length && <select aria-label="Reabrir proyecto" disabled={uploading} value=""
-            onChange={event => reopenTab(event.currentTarget.value)}>
+            onChange={event => void reopenTab(event.currentTarget.value)}>
             <option value="">Reabrir…</option>
             {closedTabs.map(tab => <option key={tab.id} value={tab.id}>{tab.name}</option>)}
           </select>}
@@ -1126,7 +1223,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
             }} />
         </div>
       </aside>
-      <Stage key={activeTab.id} title={activeTab.name} pan={pan || space} guides={guides} frame={frame}
+      <Stage key={activeTab.id} title={activeTab.name} pan={pan || space} guides={guides} frame={frame} blocked={uploading}
         contextBar={<ContextBar layer={active} tool={tool} choose={chooseMode} edit={patch => edit(selected, patch)}
           duplicate={() => insertDecoration(true)} remove={removeDecoration} reorder={front => reorder(selected, front)} />}
         profile={profile} layers={layers} selected={active} tool={tool} setTool={chooseMode} preview={preview}

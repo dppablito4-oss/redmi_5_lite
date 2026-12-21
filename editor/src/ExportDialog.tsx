@@ -13,8 +13,10 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
 }) {
   const compilerReady = profile.compiler.available
   const [mode, setMode] = useState<ExportMode>(compilerReady ? 'bin' : 'project')
+  const effectiveMode: ExportMode = mode === 'bin' && !compilerReady ? 'project' : mode
   const [geometry, setGeometry] = useState<Geometry | undefined>()
-  const [title, setTitle] = useState(defaultTitle)
+  const [customTitle, setCustomTitle] = useState<string | null>(null)
+  const title = customTitle ?? defaultTitle
   const [customId, setCustomId] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
@@ -25,7 +27,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
   const wantsWide = layers.some(layer => profile.geometries.standard[layer.id]?.some((value, index) => layer.size[index] > value))
   const selected = geometry ?? (wantsWide ? 'wide' : 'standard')
   const sizes = profile.geometries[selected]
-  const translucentParts = mode === 'png' ? [] : layers.filter(layer =>
+  const translucentParts = effectiveMode === 'png' ? [] : layers.filter(layer =>
     customSize(layer.id) && (layer.transform.opacity ?? 100) !== 100)
 
   async function save(event: FormEvent) {
@@ -37,10 +39,10 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
       const cleanTitle = title.trim()
       const slug = slugForTitle(cleanTitle)
       const png = (canvas: HTMLCanvasElement) => canvas.toDataURL('image/png').split(',')[1]
-      const body: Record<string, unknown> = { mode, title: cleanTitle, faceId }
+      const body: Record<string, unknown> = { mode: effectiveMode, title: cleanTitle, faceId }
       if (clock?.digital) {
         const background = layers.find(layer => layer.id === 'background')!
-        if (mode !== 'png' && !background.visible) throw new Error('Activa el fondo para exportar el perfil digital.')
+        if (effectiveMode !== 'png' && !background.visible) throw new Error('Activa el fondo para exportar el perfil digital.')
         const merged = document.createElement('canvas')
         ;[merged.width, merged.height] = profile.canvas
         const ctx = merged.getContext('2d')!
@@ -74,15 +76,15 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement('a')
       link.href = url
-      link.download = mode === 'bin'
+      link.download = effectiveMode === 'bin'
         ? slug + '-' + faceId + '.bin'
-        : mode === 'project' ? slug + '-' + faceId + '.zip' : 'capas-' + slug + '.zip'
+        : effectiveMode === 'project' ? slug + '-' + faceId + '.zip' : 'capas-' + slug + '.zip'
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       dialog.current?.close()
-      onSuccess(mode === 'bin'
+      onSuccess(effectiveMode === 'bin'
         ? 'VALIDATION_OK · BIN preparado' + (sha ? ' · SHA-256 ' + sha.slice(0, 12) : '')
-        : mode === 'project' ? 'PROJECT_OK · FPRJ preparado' : 'Capas PNG preparadas')
+        : effectiveMode === 'project' ? 'PROJECT_OK · FPRJ preparado' : 'Capas PNG preparadas')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No se pudo preparar la descarga.')
     } finally {
@@ -90,7 +92,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
     }
   }
 
-  return <dialog ref={dialog} className="export-dialog" onClose={() => { setError(''); setGeometry(undefined) }}
+  return <dialog ref={dialog} className="export-dialog" onClose={() => { setError(''); setGeometry(undefined); setCustomTitle(null) }}
     onCancel={event => { if (exporting) event.preventDefault() }} aria-labelledby="export-title">
     <form onSubmit={save}>
       <div className="dialog-heading"><h2 id="export-title">Exportar esfera</h2>
@@ -99,22 +101,22 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
       </div>
       <fieldset disabled={exporting || blocked}>
         <legend>Formato</legend>
-        <label className="export-choice"><input type="radio" name="format" checked={mode === 'bin'}
+        <label className="export-choice"><input type="radio" name="format" checked={effectiveMode === 'bin'}
           disabled={!compilerReady} onChange={() => { setMode('bin'); setError('') }} />
           <span><strong>BIN para reloj (.bin)</strong>
             <small>{compilerReady
               ? 'Compila con EasyFace 4.51 y valida (VALIDATION_OK)'
               : 'No disponible: ' + (profile.compiler.reason ?? 'faltan herramientas locales')}</small></span>
         </label>
-        <label className="export-choice"><input type="radio" name="format" checked={mode === 'project'}
+        <label className="export-choice"><input type="radio" name="format" checked={effectiveMode === 'project'}
           onChange={() => { setMode('project'); setError('') }} />
           <span><strong>Proyecto FPRJ (.zip)</strong><small>Proyecto nativo, recursos y vistas previas (PROJECT_OK)</small></span>
         </label>
-        <label className="export-choice"><input type="radio" name="format" checked={mode === 'png'}
+        <label className="export-choice"><input type="radio" name="format" checked={effectiveMode === 'png'}
           onChange={() => { setMode('png'); setError('') }} />
           <span><strong>Capas PNG (.zip)</strong><small>{clock ? 'Fondo y glifos de la hora e indicadores activos' : 'Incluye las capas ocultas y sus tamaños de edición'}</small></span>
         </label>
-        {mode !== 'png' && <>
+        {effectiveMode !== 'png' && <>
           {clock ? <p className="export-advice">Perfil digital experimental · HH:MM nativa · Prueba física pendiente.</p> : <>
           <label className="wide-field export-profile"><span>Perfil de agujas</span>
             <select name="geometry" value={selected} onChange={event => { setGeometry(event.currentTarget.value as Geometry); setError('') }}>
@@ -130,7 +132,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
             Negro puro (AMOLED): {pureBlack.toFixed(1)} %.
           </p>
           <p className="export-advice">
-            {mode === 'bin'
+            {effectiveMode === 'bin'
               ? window.pywebview ? 'Consulta los registros y validation.json en Ajustes de escritorio → Abrir carpeta de datos → compilaciones.'
                 : 'Compila y valida el BIN localmente. Los logs y validation.json se guardan en out/editor-builds/.'
               : clock ? 'El proyecto contiene los glifos editables y sus fuentes de hora y minuto.'
@@ -141,7 +143,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
           )}
           <div className="export-fields">
             <label>Nombre sin tildes<input name="title" value={title} required maxLength={23} pattern="[ -~]{1,23}"
-              onChange={event => { setTitle(event.currentTarget.value); setCustomId(null) }} /></label>
+              onChange={event => { setCustomTitle(event.currentTarget.value); setCustomId(null) }} /></label>
             <label>ID de la esfera (auto)<input name="faceId" required inputMode="numeric" pattern="[0-9]{9}" maxLength={9}
               value={faceId} onChange={event => setCustomId(event.currentTarget.value)}
               onBlur={() => { if (!customId?.trim()) setCustomId(null) }} /></label>
@@ -154,7 +156,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
       </p>}
       {error && <p role="alert" className="error-text">{error}</p>}
       <button className="primary-button full" type="submit" disabled={exporting || blocked || translucentParts.length > 0}>
-        <ArrowDownToLine size={17} /> {mode === 'bin'
+        <ArrowDownToLine size={17} /> {effectiveMode === 'bin'
           ? (exporting ? 'Compilando BIN…' : 'Compilar y descargar BIN')
           : (exporting ? 'Preparando descarga…' : 'Descargar ZIP')}
       </button>

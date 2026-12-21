@@ -50,7 +50,7 @@ from .editor_workspace import (
 )
 from .native import build_native
 from .preview import PREVIEW_TIMES, render, write_previews
-from .project import write_project
+from .project import project_xml, write_project
 from .validate import validate_previews, validate_project
 
 MAX_UPLOAD = 32 * 1024 * 1024
@@ -267,6 +267,10 @@ def prepare_native_project(
     face_id, title = payload.get("faceId"), payload.get("title")
     if not isinstance(face_id, str) or not isinstance(title, str):
         raise ValueError("Indica un nombre y un ID para el proyecto.")
+    project_xml(
+        face_id, native=True, title=title,
+        complications=complications, data_above_hands=data_above_hands, wide_hands=wide,
+    )
 
     background = Image.new("RGBA", CANVAS, BLACK)
     decorations = [name for name in ("background", "ticks", "numbers", "letters") if name in layers]
@@ -502,6 +506,9 @@ def export_digital_artifact(payload: dict, compiler: CompilerConfig) -> tuple[by
 
 
 class EditorServer(ThreadingHTTPServer):
+    daemon_threads = True
+    block_on_close = False
+
     def __init__(
         self,
         port: int,
@@ -546,7 +553,8 @@ class EditorHandler(BaseHTTPRequestHandler):
 
     def from_local_editor(self) -> bool:
         return (self.headers.get("Host") == self.server.host
-                and self.headers.get("Origin") in (None, f"http://{self.server.host}"))
+                and self.headers.get("Origin") in (None, f"http://{self.server.host}")
+                and self.headers.get("Sec-Fetch-Site") in (None, "same-origin", "none"))
 
     def do_GET(self):
         if not self.from_local_editor():
@@ -656,10 +664,12 @@ class EditorHandler(BaseHTTPRequestHandler):
             if url == "/api/import":
                 return self.respond(png_bytes(prepare_import(data)), "image/png")
             result, media_type, headers = export_artifact(json.loads(data), self.server.compiler)
-        except json.JSONDecodeError:
+        except (UnicodeError, json.JSONDecodeError):
             return self.error(422, "La exportación no contiene un JSON válido.")
         except FileNotFoundError as error:
             return self.error(503, str(error))
+        except OSError:
+            return self.error(500, "No se pudo completar la operación local.")
         except subprocess.TimeoutExpired:
             return self.error(504, "EasyFace excedió el tiempo límite de compilación.")
         except (ValueError, AssertionError, struct.error) as error:
@@ -677,6 +687,8 @@ class EditorHandler(BaseHTTPRequestHandler):
             result = delete_saved_project(self.server.projects_dir, project_id)
         except ValueError as error:
             return self.error(400, str(error))
+        except OSError:
+            return self.error(500, "No se pudo eliminar el proyecto local.")
         self.respond(json.dumps(result).encode("utf-8"), "application/json")
 
 

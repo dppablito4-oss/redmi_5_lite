@@ -49,7 +49,7 @@ function drawMark(context: CanvasRenderingContext2D, shape: MarkShape, width: nu
 export function drawDial(context: CanvasRenderingContext2D, layer: Layer) {
   const dial = layer.dial
   if (!dial) return
-  context.font = '600 ' + dial.fontSize + 'px "' + dial.font + '", sans-serif'
+  context.font = '600 ' + dial.fontSize + 'px ' + JSON.stringify(dial.font) + ', sans-serif'
   context.textAlign = 'center'
   context.textBaseline = 'middle'
   context.fillStyle = dial.color

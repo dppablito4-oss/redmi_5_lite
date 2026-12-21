@@ -3,7 +3,7 @@ import { Rulers } from './Rulers'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent } from 'react'
 import { drawComposition, handlePoints, hitLayer, margin, render, rotatePoint, toArt, type EditTool } from './canvas'
 import { colonWidth, type DigitalStyle } from './digital'
-import { activeArt, clamp, handAngle, initialTime, isWidget, nextSecond, referenceTimes,
+import { activeArt, clamp, handAngle, initialTime, isWidget, nextSecond, referenceTimes, slugForTitle,
   type Layer, type LayerId, type Pair, type Profile, type Rect, type Transform } from './model'
 
 type Drag = { kind: 'move' | 'rotate' | 'crop' | 'stretch'; layer: Layer; start: Pair; at: string; handle: number; pointer: number }
@@ -27,8 +27,8 @@ function dragCrop(layer: Layer, corner: number, [x, y]: Pair): Rect {
   return result
 }
 
-export function Stage({ title, pan, frame, guides, contextBar, profile, layers, selected, tool, setTool, preview, setPreview, onSelect, onEdit, onDigital, onDrop, onGestureStart }: {
-  title: string; pan: boolean; frame: boolean; guides: boolean; contextBar: ReactNode
+export function Stage({ title, pan, frame, guides, blocked, contextBar, profile, layers, selected, tool, setTool, preview, setPreview, onSelect, onEdit, onDigital, onDrop, onGestureStart }: {
+  title: string; pan: boolean; frame: boolean; guides: boolean; blocked?: boolean; contextBar: ReactNode
   profile: Profile; layers: Layer[]; selected: Layer; tool: EditTool; setTool: (tool: EditTool) => void
   preview: boolean; setPreview: (preview: boolean) => void
   onDigital: (update: Partial<DigitalStyle>) => void
@@ -91,7 +91,7 @@ export function Stage({ title, pan, frame, guides, contextBar, profile, layers, 
   }, [profile, layers, at, preview, selected, mode, unit, frame])
 
   function start(event: PointerEvent<HTMLCanvasElement>) {
-    if (pan || preview || event.button !== 0 || drag.current) return
+    if (blocked || pan || preview || event.button !== 0 || drag.current) return
     const point = position(event.currentTarget, event)
     const canTransformSelected = selected.visible && !selected.locked && !isWidget(selected.id)
     const artPoint = toArt(point, profile.center, selected, at)
@@ -141,7 +141,12 @@ export function Stage({ title, pan, frame, guides, contextBar, profile, layers, 
       let height = handle === 5 || handle === 7 ? layer.transform.height
         : clamp(Math.round(layer.transform.height + 2 * (y - sy) * signY), 1, 8192)
       if (handle < 4 && (event.shiftKey || mode === 'move')) {
-        const ratio = Math.max(width / layer.transform.width, height / layer.transform.height)
+        const rx = width / layer.transform.width
+        const ry = height / layer.transform.height
+        const raw = Math.abs(rx - 1) >= Math.abs(ry - 1) ? rx : ry
+        const minRatio = 1 / Math.min(layer.transform.width, layer.transform.height)
+        const maxRatio = 8192 / Math.max(layer.transform.width, layer.transform.height)
+        const ratio = clamp(raw, minRatio, maxRatio)
         width = clamp(Math.round(layer.transform.width * ratio), 1, 8192)
         height = clamp(Math.round(layer.transform.height * ratio), 1, 8192)
       }
@@ -213,7 +218,7 @@ export function Stage({ title, pan, frame, guides, contextBar, profile, layers, 
     clean.height = height
     drawComposition(clean.getContext('2d')!, profile, layers, at)
     const link = document.createElement('a')
-    link.download = title + '.png'
+    link.download = slugForTitle(title) + '.png'
     link.href = clean.toDataURL()
     link.click()
   }
@@ -251,7 +256,7 @@ export function Stage({ title, pan, frame, guides, contextBar, profile, layers, 
           onKeyDown={event => {
             const directions: Record<string, Pair> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
             const direction = directions[event.key]
-            if (preview || selected.locked || !selected.visible || selected.id === 'data' || !direction) return
+            if (blocked || preview || selected.locked || !selected.visible || selected.id === 'data' || !direction) return
             event.preventDefault()
             const step = event.shiftKey ? 10 : 1
             if (selected.digital) return moveClock(selected.digital, direction[0] * step, direction[1] * step)

@@ -87,3 +87,70 @@ def test_valid_link_never_downloads_or_changes_settings(tmp_path, monkeypatch):
     components.install_components(data, components.FILES)
     assert data.settings.read_text() == '{"external": "unchanged"}'
     assert not data.components.exists()
+
+
+def test_download_rejects_non_https_initial_and_redirect_and_deadline(monkeypatch):
+    with pytest.raises(ValueError, match="HTTPS"):
+        components.download("http://example.test/file", "0" * 64, 10)
+    with pytest.raises(ValueError, match="HTTPS"):
+        components.download("file:///etc/passwd", "0" * 64, 10)
+
+    handler = components._HttpsRedirectHandler()
+    with pytest.raises(ValueError, match="HTTPS"):
+        handler.redirect_request(None, None, 302, "Found", {}, "http://example.test/insecure")
+
+    class SlowResponse(BytesIO):
+        url = "https://example.test/assets"
+
+        def geturl(self):
+            return self.url
+
+    monkeypatch.setattr(components, "urlopen", lambda url, timeout: SlowResponse(b"content"))
+    with pytest.raises(TimeoutError, match="Tiempo de espera"):
+        components.download("https://example.test/assets", sha256(b"content").hexdigest(), 100, deadline_seconds=-1)
+
+
+def test_install_validator_and_cache_and_incomplete_read(tmp_path, monkeypatch):
+    from http.client import IncompleteRead
+    from zipfile import BadZipFile
+
+    data = Storage(tmp_path, True)
+    script = b"print('validator')"
+    digest = sha256(script).hexdigest()
+    monkeypatch.setitem(components.FILES, "validador", ("xiaomi-watchface-toolkit", {"xiaomi_bin_fixer.py": digest}))
+    calls = []
+
+    def get(url, expected, limit):
+        calls.append(url)
+        return script
+
+    monkeypatch.setattr(components, "download", get)
+    for _ in range(2):
+        components.install_components(data, ["validador"])
+    assert calls == [components.TOOLKIT_URL]
+    assert (data.components / "xiaomi-watchface-toolkit" / "xiaomi_bin_fixer.py").read_bytes() == script
+
+    # IncompleteRead on easyface must not abort installing validador.
+    def flaky_install_one(root, name):
+        if name == "easyface":
+            raise IncompleteRead(b"partial")
+
+    monkeypatch.setattr(components, "install_one", flaky_install_one)
+    with pytest.raises(ValueError, match="easyface"):
+        components.install_components(data, ["easyface", "validador"])
+
+    # Empty selection and BadZipFile / missing entry in ZIP.
+    with pytest.raises(ValueError, match="desconocida"):
+        components.install_components(data, [])
+
+    monkeypatch.setattr(components, "install_one", components.install_one)
+    monkeypatch.setattr(components, "download", lambda *args: b"not-a-zip")
+    with pytest.raises(ValueError, match="easyface"):
+        components.install_components(Storage(tmp_path / "badzip", True), ["easyface"])
+
+    empty_zip = BytesIO()
+    with ZipFile(empty_zip, "w"):
+        pass
+    monkeypatch.setattr(components, "download", lambda *args: empty_zip.getvalue())
+    with pytest.raises(ValueError, match="easyface"):
+        components.install_components(Storage(tmp_path / "emptyzip", True), ["easyface"])

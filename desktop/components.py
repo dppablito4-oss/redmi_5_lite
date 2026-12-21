@@ -1,9 +1,11 @@
 """Fetch only explicitly selected, version-pinned BIN tools for the current user."""
 import hashlib
+from http.client import HTTPException
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.request import urlopen
+import time
+from urllib.request import HTTPRedirectHandler, build_opener
 from zipfile import ZipFile, BadZipFile
 
 from desktop.storage import Storage
@@ -22,12 +24,35 @@ FILES = {
 }
 
 
-def download(url: str, expected: str, limit: int) -> bytes:
+class _HttpsRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise ValueError("La descarga requiere HTTPS.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+urlopen = build_opener(_HttpsRedirectHandler).open
+
+
+def download(url: str, expected: str, limit: int, deadline_seconds: float = 60.0) -> bytes:
+    if not url.startswith("https://"):
+        raise ValueError("La descarga requiere HTTPS.")
+    deadline = time.monotonic() + deadline_seconds
+    chunks = bytearray()
     with urlopen(url, timeout=25) as response:
         if not response.geturl().startswith("https://"):
             raise ValueError("La descarga requiere HTTPS.")
-        content = response.read(limit + 1)
-    if len(content) > limit or hashlib.sha256(content).hexdigest() != expected:
+        while True:
+            if time.monotonic() > deadline:
+                raise TimeoutError("Tiempo de espera agotado en la descarga.")
+            chunk = response.read(min(65536, limit + 1 - len(chunks)))
+            if not chunk:
+                break
+            chunks.extend(chunk)
+            if len(chunks) > limit:
+                raise ValueError("El archivo descargado no coincide con la versión verificada.")
+    content = bytes(chunks)
+    if hashlib.sha256(content).hexdigest() != expected:
         raise ValueError("El archivo descargado no coincide con la versión verificada.")
     return content
 
@@ -67,7 +92,7 @@ def install_components(data: Storage, selected):
         if name in requested:
             try:
                 install_one(data.components, name)
-            except (OSError, ValueError, BadZipFile, KeyError) as error:
+            except (OSError, HTTPException, ValueError, BadZipFile, KeyError) as error:
                 errors.append(f"{name}: {error}")
     if errors:
         raise ValueError("No se completó la instalación. " + " · ".join(errors))
