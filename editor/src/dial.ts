@@ -1,5 +1,5 @@
 import { numberAppearance, numberLabel } from './numbering'
-import { activeArt, indexCount, isHourIndex, type DialShape, type Layer, type MarkShape, type Pair } from './model'
+import { activeArt, layerKind, indexCount, isHourIndex, type DialShape, type Layer, type MarkShape, type Pair } from './model'
 
 function point(angle: number, shape: DialShape, radiusX: number, radiusY: number): Pair {
   const theta = angle * Math.PI / 180
@@ -53,9 +53,9 @@ export function drawDial(context: CanvasRenderingContext2D, layer: Layer) {
   context.textAlign = 'center'
   context.textBaseline = 'middle'
   context.fillStyle = dial.color
-  const labels = layer.id === 'letters' ? Array.from(dial.text) : []
+  const labels = layerKind(layer.id) === 'letters' ? Array.from(dial.text) : []
 
-  if (layer.id === 'letters' && dial.letters === 'line') {
+  if (layerKind(layer.id) === 'letters' && dial.letters === 'line') {
     const glyphs = labels.map((label, index) => ({
       label, image: activeArt(layer, 'letter-' + index)?.image,
     }))
@@ -82,21 +82,21 @@ export function drawDial(context: CanvasRenderingContext2D, layer: Layer) {
     return
   }
 
-  const count = layer.id === 'ticks' ? indexCount(dial.indexes) : layer.id === 'numbers' ? 12 : labels.length
+  const count = layerKind(layer.id) === 'ticks' ? indexCount(dial.indexes) : layerKind(layer.id) === 'numbers' ? 12 : labels.length
   for (let index = 0; index < count; index++) {
-    const hour = layer.id === 'numbers' ? dial.numbering?.hours?.[index] : undefined
-    if (layer.id === 'numbers' && (dial.numbering?.mode === 'none' || hour?.mode === 'hidden' ||
+    const hour = layerKind(layer.id) === 'numbers' ? dial.numbering?.hours?.[index] : undefined
+    if (layerKind(layer.id) === 'numbers' && (dial.numbering?.mode === 'none' || hour?.mode === 'hidden' ||
         (dial.marks === 'quarters' && index % 3 !== 0 && !hour?.mode))) continue
-    const indexes = layer.id === 'ticks' ? dial.indexes : undefined
+    const indexes = layerKind(layer.id) === 'ticks' ? dial.indexes : undefined
     const mark = indexes?.items?.[index]
     const major = isHourIndex(index, count)
-    if (layer.id === 'ticks' && (mark?.hidden ||
+    if (layerKind(layer.id) === 'ticks' && (mark?.hidden ||
         (indexes?.show === 'hours' && !major) || (indexes?.show === 'minutes' && major))) continue
     const angle = dial.angle + (mark?.angle ?? dial.angles[index] ?? index * 360 / count)
     const [x, y] = point(angle, dial.shape, dial.radiusX, dial.radiusY)
     context.save()
     context.translate(x, y)
-    if (layer.id === 'ticks') {
+    if (layerKind(layer.id) === 'ticks') {
       const width = mark?.width ?? (major ? dial.majorWidth : dial.markWidth)
       const length = mark?.length ?? (major ? dial.majorLength : dial.markLength)
       const art = activeArt(layer, 'mark-' + index)?.image ?? activeArt(layer, major ? 'major' : 'minor')?.image
@@ -106,7 +106,7 @@ export function drawDial(context: CanvasRenderingContext2D, layer: Layer) {
       context.fillStyle = mark?.color ?? (major ? dial.majorColor : dial.color)
       if (art) stamp(context, art, width, length)
       else drawMark(context, mark?.shape ?? indexes?.shape ?? 'rectangle', width, length)
-    } else if (layer.id === 'numbers') {
+    } else if (layerKind(layer.id) === 'numbers') {
       const style = numberAppearance(dial, hour)
       const art = hour?.mode === 'text' ? undefined : activeArt(layer, 'hour-' + index)?.image
       context.translate(hour?.x ?? 0, hour?.y ?? 0)

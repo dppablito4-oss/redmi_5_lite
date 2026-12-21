@@ -27,6 +27,37 @@ def encoded(image: Image.Image) -> str:
     return base64.b64encode(png_bytes(image)).decode("ascii")
 
 
+def test_decorations_preserve_order_and_export_independent_png():
+    images = example_images()
+    key = "extra-letters-123456abcdef"
+    color = (255, 0, 255, 255)
+    images[key] = Image.new("RGBA", (410, 502), color)
+    order = ["background", "ticks", "numbers", "letters", key]
+    payload = {"mode": "project", "layers": {k: encoded(v) for k, v in images.items()},
+               "decorationOrder": order, "title": "Reactor", "faceId": "746000010"}
+
+    def pixel(data):
+        with zipfile.ZipFile(io.BytesIO(export(data))) as archive:
+            assert f"capas/{key}.png" in archive.namelist()
+            with Image.open(archive.open("images/background.png")) as background:
+                return background.convert("RGBA").getpixel((50, 50))
+
+    assert pixel(payload) == color
+    assert pixel({**payload, "decorationOrder": [key, *order[:-1]]}) != color
+    assert pixel({**payload, "hidden": [key]}) != color
+    for invalid in (order[:-1], [*order, key], [*order[:-1], "hour"], [None]):
+        with pytest.raises(ValueError, match="Orden de capas"):
+            export({**payload, "decorationOrder": invalid})
+
+
+def test_extra_layer_ids_and_sizes_are_checked_before_archiving():
+    layers = {k: encoded(v) for k, v in example_images().items()}
+    small = encoded(Image.new("RGBA", (8, 8)))
+    for key in ("extra-../name", "extra-hour-123456abcdef", "extra-letters-123456abcdef"):
+        with pytest.raises(ValueError):
+            export({"mode": "png", "layers": {**layers, key: small}})
+
+
 def test_import_reduces_large_image_and_preserves_transparency():
     source = Image.new("RGBA", (4080, 2040), (46, 84, 160, 115))
     result = prepare_import(png_bytes(source))

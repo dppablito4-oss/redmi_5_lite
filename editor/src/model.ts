@@ -2,7 +2,7 @@ import type { DigitalStyle } from './digital'
 
 export type Pair = [number, number]
 export type Rect = [number, number, number, number]
-export type LayerId = 'background' | 'ticks' | 'numbers' | 'letters' | 'data' | 'hour' | 'minute' | 'second' | 'center' | 'digital'
+export type LayerId = `extra-${string}` | 'background' | 'ticks' | 'numbers' | 'letters' | 'data' | 'hour' | 'minute' | 'second' | 'center' | 'digital'
 export type Fit = 'contain' | 'cover' | 'stretch'
 export type Geometry = 'standard' | 'wide'
 export type DialShape = 'circle' | 'ellipse' | 'square'
@@ -65,6 +65,10 @@ export interface Transform {
   contrast: number
   saturation: number
   opacity?: number
+  brightness?: number
+  flipX?: boolean
+  flipY?: boolean
+  tint?: string
 }
 
 export interface Art {
@@ -163,6 +167,7 @@ export interface DialStyle {
 }
 
 export interface Layer extends Omit<LayerDefinition, 'png'> {
+  locked?: boolean
   visible: boolean
   transform: Transform
   libraries: Record<string, Library>
@@ -171,6 +176,9 @@ export interface Layer extends Omit<LayerDefinition, 'png'> {
   digital?: DigitalStyle
 }
 
+export const isExtra = (id: LayerId) => id.startsWith('extra-')
+export const layerKind = (id: LayerId): LayerId => isExtra(id) ? id.split('-')[1] as LayerId : id
+export const decorative = (id: LayerId) => isExtra(id) || ['letters', 'numbers', 'ticks', 'background'].includes(id)
 export const initialTime = '10:08:35'
 export const referenceTimes = ['00:00:00', '03:15:30', '06:30:45', initialTime]
 export const isHand = (id: LayerId) => id === 'hour' || id === 'minute' || id === 'second'
@@ -185,6 +193,8 @@ export interface FontOption {
 
 export const fonts: FontOption[] = [
   { family: 'Geist Variable', label: 'Geist' },
+  { family: 'Inter Variable', label: 'Inter' },
+  { family: 'JetBrains Mono Variable', label: 'JetBrains Mono' },
   { family: 'Georgia', label: 'Georgia' },
   { family: 'Arial', label: 'Arial' },
   { family: 'Courier New', label: 'Courier New' },

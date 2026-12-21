@@ -104,9 +104,13 @@ La primera autoprueba podía detenerse al ocultar la ventana WebView2. La versi�
 
 Se probó primero una instalación personalizada sin herramientas y después una reinstalación sin parámetros de selección. El registro de Inno Setup confirmó `editor,motor,analog,digital,easyface,validador` y `desktopicon`. Se descargaron y verificaron los tres archivos en una carpeta de datos aislada. La edición instalada y la portable compiladas con esta actualización alcanzaron `VALIDATION_OK`. En una sesión independiente de WebView2 se pulsó **Instalar herramientas** y se comprobó que la exportación BIN funcionaba sin reiniciar el editor. Pytest registró 71 pruebas aprobadas y una omitida para Wine.
 
+### Interfaz visual
+
+La [interfaz visual](../editor/README.md#interfaz-visual) está disponible en ambas ediciones. La autoprueba de la portable recién extraída exportó FPRJ y BIN con `VALIDATION_OK` en WebView2. Se comprobó el guardado antes del cierre. El nuevo instalador se generó con los mismos recursos.
+
 Las huellas corresponden a esta compilación local de la versión 0.1.0. Cada nueva ejecución del empaquetador genera su propio `SHA256SUMS.txt`.
 
 | Archivo | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `installer.exe` | 18 482 258 | `bfb0e9a0fde556b73888a5ae360f761092c2d2f770826eb397ecfba3f283685f` |
-| `Esfera-Studio-Portable.zip` | 21 976 000 | `72fa12978be2c31ff6d405916fa167b4a02a63d699c5cb43f6bd55c73a960e60` |
+| `installer.exe` | 18 801 514 | `8c90c4578077c3754ad729b4d56ca8eb6aa5ac490d4e0854d809e891812bf9e7` |
+| `Esfera-Studio-Portable.zip` | 22 300 273 | `d84c152f2eb07612b3651e298e1058cf30cce7637b36d90585826332d0a1f889` |

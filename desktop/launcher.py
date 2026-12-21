@@ -103,7 +103,7 @@ def run(data: Storage, dist: Path, check=False):
         window = webview.create_window(
             TITLE + (" · Portable" if data.portable else ""), origin, js_api=api,
             width=1360, height=900, min_size=(900, 600), maximized=not check,
-            focus=not check, background_color="#0B0B0C", text_select=True,
+            focus=not check, background_color="#0D0E11", text_select=True,
         )
         api._window = window
         guard = CloseGuard(window)

@@ -3,7 +3,7 @@ import { useState, type FormEvent, type RefObject } from 'react'
 import { sprite } from './canvas'
 import { renderComplicationGlyphs, renderDataPanelsCanvas } from './data'
 import { digitalGlyphs } from './digital'
-import { checkedResponse, customSize, faceIdForTitle, formatSize, isData, slugForTitle, type Geometry, type Layer, type Profile } from './model'
+import { decorative, checkedResponse, customSize, faceIdForTitle, formatSize, isData, slugForTitle, type Geometry, type Layer, type Profile } from './model'
 
 type ExportMode = 'bin' | 'project' | 'png'
 
@@ -41,13 +41,20 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
       if (clock?.digital) {
         const background = layers.find(layer => layer.id === 'background')!
         if (mode !== 'png' && !background.visible) throw new Error('Activa el fondo para exportar el perfil digital.')
+        const merged = document.createElement('canvas')
+        ;[merged.width, merged.height] = profile.canvas
+        const ctx = merged.getContext('2d')!
+        for (const item of layers) {
+          if (decorative(item.id) && item.visible) ctx.drawImage(sprite(item), 0, 0)
+        }
         Object.assign(body, {
-          faceType: 'digital', clock: clock.digital, clockVisible: clock.visible, background: png(sprite(background)),
+          faceType: 'digital', clock: clock.digital, clockVisible: clock.visible, background: png(merged),
           clockGlyphs: Object.fromEntries(Object.entries(digitalGlyphs(clock.digital)).map(([name, canvas]) => [name, png(canvas)])),
         })
       } else {
         Object.assign(body, {
           geometry: selected,
+          decorationOrder: layers.filter(layer => decorative(layer.id)).map(layer => layer.id),
           layers: Object.fromEntries(layers.filter(layer => !isData(layer.id)).map(layer => [layer.id, png(sprite(layer))])),
           hidden: layers.filter(layer => !layer.visible && !isData(layer.id)).map(layer => layer.id),
         })

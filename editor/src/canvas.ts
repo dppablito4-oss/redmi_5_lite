@@ -4,7 +4,7 @@ import { colonWidth, drawDigital } from './digital'
 import { activeArt, handAngle, initialTime, isData, isHand, isWidget, type Layer, type Pair, type Profile, type Rect } from './model'
 
 export const margin = 74
-const guideAccent = '#E8BA82'
+const guideAccent = '#f2bc6b'
 export type EditTool = 'move' | 'crop' | 'stretch'
 const sprites = new WeakMap<Layer, HTMLCanvasElement>()
 
@@ -35,6 +35,7 @@ function drawImage(context: CanvasRenderingContext2D, layer: Layer, image: HTMLI
     context.rect(...cropRect(layer, true))
     context.clip()
   }
+  context.scale(layer.transform.flipX ? -1 : 1, layer.transform.flipY ? -1 : 1)
   context.drawImage(image, ...cropRect(layer, false))
 }
 
@@ -58,13 +59,21 @@ export function sprite(layer: Layer): HTMLCanvasElement {
   const { contrast, saturation, width, height } = layer.transform
   context.globalAlpha = (layer.transform.opacity ?? 100) / 100
   context.imageSmoothingQuality = 'high'
-  context.filter = 'contrast(' + contrast + '%) saturate(' + saturation + '%)'
+  context.filter = 'contrast(' + contrast + '%) saturate(' + saturation + '%) brightness(' + (layer.transform.brightness ?? 100) + '%)'
   withArt(context, layer)
   const art = activeArt(layer)
   if (art) drawImage(context, layer, art.image, true)
   else if (layer.dial) {
-    context.scale(width / layer.size[0], height / layer.size[1])
+    context.scale((layer.transform.flipX ? -1 : 1) * width / layer.size[0], (layer.transform.flipY ? -1 : 1) * height / layer.size[1])
     drawDial(context, layer)
+  }
+  if (layer.transform.tint) {
+    context.resetTransform()
+    context.filter = 'none'
+    context.globalAlpha = 1
+    context.globalCompositeOperation = 'source-in'
+    context.fillStyle = layer.transform.tint
+    context.fillRect(0, 0, canvas.width, canvas.height)
   }
   sprites.set(layer, canvas)
   return canvas
@@ -89,8 +98,9 @@ export function toArt(point: Pair, center: Pair, layer: Layer, time: string): Pa
 
 export function handlePoints(layer: Layer, tool: EditTool, unit: number): Pair[] {
   const [x, y, w, h] = cropRect(layer, tool === 'crop')
-  if (tool !== 'move') return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
-  return [[0, y - 25 * unit]]
+  const corners: Pair[] = [[x, y], [x + w, y], [x + w, y + h], [x, y + h],
+    [x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]]
+  return tool === 'move' ? [...corners, [0, y - 25 * unit] as Pair] : corners
 }
 
 function ghost(context: CanvasRenderingContext2D, layer: Layer, image: HTMLImageElement) {
@@ -139,17 +149,22 @@ function guides(context: CanvasRenderingContext2D, layer: Layer, center: Pair, a
   if (tool === 'move') {
     context.beginPath()
     context.moveTo(0, y)
-    context.lineTo(...points[0])
+    context.lineTo(...points[8])
     context.stroke()
   }
-  context.fillStyle = guideAccent
-  for (const [px, py] of points) {
-    context.fillRect(px - 4 * unit, py - 4 * unit, 8 * unit, 8 * unit)
-  }
+  context.fillStyle = '#15171c'
+  context.lineWidth = 2 * unit
+  points.forEach(([px, py], index) => {
+    context.beginPath()
+    if (index === 8) context.arc(px, py, 5.5 * unit, 0, Math.PI * 2)
+    else context.roundRect(px - 4 * unit, py - 4 * unit, 8 * unit, 8 * unit, unit)
+    context.fill()
+    context.stroke()
+  })
   context.restore()
 }
 
-function drawComposition(
+export function drawComposition(
   context: CanvasRenderingContext2D, profile: Profile, layers: Layer[], at: string,
 ) {
   const [width, height] = profile.canvas
@@ -210,7 +225,7 @@ export function measurePureBlack(profile: Profile, layers: Layer[], at: string):
 
 export function render(
   canvas: HTMLCanvasElement, profile: Profile, layers: Layer[], at: string, selected: Layer | undefined,
-  tool: EditTool, unit: number,
+  tool: EditTool, unit: number, frame = false,
 ) {
   const context = canvas.getContext('2d')!
   const [width, height] = profile.canvas
@@ -219,7 +234,7 @@ export function render(
   context.translate(margin, margin)
   context.save()
   context.beginPath()
-  context.rect(0, 0, width, height)
+  context.roundRect(0, 0, width, height, frame ? 78 : 0)
   context.clip()
   drawComposition(context, profile, layers, at)
   context.restore()
@@ -240,7 +255,7 @@ export function render(
       guides(context, selected, profile.center, at, tool, unit)
     }
   }
-  if (selected?.visible && !layers.some(layer => layer.digital)) {
+  if (selected?.visible && (isHand(selected.id) || selected.id === 'center') && !layers.some(layer => layer.digital)) {
     const [x, y] = profile.center
     context.strokeStyle = guideAccent
     context.lineWidth = unit
@@ -255,17 +270,17 @@ export function render(
 }
 
 export function hitLayer(point: Pair, center: Pair, layers: Layer[], at: string, current: Layer | undefined) {
-  const clock = layers.find(layer => layer.digital && layer.visible)
+  const clock = layers.find(layer => layer.digital && layer.visible && !layer.locked)
   const style = clock?.digital
   if (style && point[0] >= style.x && point[0] < style.x + 4 * style.width + colonWidth &&
       point[1] >= style.y && point[1] < style.y + style.height) return clock
-  if (current?.visible && !isWidget(current.id)) {
+  if (current?.visible && !current.locked && !isWidget(current.id)) {
     const [x, y] = toArt(point, center, current, at)
     const [left, top, w, h] = cropRect(current, false)
     if (x >= left && y >= top && x < left + w && y < top + h) return current
   }
   return [...layers].reverse().find(layer => {
-    if (!layer.visible || isWidget(layer.id)) return false
+    if (layer.locked || !layer.visible || isWidget(layer.id)) return false
     const [x, y] = toLayer(point, center, layer, at)
     if (x < 0 || y < 0 || x >= layer.size[0] || y >= layer.size[1]) return false
     return sprite(layer).getContext('2d')!.getImageData(Math.floor(x), Math.floor(y), 1, 1).data[3] > 16

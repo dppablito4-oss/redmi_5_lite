@@ -48,7 +48,8 @@ def notices(bundle: Path):
         for file in dist.files:
             if file.name.lower().startswith(("license", "copying")):
                 shutil.copyfile(file.locate(), dest / f"{name}-{dist.version}-{file.name}.txt")
-    for name in ("react", "react-dom", "scheduler", "lucide-react", "@fontsource-variable/geist"):
+    for name in ("react", "react-dom", "scheduler", "lucide-react", "@fontsource-variable/geist",
+                 "@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono"):
         source = ROOT / "editor/node_modules" / name / "LICENSE"
         shutil.copyfile(source, dest / (source.parent.name + ".txt"))
     shutil.copyfile(ROOT / "desktop/LEEME.txt", bundle / "LEEME.txt")

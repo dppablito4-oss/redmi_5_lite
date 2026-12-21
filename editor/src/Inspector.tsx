@@ -1,12 +1,13 @@
-import { Crop, ImagePlus, Link2, SlidersHorizontal, Trash2, Type } from 'lucide-react'
+import { VisualControls } from './VisualControls'
+import { ImagePlus, Trash2, Type } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { EditTool } from './canvas'
 import { MarkControls } from './MarkControls'
 import { NumberingControls } from './NumberingControls'
 import { ColorField, NumberField } from './PropertyFields'
 import { colonWidth, type DigitalStyle } from './digital'
-import { activeArt, customSize, fitSize, formatSize, isData, isHand, library, type DataStyle, type DialStyle,
-  type Fit, type Layer, type Pair, type Profile, type Rect, type Transform } from './model'
+import { activeArt, layerKind, customSize, formatSize, isData, library, type DataStyle, type DialStyle,
+  type Layer, type Pair, type Profile, type Transform } from './model'
 
 function DialControls({ layer, onDial, fonts, onFont, onImport, onChoose, working }: {
   layer: Layer; onDial: (changes: Partial<DialStyle>) => void
@@ -16,9 +17,9 @@ function DialControls({ layer, onDial, fonts, onFont, onImport, onChoose, workin
   const dial = layer.dial!
   const [hour, setHour] = useState(0)
   const fontInput = useRef<HTMLInputElement>(null)
-  const isTick = layer.id === 'ticks'
-  const isNumber = layer.id === 'numbers'
-  const isLetter = layer.id === 'letters'
+  const isTick = layerKind(layer.id) === 'ticks'
+  const isNumber = layerKind(layer.id) === 'numbers'
+  const isLetter = layerKind(layer.id) === 'letters'
   return <>
     <section className="property-section">
       <h3>{isTick ? 'Marcas del dial' : 'Tipografía'}</h3>
@@ -89,7 +90,7 @@ function DialControls({ layer, onDial, fonts, onFont, onImport, onChoose, workin
 
 function slots(layer: Layer): [string, string][] {
   const base: [string, string][] = [['main', layer.dial ? 'Imagen de toda la capa' : layer.label]]
-  if (layer.id === 'ticks') {
+  if (layerKind(layer.id) === 'ticks') {
     base.push(['minor', 'Marca menor'], ['major', 'Marca de hora'])
     for (const slot of Object.keys(layer.libraries)) {
       if (/^mark-\d+$/.test(slot) && library(layer, slot).entries.length) {
@@ -97,10 +98,10 @@ function slots(layer: Layer): [string, string][] {
       }
     }
   }
-  if (layer.id === 'numbers') {
+  if (layerKind(layer.id) === 'numbers') {
     for (let index = 0; index < 12; index++) base.push(['hour-' + index, 'Número ' + (index || 12)])
   }
-  if (layer.id === 'letters' && layer.dial) {
+  if (layerKind(layer.id) === 'letters' && layer.dial) {
     Array.from(layer.dial.text).forEach((letter, index) => {
       if (letter.trim()) base.push(['letter-' + index, 'Letra ' + (index + 1) + ' · ' + letter])
     })
@@ -127,7 +128,7 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
   const input = useRef<HTMLInputElement>(null)
   const fontInput = useRef<HTMLInputElement>(null)
   const source = activeArt(layer)
-  const { transform, size } = layer
+  const { size } = layer
   const canvasSize = profile.canvas
   const standard = profile.geometries.standard[layer.id]
   const wide = profile.geometries.wide[layer.id]
@@ -135,6 +136,11 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
   const slot = options.some(([id]) => id === selectedSlot) ? selectedSlot : 'main'
   const collection = library(layer, slot)
   const canGenerate = slot !== 'main' || layer.dial !== undefined
+
+  if (layer.locked) return <aside className="inspector panel" aria-label="Propiedades de capa">
+    <div className="panel-heading"><h2>{layer.label}</h2></div>
+    <p className="property-note property-section">Capa bloqueada. Pulsa el candado en Capas para editarla.</p>
+  </aside>
 
   if (layer.digital) {
     const clock = layer.digital
@@ -232,24 +238,12 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
     </aside>
   }
 
-  function fit(fitMode: Fit) {
-    if (!source) return
-    const [width, height] = fitSize(size, source.image, fitMode)
-    onEdit({ width, height, x: 0, y: 0 })
-  }
-
-  function crop(index: number, value: number) {
-    const values: Rect = [...transform.crop]
-    values[index] = value
-    onEdit({ crop: values })
-  }
-
   return <aside className="inspector panel" aria-label="Propiedades de capa">
     <div className="panel-heading inspector-heading">
-      <div><h2>{layer.label}</h2><p>{formatSize(size)} de recurso</p></div>
-      {source && <img src={source.image.src} alt="" />}
+      <div><h2>{layer.label}</h2><p>{formatSize(size)}</p></div>
+      <button type="button" className="secondary-button" onClick={onReset}>Restablecer</button>
     </div>
-    <div className="inspector-tabs" role="group" aria-label="Propiedades">
+    <div className={"inspector-tabs" + (layer.dial || tab === 'art' ? '' : ' compact-tabs')} role="group" aria-label="Propiedades">
       <button type="button" aria-pressed={tab === 'art'} onClick={() => setTab('art')}>Recursos</button>
       <button type="button" aria-pressed={tab === 'transform'} onClick={() => setTab('transform')}>Transformar</button>
       {layer.dial && <button type="button" aria-pressed={tab === 'dial'} onClick={() => setTab('dial')}>Dial</button>}
@@ -302,50 +296,7 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
                 onClick={() => onSize(wide)}>Ancho · {formatSize(wide)}</button>}
           </div>
         </section>}
-        <section className="property-section">
-          <h3><SlidersHorizontal size={15} /> Posición y escala</h3>
-          <div className="field-grid">
-            <NumberField label="Posición X" value={transform.x} min={-4096} max={4096} onChange={x => onEdit({ x })} />
-            <NumberField label="Posición Y" value={transform.y} min={-4096} max={4096} onChange={y => onEdit({ y })} />
-            <NumberField label="Ancho del arte" value={transform.width} min={1} max={8192} onChange={width => onEdit({ width })} />
-            <NumberField label="Alto del arte" value={transform.height} min={1} max={8192} onChange={height => onEdit({ height })} />
-            <NumberField label="Opacidad de la capa" unit="%" value={transform.opacity ?? 100} min={0} max={100}
-              onChange={opacity => onEdit({ opacity })} />
-            <NumberField label="Rotación" unit="°" value={transform.rotation} min={-360} max={360} onChange={rotation => onEdit({ rotation })} />
-          </div>
-          {isHand(layer.id) && <p className="property-note">
-            La cruz del pivote indica el eje nativo ({profile.center.join(', ')}). X e Y desplazan el arte respecto a ese eje.
-          </p>}
-          {customSize(layer.id) && <p className="property-note">Para exportar FPRJ o BIN, deja esta capa al 100 % de opacidad.</p>}
-          {source && <div className="button-row">
-            <button type="button" className="secondary-button" onClick={() => fit('contain')}><Link2 size={14} /> Encajar</button>
-            <button type="button" className="secondary-button" onClick={() => fit('cover')}>Rellenar</button>
-            <button type="button" className="secondary-button" onClick={() => fit('stretch')}>Estirar al área</button>
-          </div>}
-        </section>
-        {source && <section className="property-section">
-          <h3><Crop size={15} /> Recorte</h3>
-          <div className="field-grid">
-            {['Izquierda', 'Arriba', 'Derecha', 'Abajo'].map((label, index) =>
-              <NumberField key={label} label={label} unit="%" value={transform.crop[index]} min={0}
-                max={99 - transform.crop[(index + 2) % 4]} onChange={value => crop(index, value)} />)}
-          </div>
-          <div className="button-row"><button type="button" className="secondary-button" aria-pressed={tool === 'crop'}
-            onClick={() => setTool(tool === 'crop' ? 'move' : 'crop')}><Crop size={14} /> Ajustar en lienzo</button>
-            <button type="button" className="secondary-button" disabled={transform.crop.every(value => value === 0)}
-              onClick={() => onEdit({ crop: [0, 0, 0, 0] })}>Quitar recorte</button>
-          </div>
-        </section>}
-        <section className="property-section">
-          <h3>Color</h3>
-          {(['contrast', 'saturation'] as const).map(key => <label className="slider" key={key}>
-            <span>{key === 'contrast' ? 'Contraste' : 'Saturación'}</span>
-            <span className="slider-value" aria-hidden="true">{transform[key]} %</span>
-            <input name={key} type="range" min="0" max="200" value={transform[key]}
-              onChange={event => onEdit({ [key]: event.currentTarget.valueAsNumber })} />
-          </label>)}
-          <button type="button" className="text-button" onClick={onReset}>Restablecer transformación</button>
-        </section>
+        <VisualControls layer={layer} edit={onEdit} tool={tool} setTool={setTool} />
       </>}
       {tab === 'dial' && layer.dial && <>
         {source && <div className="generated-notice"><p>Esta capa está mostrando una imagen.</p>

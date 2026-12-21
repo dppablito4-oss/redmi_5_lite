@@ -153,6 +153,20 @@ def read_layers(payload: dict) -> dict[str, Image.Image]:
     try:
         encoded = payload["layers"]
         images = {}
+        if not isinstance(encoded, dict):
+            raise ValueError("La lista de imágenes no es válida.")
+        extra = [key for key in encoded if isinstance(key, str) and key.startswith("extra-")]
+        if len(extra) > 32:
+            raise ValueError("El proyecto supera las 32 capas adicionales.")
+        for key in extra:
+            if not re.fullmatch(r"extra-(letters|background|ticks|numbers)-[0-9a-f]{12}", key):
+                raise ValueError("Identificador de capa decorativa inválido.")
+            raw = base64.b64decode(encoded[key], validate=True)
+            with Image.open(io.BytesIO(raw), formats=("PNG",)) as image:
+                if image.size != CANVAS:
+                    raise ValueError("La decoración debe medir 410 × 502 px.")
+                images[key] = image.convert("RGBA")
+                images[key].info.clear()
         for layer in LAYERS:
             # Exports from the original editor did not include an independent tick layer.
             if layer.key == "ticks" and layer.key not in encoded:
@@ -255,8 +269,13 @@ def prepare_native_project(
         raise ValueError("Indica un nombre y un ID para el proyecto.")
 
     background = Image.new("RGBA", CANVAS, BLACK)
-    for name in ("background", "ticks", "numbers", "letters"):
-        if name not in hidden and name in layers:
+    decorations = [name for name in ("background", "ticks", "numbers", "letters") if name in layers]
+    decorations.extend(key for key in layers if key.startswith("extra-"))
+    order = payload.get("decorationOrder", decorations)
+    if not isinstance(order, list) or not all(isinstance(key, str) for key in order) or sorted(order) != sorted(decorations):
+        raise ValueError("Orden de capas decorativas inválido.")
+    for name in order:
+        if name not in hidden:
             background.alpha_composite(layers[name])
     glyphs: dict[str, Image.Image] = {}
     if complications:
