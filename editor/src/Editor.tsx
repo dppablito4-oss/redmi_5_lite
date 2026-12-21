@@ -10,16 +10,18 @@ import { activeArt, asciiTitle, checkedResponse, createBlankLayers, customSize, 
   type Art, type ComplicationsSpec, type DataStyle, type DialStyle, type FontOption, type Layer,
   type LayerId, type Profile, type Rect, type Transform } from './model'
 import { hourImageSlot } from './numbering'
-import { bytesToBase64, parseProject, serializeProject } from './projectFile'
+import { bytesToBase64, formatProjectSize, parseProject, projectBlob, rememberProjectImage } from './projectFile'
+import { mergeWorkspace, projectUrl, readProject, readWorkspace, responseRevision,
+  type WorkspaceIndex, type WorkspaceVersion } from './workspace'
 
 const MAX_HISTORY = 40
-const MAX_PROJECT_BYTES = 32 * 1024 * 1024
 
 export interface InitialTab {
   id: string
   name: string
   layers: Layer[]
   closed?: boolean
+  etag?: string
 }
 
 interface TabDoc {
@@ -97,13 +99,14 @@ function nextTabName(prefix: string, tabs: TabDoc[]): string {
   return prefix + ' ' + index
 }
 
-export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, initialFonts, restored }: {
+export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, initialFonts, restored, initialWorkspace }: {
   profile: Profile
   sampleLayers: Layer[]
   initialTabs: InitialTab[]
   initialActiveId: string
   initialFonts: FontOption[]
   restored: boolean
+  initialWorkspace?: WorkspaceVersion
 }) {
   const [tabs, setTabs] = useState<TabDoc[]>(() => initialTabs.filter(tab => !tab.closed).map(tab => ({
     id: tab.id, name: tab.name, selected: 'background', past: [], present: tab.layers, future: [],
@@ -111,6 +114,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const [closedTabs, setClosedTabs] = useState(() => initialTabs.filter(tab => tab.closed))
   const closedTabsRef = useRef(closedTabs)
   const writeQueue = useRef(Promise.resolve())
+  const projectRevisions = useRef(new Map(initialTabs.flatMap(tab => tab.etag ? [[tab.id, tab.etag]] : [])))
+  const workspaceVersion = useRef(initialWorkspace)
+  const workspaceBaseline = useRef<WorkspaceIndex>({
+    activeId: restored ? initialActiveId : null,
+    tabs: initialTabs.filter(tab => tab.etag).map(({ id, name, closed }) => ({ id, name, closed })),
+  })
+  const conflicts = useRef(new Set<string>())
   const [activeTabId, setActiveTabId] = useState(initialActiveId)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
@@ -121,9 +131,12 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const [uploading, setUploading] = useState(false)
   const [fontOptions, setFonts] = useState<FontOption[]>(initialFonts)
   const [notice, setNotice] = useState({ text: '', error: false })
-  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved')
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error' | 'conflict'>('saved')
+  const [saveError, setSaveError] = useState('')
+  const [projectBytes, setProjectBytes] = useState<number>()
 
   const activeTab = tabs.find(tab => tab.id === activeTabId) ?? tabs[0]
+  const activeConflict = conflicts.current.has(activeTab.id)
   const layers = activeTab.present
   const selected = activeTab.selected
   const active = layers.find(layer => layer.id === selected) ?? layers[0]
@@ -170,50 +183,92 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     return () => window.clearTimeout(timer)
   }, [profile, layers])
 
-  const persistWorkspace = useCallback(() => {
-    const write = writeQueue.current.then(async () => {
-      await checkedResponse(await fetch('/api/projects/workspace', {
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        setProjectBytes(projectBlob(layers, fontOptions, activeTab.name).size)
+      } catch {
+        setProjectBytes(undefined)
+      }
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [layers, fontOptions, activeTab.name])
+
+  const persistWorkspace = useCallback(async () => {
+    const previous = workspaceBaseline.current
+    const dirty = dirtyTabsRef.current
+    const activeId = activeTabIdRef.current
+    const current: WorkspaceIndex = {
+      activeId: dirty.has(activeId) ? previous.activeId : activeId,
+      tabs: [
+        ...tabsRef.current.filter(tab => !dirty.has(tab.id)).map(({ id, name }) => ({ id, name })),
+        ...closedTabsRef.current.map(({ id, name }) => ({ id, name, closed: true })),
+        ...previous.tabs.filter(tab => dirty.has(tab.id)),
+      ],
+    }
+    if (previous.activeId === current.activeId && previous.tabs.length === current.tabs.length &&
+        current.tabs.every(tab => previous.tabs.some(old => old.id === tab.id && old.name === tab.name && old.closed === tab.closed))) return
+
+    let remote = workspaceVersion.current ?? await readWorkspace()
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const response = await fetch('/api/projects/workspace', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          activeId: activeTabIdRef.current,
-          tabs: [
-            ...tabsRef.current.map(({ id, name }) => ({ id, name })),
-            ...closedTabsRef.current.map(({ id, name }) => ({ id, name, closed: true })),
-          ],
-        }),
-      }))
-    })
-    writeQueue.current = write.catch(() => { setSaveState('error') })
-    return writeQueue.current
+        headers: { 'Content-Type': 'application/json', 'If-Match': remote.etag },
+        body: JSON.stringify(mergeWorkspace(previous, current, remote.index)),
+      })
+      if (response.status === 409) {
+        remote = await readWorkspace()
+        workspaceVersion.current = remote
+        continue
+      }
+      await checkedResponse(response)
+      workspaceVersion.current = { index: await response.json(), etag: responseRevision(response) }
+      workspaceBaseline.current = current
+      return
+    }
+    throw new Error('Las pestañas cambiaron en otra ventana. Vuelve a intentar guardar.')
   }, [])
 
-  const persistTab = useCallback((id: string) => {
-    const write = writeQueue.current.then(async () => {
-      const revision = dirtyTabsRef.current.get(id)
-      if (!revision) return
-      const tab = tabsRef.current.find(item => item.id === id)
-      if (!tab) return
-      await checkedResponse(await fetch('/api/projects/' + encodeURIComponent(id), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: serializeProject(tab.present, fontsRef.current, tab.name),
-      }))
-      if (dirtyTabsRef.current.get(id) === revision) dirtyTabsRef.current.delete(id)
-      if (!dirtyTabsRef.current.size) setSaveState('saved')
-    })
-    writeQueue.current = write.catch(() => { setSaveState('error') })
-    return writeQueue.current
-  }, [])
-
-  const flushDirty = useCallback(async () => {
+  const flushDirty = useCallback(() => {
     window.clearTimeout(saveTimerRef.current)
     saveTimerRef.current = undefined
-    const ids = Array.from(dirtyTabsRef.current.keys())
-    if (ids.length) setSaveState('saving')
-    await Promise.all(ids.map(persistTab))
-    await persistWorkspace()
-  }, [persistTab, persistWorkspace])
+    writeQueue.current = writeQueue.current.then(async () => {
+      let failure = ''
+      for (const [id, revision] of Array.from(dirtyTabsRef.current)) {
+        const tab = tabsRef.current.find(item => item.id === id)
+        if (!tab || conflicts.current.has(id)) continue
+        try {
+          const etag = projectRevisions.current.get(id)
+          const response = await fetch(projectUrl(id), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(etag ? { 'If-Match': etag } : { 'If-None-Match': '*' }),
+            },
+            body: projectBlob(tab.present, fontsRef.current, tab.name, profile.maxProjectBytes),
+          })
+          if (response.status === 409) {
+            conflicts.current.add(id)
+            continue
+          }
+          await checkedResponse(response)
+          projectRevisions.current.set(id, responseRevision(response))
+          if (dirtyTabsRef.current.get(id) === revision) dirtyTabsRef.current.delete(id)
+        } catch (reason) {
+          failure = reason instanceof Error ? reason.message : 'No se pudo guardar el proyecto.'
+        }
+      }
+      try {
+        await persistWorkspace()
+      } catch (reason) {
+        failure ||= reason instanceof Error ? reason.message : 'No se pudieron guardar las pestañas.'
+      }
+      setSaveError(failure)
+      const pending = [...dirtyTabsRef.current.keys()].some(id => !conflicts.current.has(id))
+      setSaveState(failure ? 'error' : pending ? 'saving' : conflicts.current.size ? 'conflict' : 'saved')
+    })
+    return writeQueue.current
+  }, [persistWorkspace, profile.maxProjectBytes])
 
   const scheduleSave = useCallback((tabId: string) => {
     dirtyTabsRef.current.set(tabId, Symbol())
@@ -328,6 +383,34 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     commitLayers(previous => previous.map(layer => layer.id === id ? update(layer) : layer), coalesceKey, tabId)
   }
 
+  function removeVariant(slot: string, id: string) {
+    if (id === 'sample' || id === 'blank') return
+    changeLayer(selected, layer => {
+      const current = library(layer, slot)
+      const entries = current.entries.filter(art => art.id !== id)
+      const active = current.active === id ? entries[0]?.id ?? null : current.active
+      const next = slot === 'main' ? selectVariant(layer, slot, active, profile) : layer
+      const placements = { ...library(next, slot).placements }
+      delete placements[id]
+      const updated = { ...next, libraries: { ...next.libraries, [slot]: { entries, active, placements } } }
+      const numbering = updated.dial?.numbering
+      const hour = slot.startsWith('hour-') ? Number(slot.slice(5)) : -1
+      const override = numbering?.hours?.[hour]
+      if (!active && updated.dial && override?.mode === 'image') {
+        updated.dial = { ...updated.dial, numbering: { ...numbering,
+          hours: { ...numbering?.hours, [hour]: { ...override, mode: undefined } } } }
+      }
+      return updated
+    })
+    setNotice({ text: '', error: false })
+  }
+
+  function checkLayerBudget(tabId: string, id: LayerId, update: (layer: Layer) => Layer, fonts = fontsRef.current) {
+    const tab = tabsRef.current.find(item => item.id === tabId)
+    if (!tab) throw new Error('La pestaña ya no está abierta.')
+    projectBlob(tab.present.map(layer => layer.id === id ? update(layer) : layer), fonts, tab.name, profile.maxProjectBytes)
+  }
+
   function edit(id: LayerId, update: Partial<Transform>) {
     setNotice(prev => prev.error ? prev : { text: '', error: false })
     const key = 'transform:' + activeTabIdRef.current + ':' + id + ':' + Object.keys(update).sort().join(',')
@@ -335,6 +418,20 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   }
 
   function editDial(id: LayerId, update: Partial<DialStyle>, tabId = activeTabIdRef.current) {
+    const previous = tabsRef.current.find(tab => tab.id === tabId)?.present.find(layer => layer.id === id)?.dial
+    const numbering = update.numbering
+    const changedFont = update.font && update.font !== previous?.font
+    const changedNumberFont = numbering?.font && numbering.font !== previous?.numbering?.font
+    const changedHourFont = numbering?.hours && Object.entries(numbering.hours).some(([index, hour]) =>
+      hour.font && hour.font !== previous?.numbering?.hours?.[Number(index)]?.font)
+    if (changedFont || changedNumberFont || changedHourFont) {
+      try {
+        checkLayerBudget(tabId, id, layer => layer.dial ? { ...layer, dial: { ...layer.dial, ...update } } : layer)
+      } catch (reason) {
+        setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo aplicar el cambio.', error: true })
+        return
+      }
+    }
     setNotice(prev => prev.error ? prev : { text: '', error: false })
     const key = 'dial:' + tabId + ':' + id + ':' + Object.keys(update).sort().join(',')
     changeLayer(id, layer => {
@@ -354,6 +451,14 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   }
 
   function editData(id: LayerId, update: Partial<DataStyle>, tabId = activeTabIdRef.current) {
+    if (update.font) {
+      try {
+        checkLayerBudget(tabId, id, layer => layer.data ? { ...layer, data: { ...layer.data, ...update } } : layer)
+      } catch (reason) {
+        setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo aplicar el cambio.', error: true })
+        return
+      }
+    }
     setNotice(prev => prev.error ? prev : { text: '', error: false })
     const key = 'data:' + tabId + ':' + id + ':' + Object.keys(update).sort().join(',')
     changeLayer(id, layer => layer.data ? { ...layer, data: { ...layer.data, ...update } } : layer, key, tabId)
@@ -375,6 +480,65 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     void flushDirty()
   }
 
+  async function appendTab(name: string, present: Layer[], selected: LayerId = 'background') {
+    const id = makeTabId()
+    tabsRef.current = [...tabsRef.current, { id, name, selected, present, past: [], future: [] }]
+    activeTabIdRef.current = id
+    setTabs(tabsRef.current)
+    setActiveTabId(id)
+    scheduleSave(id)
+    await flushDirty()
+    return !dirtyTabsRef.current.has(id)
+  }
+
+  async function resolveConflict(asCopy: boolean) {
+    const tab = tabsRef.current.find(item => item.id === activeTabIdRef.current)
+    if (busy.current || !tab || !conflicts.current.has(tab.id)) return
+    busy.current = true
+    setUploading(true)
+    try {
+      if (asCopy) {
+        const name = nextTabName(tab.name.slice(0, 46) + ' · copia', tabsRef.current)
+        projectBlob(tab.present, fontsRef.current, name, profile.maxProjectBytes)
+        if (await appendTab(name, tab.present, tab.selected)) {
+          setNotice({ text: 'Copia guardada: ' + name, error: false })
+        }
+        return
+      }
+      const localRevision = dirtyTabsRef.current.get(tab.id)
+      const { raw, etag } = await readProject(tab.id)
+      const loaded = await parseProject(raw, sampleLayersRef.current, profile)
+      if (dirtyTabsRef.current.get(tab.id) !== localRevision) {
+        throw new Error('La pestaña cambió durante la recarga. Vuelve a intentarlo.')
+      }
+      const merged = [...fontsRef.current]
+      for (const font of loaded.fonts) {
+        if (font.data && !merged.some(item => item.family === font.family)) merged.push(font)
+      }
+      fontsRef.current = merged
+      setFonts(merged)
+      projectRevisions.current.set(tab.id, etag)
+      dirtyTabsRef.current.delete(tab.id)
+      conflicts.current.delete(tab.id)
+      const name = loaded.name ?? tab.name
+      workspaceBaseline.current = {
+        ...workspaceBaseline.current,
+        tabs: workspaceBaseline.current.tabs.map(item => item.id === tab.id ? { ...item, name } : item),
+      }
+      tabsRef.current = tabsRef.current.map(item => item.id === tab.id
+        ? { ...item, name, present: loaded.layers, past: [], future: [] }
+        : item)
+      setTabs(tabsRef.current)
+      await flushDirty()
+      setNotice({ text: 'Versión guardada cargada: ' + name, error: false })
+    } catch (reason) {
+      setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo resolver el conflicto.', error: true })
+    } finally {
+      busy.current = false
+      setUploading(false)
+    }
+  }
+
   async function addTab(kind: 'blank' | 'template') {
     if (busy.current) return
     busy.current = true
@@ -382,17 +546,11 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     try {
       const nextLayers = kind === 'blank' ? await createBlankLayers(profile) : sampleLayersRef.current
       const name = nextTabName(kind === 'blank' ? 'Lienzo' : 'Orbita', tabsRef.current)
-      const newTab: TabDoc = { id: makeTabId(), name, selected: 'background', past: [], present: nextLayers, future: [] }
-      const nextTabs = [...tabsRef.current, newTab]
-      tabsRef.current = nextTabs
-      activeTabIdRef.current = newTab.id
-      setTabs(nextTabs)
-      setActiveTabId(newTab.id)
       setPreview(false)
       setTool('move')
-      scheduleSave(newTab.id)
-      await flushDirty()
-      setNotice({ text: (kind === 'blank' ? 'Nuevo lienzo en blanco: ' : 'Nueva plantilla: ') + name, error: false })
+      if (await appendTab(name, nextLayers)) {
+        setNotice({ text: (kind === 'blank' ? 'Nuevo lienzo en blanco: ' : 'Nueva plantilla: ') + name, error: false })
+      }
     } catch (reason) {
       setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo crear la pestaña.', error: true })
     } finally {
@@ -472,9 +630,31 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     busy.current = true
     setUploading(true)
     setNotice({ text: 'Importando en ' + target.label.toLowerCase() + '…', error: false })
-    const imported = new Map<string, Art[]>()
+    let imported = new Map<string, Art[]>()
     let count = 0
     const errors: string[] = []
+    let committed = false
+
+    function withImages(layer: Layer, additions: Map<string, Art[]>): Layer {
+      let next = { ...layer, visible: true }
+      for (const [destination, images] of additions) {
+        const current = library(next, destination)
+        next = selectVariant({ ...next, libraries: { ...next.libraries,
+          [destination]: { ...current, entries: [...current.entries, ...images] } } },
+        destination, images[0].id, profile)
+      }
+      if (slot === 'number-set' && next.dial) {
+        const numbering = next.dial.numbering ?? {}
+        const hours = { ...numbering.hours }
+        for (const destination of additions.keys()) {
+          const hour = Number(destination.slice('hour-'.length))
+          hours[hour] = { ...hours[hour], mode: 'image' }
+        }
+        next = { ...next, dial: { ...next.dial, numbering: { ...numbering, hours } } }
+      }
+      return next
+    }
+
     try {
       for (const file of files) {
         let url: string | undefined
@@ -482,15 +662,19 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
           const destination = slot === 'number-set' ? hourImageSlot(file.name) : slot
           if (!destination) throw new Error('Usa un nombre del 1 al 12, por ejemplo 04.png.')
           if (slot === 'number-set' && imported.has(destination)) throw new Error('Ya hay una imagen para esta hora.')
-          if (file.size > profile.maxUpload) throw new Error('La imagen supera los 32 MB.')
+          if (file.size > profile.maxUpload) throw new Error('La imagen supera los ' + formatProjectSize(profile.maxUpload) + '.')
           const response = await checkedResponse(await fetch('/api/import', {
             method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
           }))
-          url = URL.createObjectURL(await response.blob())
+          const png = await response.blob()
+          url = URL.createObjectURL(png)
           const image = await decodeImage(url)
-          assetUrls.current.add(url)
+          rememberProjectImage(image, await png.arrayBuffer())
           const art = { id: 'asset-' + crypto.randomUUID(), name: file.name, image }
-          imported.set(destination, [...(imported.get(destination) ?? []), art])
+          const candidate = new Map(imported)
+          candidate.set(destination, [...(candidate.get(destination) ?? []), art])
+          checkLayerBudget(tabId, target.id, layer => withImages(layer, candidate))
+          imported = candidate
           count++
         } catch (reason) {
           if (url) URL.revokeObjectURL(url)
@@ -498,29 +682,21 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         }
       }
       if (count) {
-        changeLayer(target.id, layer => {
-          let next = { ...layer, visible: true }
-          for (const [destination, images] of imported) {
-            const current = library(next, destination)
-            next = selectVariant({ ...next, libraries: { ...next.libraries,
-              [destination]: { ...current, entries: [...current.entries, ...images] } } },
-            destination, images[0].id, profile)
-          }
-          if (slot === 'number-set' && next.dial) {
-            const numbering = next.dial.numbering ?? {}
-            const hours = { ...numbering.hours }
-            for (const destination of imported.keys()) {
-              const hour = Number(destination.slice('hour-'.length))
-              hours[hour] = { ...hours[hour], mode: 'image' }
-            }
-            next = { ...next, dial: { ...next.dial, numbering: { ...numbering, hours } } }
-          }
-          return next
-        }, undefined, tabId)
+        checkLayerBudget(tabId, target.id, layer => withImages(layer, imported))
+        changeLayer(target.id, layer => withImages(layer, imported), undefined, tabId)
+        committed = true
       }
-      setNotice({ text: errors.length ? errors.join(' ') : count + (count === 1
-        ? ' imagen añadida a ' : ' imágenes añadidas a ') + target.label.toLowerCase(), error: errors.length > 0 })
+      const success = count ? count + (count === 1 ? ' imagen añadida a ' : ' imágenes añadidas a ') + target.label.toLowerCase() + '.' : ''
+      setNotice({ text: [success, ...errors].filter(Boolean).join(' '), error: errors.length > 0 })
+    } catch (reason) {
+      setNotice({ text: reason instanceof Error ? reason.message : 'No se pudieron añadir las imágenes.', error: true })
     } finally {
+      for (const images of imported.values()) {
+        for (const { image } of images) {
+          if (committed) assetUrls.current.add(image.src)
+          else URL.revokeObjectURL(image.src)
+        }
+      }
       busy.current = false
       setUploading(false)
     }
@@ -540,14 +716,20 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         label: file.name,
         data: bytesToBase64(buffer),
       }
-      const face = new FontFace(font.family, buffer, { weight: '600' })
-      document.fonts.add(await face.load())
-      setFonts(previous => [...previous, font])
-      if (isData(target)) editData(target, { font: font.family }, tabId)
-      else editDial(target, { font: font.family }, tabId)
+      const face = await new FontFace(font.family, buffer, { weight: '600' }).load().catch(() => {
+        throw new Error('No se pudo cargar la fuente. Usa un archivo TTF, OTF, WOFF o WOFF2.')
+      })
+      const nextFonts = [...fontsRef.current, font]
+      const withFont = (layer: Layer) => layer.data ? { ...layer, data: { ...layer.data, font: font.family } }
+        : layer.dial ? { ...layer, dial: { ...layer.dial, font: font.family } } : layer
+      checkLayerBudget(tabId, target, withFont, nextFonts)
+      document.fonts.add(face)
+      fontsRef.current = nextFonts
+      setFonts(nextFonts)
+      changeLayer(target, withFont, undefined, tabId)
       setNotice({ text: 'Fuente cargada: ' + file.name, error: false })
-    } catch {
-      setNotice({ text: 'No se pudo cargar la fuente. Usa un archivo TTF, OTF, WOFF o WOFF2 de hasta 8 MB.', error: true })
+    } catch (reason) {
+      setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo cargar la fuente.', error: true })
     } finally {
       busy.current = false
       setUploading(false)
@@ -556,18 +738,16 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
 
   function saveProject() {
     try {
-      const json = serializeProject(layers, fontOptions, activeTab.name)
       const filename = slugForTitle(activeTab.name) + '.esfera.json'
-      const blob = new Blob([json], { type: 'application/json' })
+      const blob = projectBlob(layers, fontOptions, activeTab.name, profile.maxProjectBytes)
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
       link.download = filename
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      dirtyTabsRef.current.set(activeTab.id, Symbol())
       void flushDirty()
-      setNotice({ text: 'Proyecto guardado: ' + filename, error: false })
+      setNotice({ text: 'Respaldo descargado: ' + filename, error: false })
     } catch (reason) {
       setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo guardar el proyecto.', error: true })
     }
@@ -578,7 +758,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     busy.current = true
     setUploading(true)
     try {
-      if (file.size > MAX_PROJECT_BYTES) throw new Error('El proyecto supera los 32 MB.')
+      if (file.size > profile.maxProjectBytes) throw new Error('El archivo supera el límite de ' + formatProjectSize(profile.maxProjectBytes) + '.')
       const raw = await file.text()
       const loaded = await parseProject(raw, sampleLayersRef.current, profile)
       const mergedFonts = [...fontsRef.current]
@@ -588,22 +768,10 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       setFonts(mergedFonts)
       fontsRef.current = mergedFonts
       const baseName = loaded.name || file.name.replace(/(\.esfera)?\.json$/i, '').trim() || 'Proyecto'
-      const newTab: TabDoc = {
-        id: makeTabId(),
-        name: baseName.slice(0, 60),
-        selected: 'background',
-        past: [],
-        present: loaded.layers,
-        future: [],
-      }
-      const nextTabs = [...tabsRef.current, newTab]
-      tabsRef.current = nextTabs
-      activeTabIdRef.current = newTab.id
-      setTabs(nextTabs)
-      setActiveTabId(newTab.id)
-      scheduleSave(newTab.id)
-      await flushDirty()
-      setNotice({ text: 'Proyecto abierto en nueva pestaña: ' + newTab.name, error: false })
+      const name = baseName.slice(0, 60)
+      const saved = await appendTab(name, loaded.layers)
+      setNotice({ text: saved ? 'Proyecto abierto en nueva pestaña: ' + name
+        : 'Proyecto abierto. El guardado local está pendiente.', error: !saved })
     } catch (reason) {
       setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo abrir el proyecto.', error: true })
     } finally {
@@ -612,7 +780,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     }
   }
 
-  const saveLabel = saveState === 'saving' ? 'Guardando…' : saveState === 'error' ? 'Error al guardar' : 'Guardado local'
+  const saveLabel = saveState === 'saving' ? 'Guardando…' : saveState === 'error' ? 'Error al guardar'
+    : saveState === 'conflict' ? 'Cambios pendientes por conflicto' : 'Guardado local'
 
   return <div className={focusMode ? "studio is-focused" : "studio"}>
     <header className="app-header">
@@ -750,12 +919,26 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         onToggleVisible={() => changeLayer(selected, item => ({ ...item, visible: !item.visible }))}
         onImport={(slot, files) => void importImages(slot, files)}
         onChoose={(slot, id) => changeLayer(selected, layer => selectVariant(layer, slot, id, profile))}
+        onRemove={removeVariant}
         fonts={fontOptions} onFont={file => void importFont(file)} />
     </div>
+    {activeConflict && <section className="save-conflict" aria-label="Conflicto de guardado">
+      <div role="alert">Otra ventana cambió este proyecto. Guarda una copia para conservar tus cambios o recarga la versión guardada.</div>
+      <div className="button-row">
+        <button type="button" className="secondary-button" disabled={uploading}
+          onClick={() => void resolveConflict(true)}>Guardar como copia</button>
+        <button type="button" className="secondary-button" disabled={uploading}
+          onClick={() => void resolveConflict(false)}>Recargar versión guardada</button>
+      </div>
+    </section>}
+    {saveError && <p className="save-error error-text" role="alert">{saveError}</p>}
     <footer className="app-footer">
       <span className={notice.error ? 'error-text' : 'save-message'} role="status">{notice.text || saveLabel}</span>
       <span className="footer-meta">
         {notice.text && <span>{saveLabel}</span>}
+        {projectBytes !== undefined && <span aria-label="Tamaño del proyecto">
+          {formatProjectSize(projectBytes)} / {formatProjectSize(profile.maxProjectBytes)}
+        </span>}
         <span className="black-reading"><i aria-hidden="true" /> Negro puro <strong>{pureBlack.toFixed(1)} %</strong></span>
       </span>
     </footer>

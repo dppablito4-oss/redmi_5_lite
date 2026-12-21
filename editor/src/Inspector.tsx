@@ -1,4 +1,4 @@
-import { Crop, ImagePlus, Link2, SlidersHorizontal, Type } from 'lucide-react'
+import { Crop, ImagePlus, Link2, SlidersHorizontal, Trash2, Type } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { EditTool } from './canvas'
 import { MarkControls } from './MarkControls'
@@ -88,7 +88,14 @@ function DialControls({ layer, onDial, fonts, onFont, onImport, onChoose, workin
 
 function slots(layer: Layer): [string, string][] {
   const base: [string, string][] = [['main', layer.dial ? 'Imagen de toda la capa' : layer.label]]
-  if (layer.id === 'ticks') return [...base, ['minor', 'Marca menor'], ['major', 'Marca de hora']]
+  if (layer.id === 'ticks') {
+    base.push(['minor', 'Marca menor'], ['major', 'Marca de hora'])
+    for (const slot of Object.keys(layer.libraries)) {
+      if (/^mark-\d+$/.test(slot) && library(layer, slot).entries.length) {
+        base.push([slot, 'Índice ' + (Number(slot.slice(5)) + 1)])
+      }
+    }
+  }
   if (layer.id === 'numbers') {
     for (let index = 0; index < 12; index++) base.push(['hour-' + index, 'Número ' + (index || 12)])
   }
@@ -103,13 +110,14 @@ function slots(layer: Layer): [string, string][] {
 export type InspectorTab = 'art' | 'transform' | 'dial'
 
 export function Inspector({ tab, setTab, layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
-  onData, onToggleVisible, onImport, onChoose, fonts, onFont }: {
+  onData, onToggleVisible, onImport, onChoose, onRemove, fonts, onFont }: {
   tab: InspectorTab; setTab: (tab: InspectorTab) => void
   layer: Layer; profile: Profile; working: boolean; tool: EditTool; setTool: (tool: EditTool) => void
   onEdit: (update: Partial<Transform>) => void; onSize: (size: Pair) => void; onReset: () => void
   onDial: (update: Partial<DialStyle>) => void; onData: (update: Partial<DataStyle>) => void
   onToggleVisible: () => void; onImport: (slot: string, files: File[]) => void
   onChoose: (slot: string, id: string | null) => void; fonts: { family: string; label: string }[]
+  onRemove: (slot: string, id: string) => void
   onFont: (file: File) => void
 }) {
   const [selectedSlot, setSlot] = useState('main')
@@ -219,10 +227,16 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
           {canGenerate && <button type="button" className="asset-option" aria-pressed={!collection.active}
             onClick={() => onChoose(slot, null)}><span className="asset-generated"><Type size={22} /></span>
             <span>{slot === 'main' ? 'Generado' : 'Predeterminado'}</span></button>}
-          {collection.entries.map(art => <button type="button" className="asset-option" key={art.id} title={art.name}
-            aria-pressed={collection.active === art.id} onClick={() => onChoose(slot, art.id)}>
-            <span><img src={art.image.src} alt="" /></span><span>{art.name}</span>
-          </button>)}
+          {collection.entries.map(art => <div className="asset-card" key={art.id}>
+            <button type="button" className="asset-option" title={art.name}
+              aria-pressed={collection.active === art.id} onClick={() => onChoose(slot, art.id)}>
+              <span><img src={art.image.src} alt="" /></span><span>{art.name}</span>
+            </button>
+            {art.id !== 'sample' && art.id !== 'blank' && <button type="button" className="asset-remove" disabled={working}
+              title={'Eliminar ' + art.name} aria-label={'Eliminar ' + art.name} onClick={() => onRemove(slot, art.id)}>
+              <Trash2 size={13} />
+            </button>}
+          </div>)}
         </div>
         {layer.dial && slot !== 'main' && source && <p className="property-note">Elige «Generado» en Imagen de toda la capa para usar estas piezas.</p>}
         {collection.active && <button type="button" className="text-button" onClick={() => setTab('transform')}>Ajustar posición y recorte</button>}

@@ -3,11 +3,12 @@ import json
 import struct
 from pathlib import Path
 import subprocess
+import sys
 from xml.etree import ElementTree as ET
 
 from .assets import make_assets
 from .build import compile_face, sha256
-from .binary import fix_binary, load_toolkit, verify_binary
+from .binary import LEGACY_REFERENCE_OK, LEGACY_WARNING, fix_binary, load_toolkit, verify_binary
 from .complications import data_over_hands, has_complications
 from .preview import write_previews
 from .native import build_native, verify_native
@@ -70,7 +71,8 @@ def main() -> None:
             return
         elif args.command == "fix":
             candidate = fix_binary(args.raw, args.project, args.toolkit, args.out)
-            print(f"VALIDATION_OK {candidate}")
+            print(f"{LEGACY_REFERENCE_OK} {candidate}")
+            print(LEGACY_WARNING, file=sys.stderr)
             return
         elif args.command == "verify":
             toolkit = load_toolkit(args.toolkit)

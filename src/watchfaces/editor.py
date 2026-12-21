@@ -39,6 +39,7 @@ from .complications import (
 from .editor_assets import LAYERS, example_images
 from .editor_workspace import (
     MAX_PROJECT_SAVE,
+    RevisionConflict,
     delete_saved_project,
     list_workspace,
     read_saved_project,
@@ -95,6 +96,7 @@ def _bootstrap_data() -> dict:
         "canvas": CANVAS,
         "center": CENTER,
         "maxUpload": MAX_UPLOAD,
+        "maxProjectBytes": MAX_PROJECT_SAVE,
         "geometries": {
             name: {filename.removesuffix(".png"): size for filename, size in geometry.images}
             for name, geometry in (("standard", NATIVE_GEOMETRY), ("wide", WIDE_GEOMETRY))
@@ -335,12 +337,6 @@ def compile_binary(
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "esfera"
     compiler.builds_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    base_name = f"{slug}-{face_id}-{stamp}"
-    build_dir = compiler.builds_dir / base_name
-    suffix = 1
-    while build_dir.exists():
-        build_dir = compiler.builds_dir / f"{base_name}-{suffix}"
-        suffix += 1
     with tempfile.TemporaryDirectory(prefix="esfera-studio-src-") as temp:
         source_dir = Path(temp)
         for filename, image in native_images.items():
@@ -353,11 +349,12 @@ def compile_binary(
             if (compiler.toolkit_dir / "xiaomi_bin_fixer.py").is_file()
             else 256
         )
+        build_root = Path(tempfile.mkdtemp(prefix=f"{slug}-{face_id}-{stamp}-", dir=compiler.builds_dir))
         with _COMPILE_LOCK:
             bin_path = build_native(
                 compiler.compiler_dir,
                 compiler.toolkit_dir,
-                build_dir,
+                build_root / "build",
                 face_id,
                 compiler.wine,
                 compiler.wine_launcher,
@@ -467,15 +464,23 @@ class EditorHandler(BaseHTTPRequestHandler):
         if url == "/api/editor":
             return self.respond(bootstrap(self.server.compiler), "application/json")
         if url == "/api/projects":
-            return self.respond(json.dumps(list_workspace(self.server.projects_dir)).encode("utf-8"), "application/json")
+            try:
+                listing, revision = list_workspace(self.server.projects_dir)
+            except OSError:
+                return self.error(500, "No se pudo leer el espacio de trabajo local.")
+            return self.respond(json.dumps(listing).encode("utf-8"), "application/json",
+                                headers={"ETag": revision})
         if url.startswith("/api/projects/"):
             project_id = url.removeprefix("/api/projects/")
             try:
-                return self.respond(read_saved_project(self.server.projects_dir, project_id), "application/json")
+                data, revision = read_saved_project(self.server.projects_dir, project_id)
             except ValueError as error:
                 return self.error(400, str(error))
             except FileNotFoundError as error:
                 return self.error(404, str(error))
+            except OSError:
+                return self.error(500, "No se pudo leer el proyecto local.")
+            return self.respond(data, "application/json", headers={"ETag": revision})
         relative = "index.html" if url == "/" else url.lstrip("/")
         path = (self.server.dist / relative).resolve()
         if (relative != "index.html" and not relative.startswith("assets/")) or (
@@ -495,7 +500,8 @@ class EditorHandler(BaseHTTPRequestHandler):
             self.error(400, "Tamaño de solicitud inválido.")
             return None
         if length <= 0 or length > limit:
-            self.error(413, f"La solicitud supera el límite de {limit // 1024 // 1024} MB o está vacía.")
+            limit_label = f"{limit // (1024 * 1024)} MiB" if limit >= 1024 * 1024 else f"{limit // 1024} KiB"
+            self.error(413, f"La solicitud supera el límite de {limit_label} o está vacía.")
             return None
         return self.rfile.read(length)
 
@@ -507,13 +513,21 @@ class EditorHandler(BaseHTTPRequestHandler):
             data = self._read_body("application/json", 256 * 1024)
             if data is None:
                 return
+            expected = self.headers.get("If-Match")
+            if expected is None:
+                return self.error(428, "Envía la revisión del espacio de trabajo antes de guardarlo.")
             try:
-                result = save_workspace(self.server.projects_dir, json.loads(data))
-            except json.JSONDecodeError:
+                result, revision = save_workspace(self.server.projects_dir, json.loads(data), expected)
+            except (UnicodeError, json.JSONDecodeError):
                 return self.error(422, "El índice no contiene un JSON válido.")
+            except RevisionConflict as error:
+                return self.error(409, str(error))
             except ValueError as error:
                 return self.error(422, str(error))
-            return self.respond(json.dumps(result).encode("utf-8"), "application/json")
+            except OSError:
+                return self.error(500, "No se pudo guardar el espacio de trabajo local.")
+            return self.respond(json.dumps(result).encode("utf-8"), "application/json",
+                                headers={"ETag": revision})
         if url.startswith("/api/projects/"):
             project_id = url.removeprefix("/api/projects/")
             if not valid_project_id(project_id):
@@ -521,11 +535,22 @@ class EditorHandler(BaseHTTPRequestHandler):
             data = self._read_body("application/json", MAX_PROJECT_SAVE)
             if data is None:
                 return
+            expected = self.headers.get("If-Match")
+            create = self.headers.get("If-None-Match")
+            if expected is None and create != "*":
+                return self.error(428, "Envía la revisión del proyecto o indica que es nuevo.")
+            if expected is not None and create is not None:
+                return self.error(400, "Solo se admite una condición de guardado por proyecto.")
             try:
-                result = write_saved_project(self.server.projects_dir, project_id, data)
+                result, revision = write_saved_project(self.server.projects_dir, project_id, data, expected)
+            except RevisionConflict as error:
+                return self.error(409, str(error))
             except ValueError as error:
                 return self.error(422, str(error))
-            return self.respond(json.dumps(result).encode("utf-8"), "application/json")
+            except OSError:
+                return self.error(500, "No se pudo guardar el proyecto local.")
+            return self.respond(json.dumps(result).encode("utf-8"), "application/json",
+                                headers={"ETag": revision})
         routes = {
             "/api/import": ("application/octet-stream", MAX_UPLOAD),
             "/api/export": ("application/json", 12 * 1024 * 1024),

@@ -1,4 +1,6 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import http.client
 import io
 import json
@@ -166,6 +168,46 @@ def test_missing_compiler_reports_unavailable_and_returns_503(tmp_path):
             assert not compiler.builds_dir.exists()
         finally:
             server.shutdown()
+
+
+def test_same_second_compilations_use_unique_output_directories(tmp_path, monkeypatch):
+    from watchfaces import editor as editor_module
+
+    ready = threading.Barrier(2, timeout=5)
+    output_dirs = []
+
+    def choose_thumbnail_colors(*args, **kwargs):
+        ready.wait()
+        return 256
+
+    def fake_build_native(_compiler, _toolkit, output, *_args, **_kwargs):
+        output.mkdir(parents=True, exist_ok=False)
+        output_dirs.append(output)
+        candidate = output / "orbita.bin"
+        candidate.write_bytes(b"validated")
+        return candidate
+
+    class FixedClock:
+        @staticmethod
+        def now():
+            return datetime(2026, 12, 21, 12, 0, 0)
+
+    compiler = CompilerConfig(toolkit_dir=tmp_path, builds_dir=tmp_path / "builds")
+    (tmp_path / "xiaomi_bin_fixer.py").touch()
+    monkeypatch.setattr(editor_module, "datetime", FixedClock)
+    monkeypatch.setattr(editor_module, "compiler_status", lambda _cfg: {"available": True})
+    monkeypatch.setattr(editor_module, "prepare_native_project",
+                        lambda *_: ("746000123", "Orbita", False, False, False, {}))
+    monkeypatch.setattr(editor_module, "choose_thumbnail_colors", choose_thumbnail_colors)
+    monkeypatch.setattr(editor_module, "build_native", fake_build_native)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(editor_module.compile_binary, {}, {}, compiler)
+        second = pool.submit(editor_module.compile_binary, {}, {}, compiler)
+        assert first.result()[1]["X-Watchface-Status"] == "VALIDATION_OK"
+        assert second.result()[1]["X-Watchface-Status"] == "VALIDATION_OK"
+
+    assert len(set(output_dirs)) == 2
 
 
 def test_export_artifact_bin_invokes_build_native_and_sets_headers(tmp_path, monkeypatch):
@@ -421,12 +463,14 @@ def test_workspace_http_round_trip_and_security(tmp_path):
                 response = connection.getresponse()
                 data = response.read()
                 connection.close()
-                return response.status, data
+                return response.status, data, response.getheader("ETag")
 
             # Initially empty workspace
-            code, data = req("GET", "/api/projects")
+            code, data, empty_revision = req("GET", "/api/projects")
             assert code == 200
             assert json.loads(data) == {"activeId": None, "tabs": []}
+            assert empty_revision
+            assert json.loads(req("GET", "/api/editor")[1])["maxProjectBytes"] == 32 * 1024 * 1024
 
             # Save a project and workspace index
             project = {"version": 1, "name": "Mi Esfera", "fonts": [], "layers": [
@@ -434,32 +478,55 @@ def test_workspace_http_round_trip_and_security(tmp_path):
                 {"id": "ticks", "dial": {"indexes": {"count": 24, "items": {"6": {"hidden": True}}}}},
             ]}
             project_body = json.dumps(project).encode("utf-8")
-            code, _ = req("POST", "/api/projects/tab-1", project_body)
+            assert req("POST", "/api/projects/tab-1", project_body)[0] == 428
+            code, _, project_revision = req("POST", "/api/projects/tab-1", project_body, **{"If-None-Match": "*"})
             assert code == 200
+            assert project_revision
+            assert req("POST", "/api/projects/tab-1", project_body, **{"If-None-Match": "*"})[0] == 409
             index_body = json.dumps({"activeId": "tab-1", "tabs": [{"id": "tab-1", "name": "Mi Esfera"}]}).encode("utf-8")
-            code, _ = req("POST", "/api/projects/workspace", index_body)
+            assert req("POST", "/api/projects/workspace", index_body)[0] == 428
+            code, _, index_revision = req("POST", "/api/projects/workspace", index_body, **{"If-Match": empty_revision})
             assert code == 200
+            assert index_revision and index_revision != empty_revision
 
             # Read back listing and project
-            code, data = req("GET", "/api/projects")
+            code, data, current_index_revision = req("GET", "/api/projects")
             assert code == 200
+            assert current_index_revision == index_revision
             assert json.loads(data) == {"activeId": "tab-1", "tabs": [{"id": "tab-1", "name": "Mi Esfera"}]}
-            code, data = req("GET", "/api/projects/tab-1")
+            code, data, current_revision = req("GET", "/api/projects/tab-1")
             assert code == 200
+            assert current_revision == project_revision
             assert json.loads(data) == project
 
             for unsupported in (2, True):
                 invalid = json.dumps({**project, "version": unsupported}).encode("utf-8")
-                assert req("POST", "/api/projects/tab-1", invalid)[0] == 422
-            assert req("GET", "/api/projects/tab-1") == (200, project_body)
+                assert req("POST", "/api/projects/tab-1", invalid, **{"If-Match": project_revision})[0] == 422
+            assert req("GET", "/api/projects/tab-1") == (200, project_body, project_revision)
+
+            # A second editor cannot replace a document it loaded before the first editor saved.
+            changed = json.dumps({**project, "name": "Primera edición"}).encode("utf-8")
+            code, _, updated_revision = req("POST", "/api/projects/tab-1", changed, **{"If-Match": project_revision})
+            assert code == 200
+            assert updated_revision and updated_revision != project_revision
+            assert req("POST", "/api/projects/tab-1", project_body, **{"If-Match": project_revision})[0] == 409
+            assert req("GET", "/api/projects/tab-1") == (200, changed, updated_revision)
 
             # Closing a tab preserves its document and clears the active selection.
             closed_index = {"activeId": "tab-1", "tabs": [{"id": "tab-1", "name": "Mi Esfera", "closed": True}]}
-            assert req("POST", "/api/projects/workspace", json.dumps(closed_index).encode())[0] == 200
-            code, data = req("GET", "/api/projects")
+            assert req("POST", "/api/projects/workspace", json.dumps(closed_index).encode(), **{"If-Match": index_revision})[0] == 200
+            assert req("POST", "/api/projects/workspace", index_body, **{"If-Match": index_revision})[0] == 409
+            code, data, _ = req("GET", "/api/projects")
             assert code == 200
             assert json.loads(data) == {**closed_index, "activeId": None}
-            assert req("GET", "/api/projects/tab-1") == (200, project_body)
+            assert req("GET", "/api/projects/tab-1") == (200, changed, updated_revision)
+
+            # One unreadable file must not hide the rest of the workspace.
+            (projects_dir / "workspace.json").write_bytes(b"\xff")
+            (projects_dir / "corrupt.esfera.json").write_bytes(b"\xff")
+            code, data, _ = req("GET", "/api/projects")
+            assert code == 200
+            assert json.loads(data) == {"activeId": "tab-1", "tabs": [{"id": "tab-1", "name": "Primera edición"}]}
 
             # Reject invalid/traversal IDs
             assert req("GET", "/api/projects/../secret")[0] in (400, 404)
@@ -475,7 +542,8 @@ def test_workspace_http_round_trip_and_security(tmp_path):
             # Delete project and confirm 404
             assert req("DELETE", "/api/projects/tab-1")[0] == 200
             assert req("GET", "/api/projects/tab-1")[0] == 404
-            code, data = req("GET", "/api/projects")
+            assert req("POST", "/api/projects/tab-1", changed, **{"If-Match": updated_revision})[0] == 409
+            code, data, _ = req("GET", "/api/projects")
             assert code == 200
             assert json.loads(data) == {"activeId": None, "tabs": []}
         finally:

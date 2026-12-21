@@ -71,4 +71,8 @@ Para compilar un FPRJ descargado por separado, extrae el ZIP y pasa la carpeta `
 .\.venv\Scripts\watchfaces.exe native --compiler-dir external/easyface-4.51 --toolkit external/xiaomi-watchface-toolkit --images out/esfera-746000001/images --id 746000001 --title Orbita --wide-hands --out out/orbita-bin
 ```
 
-Las pestañas, bibliotecas, fuentes propias y ajustes se autoguardan localmente en `out/editor-projects/` (fuera de Git). Los ZIP y BIN exportados contienen los recursos renderizados.
+Las pestañas, bibliotecas, fuentes utilizadas y ajustes se autoguardan localmente en `out/editor-projects/` (fuera de Git). El pie del editor muestra cuánto ocupa el archivo editable. El límite de **32 MiB** se aplica al archivo completo, incluidas las variantes y las fuentes utilizadas. Desde **Recursos** puedes eliminar una variante importada y deshacer la eliminación.
+
+Si otra ventana guarda cambios en el mismo proyecto, el editor conserva tus cambios en la pestaña. **Guardar como copia** crea una pestaña nueva con esos cambios. **Recargar versión guardada** carga los cambios que están en disco y descarta los pendientes de esa pestaña.
+
+Cada exportación BIN tiene su propia carpeta bajo `out/editor-builds/` con el binario, los logs y `validation.json`. Los ZIP y BIN exportados contienen los recursos renderizados.

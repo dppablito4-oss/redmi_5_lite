@@ -2,6 +2,7 @@ import { customSize, decodeImage, fonts as builtInFonts, resizeLayer, type DataS
   type FontOption, type Layer, type LayerId, type Library, type Pair, type Profile, type Transform } from './model'
 
 const PROJECT_VERSION = 1
+const projectImages = new WeakMap<HTMLImageElement, string>()
 
 interface SavedArt {
   id: string
@@ -33,11 +34,19 @@ interface ProjectFile {
 }
 
 function imageToBase64Png(image: HTMLImageElement): string {
+  const stored = projectImages.get(image)
+  if (stored) return stored
   const canvas = document.createElement('canvas')
   canvas.width = image.naturalWidth || image.width
   canvas.height = image.naturalHeight || image.height
   canvas.getContext('2d')!.drawImage(image, 0, 0)
-  return canvas.toDataURL('image/png').split(',')[1]
+  const encoded = canvas.toDataURL('image/png').split(',')[1]
+  projectImages.set(image, encoded)
+  return encoded
+}
+
+export function rememberProjectImage(image: HTMLImageElement, png: ArrayBuffer): void {
+  projectImages.set(image, bytesToBase64(png))
 }
 
 export function bytesToBase64(buffer: ArrayBuffer): string {
@@ -58,9 +67,20 @@ function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
-export function serializeProject(layers: Layer[], fontOptions: FontOption[], name?: string): string {
+function serializeProject(layers: Layer[], fontOptions: FontOption[], name?: string): string {
+  const usedFamilies = new Set<string>()
+  for (const layer of layers) {
+    if (layer.data) usedFamilies.add(layer.data.font)
+    if (!layer.dial) continue
+    usedFamilies.add(layer.dial.font)
+    const numbering = layer.dial.numbering
+    if (numbering?.font) usedFamilies.add(numbering.font)
+    for (const hour of Object.values(numbering?.hours ?? {})) {
+      if (hour.font) usedFamilies.add(hour.font)
+    }
+  }
   const savedFonts = fontOptions
-    .filter((font): font is { family: string; label: string; data: string } => Boolean(font.data))
+    .filter((font): font is { family: string; label: string; data: string } => Boolean(font.data) && usedFamilies.has(font.family))
     .map(({ family, label, data }) => ({ family, label, data }))
 
   const savedLayers: SavedLayer[] = layers.map(layer => {
@@ -87,6 +107,20 @@ export function serializeProject(layers: Layer[], fontOptions: FontOption[], nam
 
   const payload: ProjectFile = { version: PROJECT_VERSION, name, fonts: savedFonts, layers: savedLayers }
   return JSON.stringify(payload)
+}
+
+export function formatProjectSize(bytes: number): string {
+  const unit = bytes < 1024 * 1024 ? 'KiB' : 'MiB'
+  const size = bytes / (unit === 'KiB' ? 1024 : 1024 * 1024)
+  return size.toLocaleString('es', { maximumFractionDigits: 1 }) + ' ' + unit
+}
+
+export function projectBlob(layers: Layer[], fontOptions: FontOption[], name?: string, maxBytes?: number): Blob {
+  const blob = new Blob([serializeProject(layers, fontOptions, name)], { type: 'application/json' })
+  if (maxBytes !== undefined && blob.size > maxBytes) {
+    throw new Error(`El proyecto supera el límite de ${formatProjectSize(maxBytes)}. Elimina variantes desde Recursos o importa archivos más pequeños.`)
+  }
+  return blob
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -217,6 +251,7 @@ export async function parseProject(
           entries.push(sampleArt)
         } else {
           const image = await decodeImage('data:image/png;base64,' + art.png)
+          if (art.png) projectImages.set(image, art.png)
           entries.push({ id: art.id, name: art.name || 'Imagen', image })
         }
       }

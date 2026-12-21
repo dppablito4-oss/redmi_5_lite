@@ -73,7 +73,7 @@ watchfaces fix out/build/analog-smoke.face out/analog-smoke/analog-smoke.fprj --
 watchfaces verify out/candidate/analog-smoke.bin out/analog-smoke/analog-smoke.fprj --toolkit external/xiaomi-watchface-toolkit
 ```
 
-`build` conserva la salida original `.face`, los recursos de entrada, los hashes y el log. `fix` publica un BIN solo si decodifica los seis recursos, concuerda con los PNG, conserva los descriptores y pasa las comprobaciones del perfil. El directorio del candidato incluye `validation.json` con el tamaño y el SHA-256.
+`build` conserva la salida original `.face`, los recursos de entrada, los hashes y el log. `fix` publica un BIN solo si decodifica los seis recursos, concuerda con los PNG, conserva los descriptores y pasa las comprobaciones del perfil. `fix` y `verify` identifican el resultado heredado como `LEGACY_REFERENCE_OK` y muestran la advertencia de instalación. El directorio del candidato incluye `validation.json` con el estado, el tamaño y el SHA-256.
 
 ## Instalación manual
 

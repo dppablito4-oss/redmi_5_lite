@@ -45,6 +45,7 @@ export interface Profile {
   canvas: Pair
   center: Pair
   maxUpload: number
+  maxProjectBytes: number
   compiler: { available: boolean; reason?: string }
   geometries: Record<Geometry, Partial<Record<LayerId, Pair>>>
   complications: ComplicationsSpec
