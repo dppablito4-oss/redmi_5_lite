@@ -1,44 +1,17 @@
-import { Crop, ImagePlus, Link2, SlidersHorizontal, Type } from 'lucide-react'
+import { Crop, ImagePlus, Link2, SlidersHorizontal, Trash2, Type } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { EditTool } from './canvas'
-import { activeArt, clamp, customSize, fitSize, formatSize, isData, library, type DataStyle, type DialStyle,
+import { MarkControls } from './MarkControls'
+import { NumberingControls } from './NumberingControls'
+import { ColorField, NumberField } from './PropertyFields'
+import { colonWidth, type DigitalStyle } from './digital'
+import { activeArt, customSize, fitSize, formatSize, isData, isHand, library, type DataStyle, type DialStyle,
   type Fit, type Layer, type Pair, type Profile, type Rect, type Transform } from './model'
 
-function fieldName(label: string): string {
-  return label.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-}
-
-function NumberField({ label, value, min, max, unit = 'px', onChange }: {
-  label: string; value: number; min: number; max: number; unit?: string; onChange: (value: number) => void
-}) {
-  const [draft, setDraft] = useState<string>()
-  return <label className="number-field">
-    <span>{label}</span>
-    <span className="number-value">
-      <input name={fieldName(label)} type="number" min={min} max={max} value={draft ?? value}
-        onChange={event => {
-          const input = event.currentTarget
-          setDraft(input.value)
-          if (input.validity.valid && input.value !== '') onChange(input.valueAsNumber)
-        }}
-        onBlur={() => {
-          if (draft && Number.isFinite(Number(draft))) onChange(clamp(Math.round(Number(draft)), min, max))
-          setDraft(undefined)
-        }}
-        onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
-      <span aria-hidden="true">{unit}</span>
-    </span>
-  </label>
-}
-
-function ColorField({ label, color, onChange }: { label: string; color: string; onChange: (value: string) => void }) {
-  return <label className="color-field"><span>{label}</span><input name={fieldName(label)} type="color" value={color}
-    onChange={event => onChange(event.currentTarget.value)} /><code>{color.toUpperCase()}</code></label>
-}
-
-function DialControls({ layer, onDial, fonts, onFont }: {
+function DialControls({ layer, onDial, fonts, onFont, onImport, onChoose, working }: {
   layer: Layer; onDial: (changes: Partial<DialStyle>) => void
   fonts: { family: string; label: string }[]; onFont: (file: File) => void
+  onImport: (slot: string, files: File[]) => void; onChoose: (slot: string, id: string | null) => void; working: boolean
 }) {
   const dial = layer.dial!
   const [hour, setHour] = useState(0)
@@ -106,22 +79,24 @@ function DialControls({ layer, onDial, fonts, onFont }: {
           <NumberField label="Ángulo inicial" unit="°" value={dial.angle} min={-360} max={360}
             onChange={angle => onDial({ angle })} />
         </div>
-        {isNumber && <>
-          <label className="wide-field"><span>Número para ajuste individual</span><select name="dial-hour" value={hour}
-            onChange={event => setHour(Number(event.currentTarget.value))}>
-            {Array.from({ length: 12 }, (_, index) => <option key={index} value={index}>{index || 12}</option>)}
-          </select></label>
-          <div key={hour}><NumberField label="Ángulo de ese número" unit="°" value={dial.angles[hour] ?? hour * 30}
-            min={-360} max={360} onChange={angle => onDial({ angles: { ...dial.angles, [hour]: angle } })} /></div>
-        </>}
       </> : <p className="property-note">Usa X e Y en Transformar para colocar el texto.</p>}
     </section>
+    {isTick && <MarkControls layer={layer} onDial={onDial} onChoose={onChoose} onImport={onImport} working={working} />}
+    {isNumber && <NumberingControls layer={layer} hour={hour} setHour={setHour} onDial={onDial}
+      fonts={fonts} onImport={onImport} working={working} />}
   </>
 }
 
 function slots(layer: Layer): [string, string][] {
   const base: [string, string][] = [['main', layer.dial ? 'Imagen de toda la capa' : layer.label]]
-  if (layer.id === 'ticks') return [...base, ['minor', 'Marca menor'], ['major', 'Marca de hora']]
+  if (layer.id === 'ticks') {
+    base.push(['minor', 'Marca menor'], ['major', 'Marca de hora'])
+    for (const slot of Object.keys(layer.libraries)) {
+      if (/^mark-\d+$/.test(slot) && library(layer, slot).entries.length) {
+        base.push([slot, 'Índice ' + (Number(slot.slice(5)) + 1)])
+      }
+    }
+  }
   if (layer.id === 'numbers') {
     for (let index = 0; index < 12; index++) base.push(['hour-' + index, 'Número ' + (index || 12)])
   }
@@ -133,16 +108,21 @@ function slots(layer: Layer): [string, string][] {
   return base
 }
 
-export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
-  onData, onToggleVisible, onImport, onChoose, fonts, onFont }: {
+export type InspectorTab = 'art' | 'transform' | 'dial'
+
+export function Inspector({ tab, setTab, layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
+  onData, onDigital, digitalFace, onToggleVisible, onImport, onChoose, onRemove, fonts, onFont }: {
+  tab: InspectorTab; setTab: (tab: InspectorTab) => void
   layer: Layer; profile: Profile; working: boolean; tool: EditTool; setTool: (tool: EditTool) => void
   onEdit: (update: Partial<Transform>) => void; onSize: (size: Pair) => void; onReset: () => void
   onDial: (update: Partial<DialStyle>) => void; onData: (update: Partial<DataStyle>) => void
+  digitalFace: boolean
+  onDigital: (update: Partial<DigitalStyle>) => void
   onToggleVisible: () => void; onImport: (slot: string, files: File[]) => void
   onChoose: (slot: string, id: string | null) => void; fonts: { family: string; label: string }[]
+  onRemove: (slot: string, id: string) => void
   onFont: (file: File) => void
 }) {
-  const [tab, setTab] = useState<'art' | 'transform' | 'dial'>('art')
   const [selectedSlot, setSlot] = useState('main')
   const input = useRef<HTMLInputElement>(null)
   const fontInput = useRef<HTMLInputElement>(null)
@@ -155,6 +135,43 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
   const slot = options.some(([id]) => id === selectedSlot) ? selectedSlot : 'main'
   const collection = library(layer, slot)
   const canGenerate = slot !== 'main' || layer.dial !== undefined
+
+  if (layer.digital) {
+    const clock = layer.digital
+    return <aside className="inspector panel" aria-label="Propiedades de capa">
+      <div className="panel-heading"><div><h2>Hora digital</h2><p>HH:MM · 24 horas</p></div></div>
+      <div className="inspector-body">
+        <section className="property-section">
+          <h3>Posición y tamaño</h3>
+          <label className="wide-field"><span>Estilo de cifras</span>
+            <select name="digital-style" value={clock.typeface ?? 'sport'}
+              onChange={event => onDigital({ typeface: event.currentTarget.value as DigitalStyle['typeface'] })}>
+              <option value="sport">Deportivo</option>
+              <option value="straight">Recto</option>
+              <option value="segments">Siete segmentos</option>
+            </select>
+          </label>
+          <div className="field-grid">
+            <NumberField label="Posición X" value={clock.x} min={0}
+              max={canvasSize[0] - 4 * clock.width - colonWidth} onChange={x => onDigital({ x })} />
+            <NumberField label="Posición Y" value={clock.y} min={0}
+              max={canvasSize[1] - clock.height} onChange={y => onDigital({ y })} />
+            <NumberField label="Ancho por cifra" value={clock.width} min={24}
+              max={Math.min(64, Math.floor((canvasSize[0] - clock.x - colonWidth) / 4))}
+              onChange={width => onDigital({ width })} />
+            <NumberField label="Alto de cifras" value={clock.height} min={40}
+              max={Math.min(132, canvasSize[1] - clock.y)} onChange={height => onDigital({ height })} />
+          </div>
+        </section>
+        <section className="property-section">
+          <h3>Color</h3>
+          <ColorField label="Horas" color={clock.hours} onChange={hours => onDigital({ hours })} />
+          <ColorField label="Minutos" color={clock.minutes} onChange={minutes => onDigital({ minutes })} />
+          <ColorField label="Separador" color={clock.separator} onChange={separator => onDigital({ separator })} />
+        </section>
+      </div>
+    </aside>
+  }
 
   if (isData(layer.id) && layer.data) {
     const data = layer.data
@@ -169,12 +186,12 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
             <input name="data-enabled" type="checkbox" checked={layer.visible} onChange={onToggleVisible} />
             <span>Activar fecha, día, pasos y calorías</span>
           </label>
-          <label className="checkbox-field">
+          {!digitalFace && <label className="checkbox-field">
             <input name="data-above-hands" type="checkbox" checked={data.aboveHands}
               onChange={event => onData({ aboveHands: event.currentTarget.checked })} />
             <span>Mostrar valores sobre las agujas</span>
-          </label>
-          <p className="property-note">Posiciones fijas verificadas para FW 5.2.154: fecha y día (18/12 · VIE) arriba; pasos y calorías abajo.</p>
+          </label>}
+          <p className="property-note">La vista previa usa valores de ejemplo. La fecha y el día van arriba, los pasos y las calorías abajo.</p>
         </section>
         <section className="property-section">
           <h3>Tipografía</h3>
@@ -202,6 +219,11 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
             <span>Mostrar recuadros de fondo</span>
           </label>
           {data.showPanels && <>
+            {digitalFace && <label className="checkbox-field">
+              <input name="data-bevel" type="checkbox" checked={data.bevel ?? false}
+                onChange={event => onData({ bevel: event.currentTarget.checked })} />
+              <span>Marco biselado</span>
+            </label>}
             <ColorField label="Fondo del recuadro" color={data.panelFill} onChange={panelFill => onData({ panelFill })} />
             <ColorField label="Borde del recuadro" color={data.panelBorder} onChange={panelBorder => onData({ panelBorder })} />
           </>}
@@ -224,7 +246,7 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
 
   return <aside className="inspector panel" aria-label="Propiedades de capa">
     <div className="panel-heading inspector-heading">
-      <div><h2>{layer.label}</h2><p>{formatSize(size)} en el diseño</p></div>
+      <div><h2>{layer.label}</h2><p>{formatSize(size)} de recurso</p></div>
       {source && <img src={source.image.src} alt="" />}
     </div>
     <div className="inspector-tabs" role="group" aria-label="Propiedades">
@@ -250,10 +272,16 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
           {canGenerate && <button type="button" className="asset-option" aria-pressed={!collection.active}
             onClick={() => onChoose(slot, null)}><span className="asset-generated"><Type size={22} /></span>
             <span>{slot === 'main' ? 'Generado' : 'Predeterminado'}</span></button>}
-          {collection.entries.map(art => <button type="button" className="asset-option" key={art.id} title={art.name}
-            aria-pressed={collection.active === art.id} onClick={() => onChoose(slot, art.id)}>
-            <span><img src={art.image.src} alt="" /></span><span>{art.name}</span>
-          </button>)}
+          {collection.entries.map(art => <div className="asset-card" key={art.id}>
+            <button type="button" className="asset-option" title={art.name}
+              aria-pressed={collection.active === art.id} onClick={() => onChoose(slot, art.id)}>
+              <span><img src={art.image.src} alt="" /></span><span>{art.name}</span>
+            </button>
+            {art.id !== 'sample' && art.id !== 'blank' && <button type="button" className="asset-remove" disabled={working}
+              title={'Eliminar ' + art.name} aria-label={'Eliminar ' + art.name} onClick={() => onRemove(slot, art.id)}>
+              <Trash2 size={13} />
+            </button>}
+          </div>)}
         </div>
         {layer.dial && slot !== 'main' && source && <p className="property-note">Elige «Generado» en Imagen de toda la capa para usar estas piezas.</p>}
         {collection.active && <button type="button" className="text-button" onClick={() => setTab('transform')}>Ajustar posición y recorte</button>}
@@ -281,8 +309,14 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
             <NumberField label="Posición Y" value={transform.y} min={-4096} max={4096} onChange={y => onEdit({ y })} />
             <NumberField label="Ancho del arte" value={transform.width} min={1} max={8192} onChange={width => onEdit({ width })} />
             <NumberField label="Alto del arte" value={transform.height} min={1} max={8192} onChange={height => onEdit({ height })} />
+            <NumberField label="Opacidad de la capa" unit="%" value={transform.opacity ?? 100} min={0} max={100}
+              onChange={opacity => onEdit({ opacity })} />
             <NumberField label="Rotación" unit="°" value={transform.rotation} min={-360} max={360} onChange={rotation => onEdit({ rotation })} />
           </div>
+          {isHand(layer.id) && <p className="property-note">
+            La cruz del pivote indica el eje nativo ({profile.center.join(', ')}). X e Y desplazan el arte respecto a ese eje.
+          </p>}
+          {customSize(layer.id) && <p className="property-note">Para exportar FPRJ o BIN, deja esta capa al 100 % de opacidad.</p>}
           {source && <div className="button-row">
             <button type="button" className="secondary-button" onClick={() => fit('contain')}><Link2 size={14} /> Encajar</button>
             <button type="button" className="secondary-button" onClick={() => fit('cover')}>Rellenar</button>
@@ -316,7 +350,7 @@ export function Inspector({ layer, profile, working, tool, setTool, onEdit, onSi
       {tab === 'dial' && layer.dial && <>
         {source && <div className="generated-notice"><p>Esta capa está mostrando una imagen.</p>
           <button type="button" className="secondary-button" onClick={() => onChoose('main', null)}>Mostrar el dial generado</button></div>}
-        <DialControls layer={layer} onDial={onDial} fonts={fonts} onFont={onFont} />
+        <DialControls layer={layer} onDial={onDial} fonts={fonts} onFont={onFont} onImport={onImport} onChoose={onChoose} working={working} />
       </>}
     </div>
   </aside>

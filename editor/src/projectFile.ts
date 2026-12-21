@@ -1,5 +1,9 @@
 import { customSize, decodeImage, fonts as builtInFonts, resizeLayer, type DataStyle, type DialStyle,
   type FontOption, type Layer, type LayerId, type Library, type Pair, type Profile, type Transform } from './model'
+import { digitalLayer, validDigital, type DigitalStyle } from './digital'
+
+const PROJECT_VERSION = 1
+const projectImages = new WeakMap<HTMLImageElement, string>()
 
 interface SavedArt {
   id: string
@@ -20,22 +24,31 @@ interface SavedLayer {
   transform: Transform
   dial?: DialStyle
   data?: DataStyle
+  digital?: DigitalStyle
   libraries: Record<string, SavedLibrary>
 }
 
 interface ProjectFile {
-  version: 1
+  version: typeof PROJECT_VERSION
   name?: string
   fonts: { family: string; label: string; data: string }[]
   layers: SavedLayer[]
 }
 
 function imageToBase64Png(image: HTMLImageElement): string {
+  const stored = projectImages.get(image)
+  if (stored) return stored
   const canvas = document.createElement('canvas')
   canvas.width = image.naturalWidth || image.width
   canvas.height = image.naturalHeight || image.height
   canvas.getContext('2d')!.drawImage(image, 0, 0)
-  return canvas.toDataURL('image/png').split(',')[1]
+  const encoded = canvas.toDataURL('image/png').split(',')[1]
+  projectImages.set(image, encoded)
+  return encoded
+}
+
+export function rememberProjectImage(image: HTMLImageElement, png: ArrayBuffer): void {
+  projectImages.set(image, bytesToBase64(png))
 }
 
 export function bytesToBase64(buffer: ArrayBuffer): string {
@@ -56,13 +69,24 @@ function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
-export function serializeProject(layers: Layer[], fontOptions: FontOption[], name?: string): string {
+function serializeProject(layers: Layer[], fontOptions: FontOption[], name?: string): string {
+  const usedFamilies = new Set<string>()
+  for (const layer of layers) {
+    if (layer.data) usedFamilies.add(layer.data.font)
+    if (!layer.dial) continue
+    usedFamilies.add(layer.dial.font)
+    const numbering = layer.dial.numbering
+    if (numbering?.font) usedFamilies.add(numbering.font)
+    for (const hour of Object.values(numbering?.hours ?? {})) {
+      if (hour.font) usedFamilies.add(hour.font)
+    }
+  }
   const savedFonts = fontOptions
-    .filter((font): font is { family: string; label: string; data: string } => Boolean(font.data))
+    .filter((font): font is { family: string; label: string; data: string } => Boolean(font.data) && usedFamilies.has(font.family))
     .map(({ family, label, data }) => ({ family, label, data }))
 
   const savedLayers: SavedLayer[] = layers.map(layer => {
-    const libraries: Record<string, SavedLibrary> = {}
+    const libraries: Record<string, SavedLibrary> = Object.create(null)
     for (const [slot, lib] of Object.entries(layer.libraries)) {
       libraries[slot] = {
         active: lib.active,
@@ -79,27 +103,131 @@ export function serializeProject(layers: Layer[], fontOptions: FontOption[], nam
       transform: layer.transform,
       dial: layer.dial,
       data: layer.data,
+      digital: layer.digital,
       libraries,
     }
   })
 
-  const payload: ProjectFile = { version: 1, name, fonts: savedFonts, layers: savedLayers }
+  const payload: ProjectFile = { version: PROJECT_VERSION, name, fonts: savedFonts, layers: savedLayers }
   return JSON.stringify(payload)
+}
+
+export function formatProjectSize(bytes: number): string {
+  const unit = bytes < 1024 * 1024 ? 'KiB' : 'MiB'
+  const size = bytes / (unit === 'KiB' ? 1024 : 1024 * 1024)
+  return size.toLocaleString('es', { maximumFractionDigits: 1 }) + ' ' + unit
+}
+
+export function projectBlob(layers: Layer[], fontOptions: FontOption[], name?: string, maxBytes?: number): Blob {
+  const blob = new Blob([serializeProject(layers, fontOptions, name)], { type: 'application/json' })
+  if (maxBytes !== undefined && blob.size > maxBytes) {
+    throw new Error(`El proyecto supera el límite de ${formatProjectSize(maxBytes)}. Elimina variantes desde Recursos o importa archivos más pequeños.`)
+  }
+  return blob
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isSize(value: unknown): value is Pair {
+  return Array.isArray(value) && value.length === 2 &&
+    value.every(part => Number.isInteger(part) && part > 0)
+}
+
+function isTransform(value: unknown): value is Transform {
+  if (!isRecord(value)) return false
+  const { x, y, width, height, rotation, contrast, saturation, opacity, crop } = value
+  return [x, y, width, height, rotation, contrast, saturation].every(part => Number.isFinite(part)) &&
+    (opacity === undefined || (typeof opacity === 'number' && opacity >= 0 && opacity <= 100)) &&
+    typeof width === 'number' && width >= 1 && width <= 8192 &&
+    typeof height === 'number' && height >= 1 && height <= 8192 &&
+    Array.isArray(crop) && crop.length === 4 &&
+    crop.every(part => Number.isFinite(part) && part >= 0 && part <= 99) &&
+    crop[0] + crop[2] <= 99 && crop[1] + crop[3] <= 99
+}
+
+function validDial(value: unknown, fallback: DialStyle): boolean {
+  if (!isRecord(value)) return false
+  const { numbering, indexes, angles } = value
+  const isFiniteRecord = (record: unknown) => isRecord(record) && Object.values(record).every(Number.isFinite)
+  const validOverrides = (settings: unknown, key: string) => {
+    if (settings === undefined) return true
+    if (!isRecord(settings)) return false
+    const items = settings[key]
+    return items === undefined || (isRecord(items) && Object.values(items).every(isRecord))
+  }
+  return Object.entries(fallback).every(([key, defaultValue]) => value[key] === undefined ||
+    typeof value[key] === typeof defaultValue) &&
+    (angles === undefined || isFiniteRecord(angles)) &&
+    validOverrides(numbering, 'hours') && validOverrides(indexes, 'items')
+}
+
+function readProject(raw: string, baseLayers: Layer[], canvas: Pair): ProjectFile {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('El archivo no es un proyecto JSON válido.')
+  }
+  if (!isRecord(parsed) || parsed.version !== PROJECT_VERSION || !Array.isArray(parsed.layers)) {
+    throw new Error('Formato de proyecto no compatible (se esperaba version: ' + PROJECT_VERSION + ').')
+  }
+  const baseById = new Map(baseLayers.map(layer => [layer.id, layer]))
+  baseById.set('digital', digitalLayer(canvas))
+  const seen = new Set<string>()
+  for (const saved of parsed.layers) {
+    const base = isRecord(saved) ? baseById.get(saved.id as LayerId) : undefined
+    if (!base || seen.has(base.id)) throw new Error('El proyecto tiene una capa desconocida o duplicada.')
+    seen.add(base.id)
+    if (base.id === 'digital' && !validDigital(saved.digital, canvas)) {
+      throw new Error('Los ajustes de la hora digital no caben en el lienzo.')
+    }
+    const fitsCanvas = (size: unknown) => isSize(size) && size.every((part, index) => part <= canvas[index])
+    if ((saved.size !== undefined && !fitsCanvas(saved.size)) ||
+        (saved.transform !== undefined && !isTransform(saved.transform))) {
+      throw new Error('Dimensiones o transformación inválidas en ' + base.label + '.')
+    }
+    if (base.dial && saved.dial !== undefined && !validDial(saved.dial, base.dial)) {
+      throw new Error('Ajustes de dial inválidos en ' + base.label + '.')
+    }
+    if (saved.libraries === undefined) continue
+    if (!isRecord(saved.libraries)) throw new Error('Biblioteca inválida en ' + base.label + '.')
+    for (const [slot, lib] of Object.entries(saved.libraries)) {
+      if (!isRecord(lib) || !Array.isArray(lib.entries)) throw new Error('Biblioteca inválida en ' + base.label + '.')
+      const ids = new Set<string>()
+      const hasSample = base.libraries[slot]?.entries.some(art => art.id === 'sample')
+      for (const art of lib.entries) {
+        if (!isRecord(art) || typeof art.id !== 'string' || !art.id || ids.has(art.id) ||
+            (art.id === 'sample' ? !hasSample : typeof art.png !== 'string' || !art.png)) {
+          throw new Error('Recurso faltante o duplicado en ' + base.label + '.')
+        }
+        ids.add(art.id)
+      }
+      if (lib.active != null && (typeof lib.active !== 'string' || !ids.has(lib.active))) {
+        throw new Error('Recurso seleccionado no encontrado en ' + base.label + '.')
+      }
+      if (lib.placements !== undefined && (!isRecord(lib.placements) ||
+          Object.values(lib.placements).some(item => !isRecord(item) || !fitsCanvas(item.size) || !isTransform(item.transform)))) {
+        throw new Error('Ajuste de imagen inválido en ' + base.label + '.')
+      }
+    }
+  }
+  if (seen.has('digital') && [...seen].some(id => !['background', 'digital', 'data'].includes(id))) {
+    throw new Error('Este perfil experimental admite Fondo, Hora digital y Datos.')
+  }
+  if (parsed.fonts !== undefined && (!Array.isArray(parsed.fonts) || parsed.fonts.some(font =>
+      !isRecord(font) || typeof font.family !== 'string' || !font.family ||
+      typeof font.label !== 'string' || typeof font.data !== 'string' || !font.data))) {
+    throw new Error('El proyecto contiene una fuente inválida.')
+  }
+  return parsed as unknown as ProjectFile
 }
 
 export async function parseProject(
   raw: string, baseLayers: Layer[], profile: Profile,
-): Promise<{ name?: string; layers: Layer[]; fonts: FontOption[]; assetUrls: string[] }> {
-  let parsed: ProjectFile
-  try {
-    parsed = JSON.parse(raw) as ProjectFile
-  } catch {
-    throw new Error('El archivo no es un proyecto JSON válido.')
-  }
-  if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.layers)) {
-    throw new Error('Formato de proyecto no compatible (se esperaba version: 1).')
-  }
-
+): Promise<{ name?: string; layers: Layer[]; fonts: FontOption[] }> {
+  const parsed = readProject(raw, baseLayers, profile.canvas)
   const nextFonts: FontOption[] = [...builtInFonts]
   if (Array.isArray(parsed.fonts)) {
     for (const font of parsed.fonts) {
@@ -117,41 +245,31 @@ export async function parseProject(
     if (item && typeof item.id === 'string') savedById.set(item.id, item)
   }
 
-  const assetUrls: string[] = []
   const layers: Layer[] = []
-  for (const base of baseLayers) {
+  const templates = savedById.has('digital')
+    ? [baseLayers.find(layer => layer.id === 'background')!, digitalLayer(profile.canvas),
+      baseLayers.find(layer => layer.id === 'data')!]
+    : baseLayers
+  for (const base of templates) {
     const saved = savedById.get(base.id)
     if (!saved) {
       layers.push(base)
       continue
     }
-    const sampleArt = base.libraries.main?.entries.find(art => art.id === 'sample')
-    const libraries: Record<string, Library> = {}
+    const libraries: Record<string, Library> = Object.create(null)
     for (const [slot, savedLib] of Object.entries(saved.libraries ?? {})) {
-      if (!savedLib || !Array.isArray(savedLib.entries)) continue
       const entries = []
-      const idMap = new Map<string, string>()
+      const sampleArt = base.libraries[slot]?.entries.find(art => art.id === 'sample')
       for (const art of savedLib.entries) {
         if (art.id === 'sample' && sampleArt) {
           entries.push(sampleArt)
-          idMap.set('sample', 'sample')
-        } else if (art.png) {
+        } else {
           const image = await decodeImage('data:image/png;base64,' + art.png)
-          const id = 'saved-' + crypto.randomUUID()
-          entries.push({ id, name: art.name || 'Imagen', image })
-          idMap.set(art.id, id)
+          if (art.png) projectImages.set(image, art.png)
+          entries.push({ id: art.id, name: art.name || 'Imagen', image })
         }
       }
-      const mappedActive = savedLib.active ? (idMap.get(savedLib.active) ?? null) : null
-      let placements: Library['placements']
-      if (savedLib.placements) {
-        placements = {}
-        for (const [key, value] of Object.entries(savedLib.placements)) {
-          const mappedKey = key === 'generated' ? 'generated' : (idMap.get(key) ?? key)
-          placements[mappedKey] = value
-        }
-      }
-      libraries[slot] = { entries, active: mappedActive, placements }
+      libraries[slot] = { entries, active: savedLib.active ?? null, placements: savedLib.placements }
     }
 
     const resized = customSize(base.id) && Array.isArray(saved.size) && saved.size.length === 2
@@ -163,9 +281,10 @@ export async function parseProject(
       transform: saved.transform ?? base.transform,
       dial: saved.dial ? { ...base.dial, ...saved.dial } : base.dial,
       data: saved.data ? { ...base.data, ...saved.data } : base.data,
+      digital: base.digital ? saved.digital : undefined,
       libraries: Object.keys(libraries).length ? libraries : base.libraries,
     })
   }
   return { name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : undefined,
-    layers, fonts: nextFonts, assetUrls }
+    layers, fonts: nextFonts }
 }

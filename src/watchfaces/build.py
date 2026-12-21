@@ -76,7 +76,8 @@ def compile_face(project: Path, compiler_dir: Path, output: Path,
     try:
         with log_path.open("wb") as log:
             result = subprocess.run(command, cwd=compiler.parent, stdin=subprocess.DEVNULL,
-                                    stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+                                    stdout=log, stderr=subprocess.STDOUT, timeout=timeout,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         metadata["returncode"] = result.returncode
         log_text = log_path.read_text(encoding="utf-8", errors="replace")
         if result.returncode or "Error:" in log_text or not face.is_file() or not face.stat().st_size:

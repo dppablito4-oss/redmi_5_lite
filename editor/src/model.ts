@@ -1,6 +1,8 @@
+import type { DigitalStyle } from './digital'
+
 export type Pair = [number, number]
 export type Rect = [number, number, number, number]
-export type LayerId = 'background' | 'ticks' | 'numbers' | 'letters' | 'data' | 'hour' | 'minute' | 'second' | 'center'
+export type LayerId = 'background' | 'ticks' | 'numbers' | 'letters' | 'data' | 'hour' | 'minute' | 'second' | 'center' | 'digital'
 export type Fit = 'contain' | 'cover' | 'stretch'
 export type Geometry = 'standard' | 'wide'
 export type DialShape = 'circle' | 'ellipse' | 'square'
@@ -32,6 +34,7 @@ export interface ComplicationsSpec {
 }
 
 export interface DataStyle {
+  bevel?: boolean
   aboveHands: boolean
   showPanels: boolean
   font: string
@@ -45,6 +48,7 @@ export interface Profile {
   canvas: Pair
   center: Pair
   maxUpload: number
+  maxProjectBytes: number
   compiler: { available: boolean; reason?: string }
   geometries: Record<Geometry, Partial<Record<LayerId, Pair>>>
   complications: ComplicationsSpec
@@ -60,6 +64,7 @@ export interface Transform {
   crop: Rect
   contrast: number
   saturation: number
+  opacity?: number
 }
 
 export interface Art {
@@ -72,6 +77,68 @@ export interface Library {
   entries: Art[]
   active: string | null
   placements?: Record<string, { size: Pair; transform: Transform }>
+}
+
+export type NumberMode = 'arabic' | 'roman' | 'clock-roman' | 'none'
+
+export interface NumberAppearance {
+  font: string
+  fontSize: number
+  color: string
+  weight: number
+  opacity: number
+  rotation: number
+  spacing: number
+  outline: number
+  outlineColor: string
+  shadow: number
+  shadowColor: string
+}
+
+export interface HourOverride extends Partial<NumberAppearance> {
+  text?: string
+  x?: number
+  y?: number
+  mode?: 'text' | 'image' | 'hidden'
+}
+
+export interface Numbering extends Partial<NumberAppearance> {
+  mode?: NumberMode
+  hours?: Record<number, HourOverride>
+}
+
+export type MarkShape = 'line' | 'rectangle' | 'circle' | 'triangle' | 'diamond'
+
+export interface MarkOverride {
+  x?: number
+  y?: number
+  angle?: number
+  rotation?: number
+  width?: number
+  length?: number
+  opacity?: number
+  color?: string
+  shape?: MarkShape
+  hidden?: boolean
+}
+
+export interface MarkSettings {
+  count?: number
+  show?: 'all' | 'hours' | 'minutes'
+  opacity?: number
+  rotation?: number
+  shape?: MarkShape
+  items?: Record<number, MarkOverride>
+}
+
+export function indexCount(settings?: MarkSettings): number {
+  const count = settings?.count ?? 60
+  return Number.isInteger(count) ? clamp(count, 1, 120) : 60
+}
+
+export function isHourIndex(index: number, count: number): boolean {
+  const hour = Math.round(index * 12 / count)
+  return count <= 12 || Math.round(hour * count / 12) === index
 }
 
 export interface DialStyle {
@@ -87,6 +154,8 @@ export interface DialStyle {
   majorWidth: number
   majorLength: number
   marks: 'every' | 'quarters'
+  numbering?: Numbering
+  indexes?: MarkSettings
   font: string
   fontSize: number
   text: string
@@ -99,12 +168,14 @@ export interface Layer extends Omit<LayerDefinition, 'png'> {
   libraries: Record<string, Library>
   dial?: DialStyle
   data?: DataStyle
+  digital?: DigitalStyle
 }
 
 export const initialTime = '10:08:35'
 export const referenceTimes = ['00:00:00', '03:15:30', '06:30:45', initialTime]
 export const isHand = (id: LayerId) => id === 'hour' || id === 'minute' || id === 'second'
 export const isData = (id: LayerId) => id === 'data'
+export const isWidget = (id: LayerId) => isData(id) || id === 'digital'
 export const customSize = (id: LayerId) => isHand(id) || id === 'center'
 export interface FontOption {
   family: string

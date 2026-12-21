@@ -4,6 +4,8 @@ Consulta inicial del 18 de diciembre de 2026. El hito de escritorio inicial cubr
 
 ## 1. Alcance y datos del dispositivo
 
+El [perfil digital experimental de Esfera Studio](editor-digital.md) usa una pantalla activa, dos listas de cifras nativas y un separador estático. El informe de la variante analógica no acredita una prueba física de Núcleo.
+
 Xiaomi documenta una pantalla AMOLED de 1,96 pulgadas, 410 × 502 píxeles, batería de 470 mAh y Bluetooth 5.3 [1]. El toolkit comunitario identifica DeviceType 3652, identificador `lchz.watch.n65bgl` y firmware de referencia 5.2.154 [4]. Estos últimos datos son hallazgos de terceros, no una especificación oficial universal: confirmar el firmware y perfil reales antes de compilar. No usar perfiles de Watch 5 ni Watch 5 Active. No asumir compatibilidad con Wear OS, Lua ni con emuladores de otro modelo.
 
 ## 2. Fuentes y dependencias
@@ -91,6 +93,14 @@ python examples/generate_showcase_faces.py --out examples/out \
 ```
 
 Se ejecutó el generador de ejemplos con un directorio de salida separado. Sus proyectos para el 3652 usan dígitos. El corrector directo rechaza las tres referencias analógicas del hito original por el recuento de recursos. La variante probada en el reloj usa `watchfaces native`, que conserva la paleta sin compresión de las agujas. El [README](../README.md#compilación-y-validación-para-52154) distingue ambos flujos.
+
+### Esfera Studio local
+
+La [edición de Windows](editor-desktop.md) crea el mismo servidor en un puerto de loopback asignado por el sistema y lo cierra al terminar pywebview. El lanzador, la configuración local y los scripts de empaquetado se mantienen en `desktop/`, fuera del núcleo Python.
+
+El navegador genera sprites PNG a partir del documento editable. Las capas de numeración, índices y texto se rasterizan en el fondo del FPRJ. Las tres manecillas siguen siendo recursos independientes y dinámicos en el perfil 3652. Los efectos de dibujo se aplican antes de la compilación. El servidor de loopback guarda los documentos JSON y prepara los ZIP de PNG o FPRJ. La opción BIN usa el mismo pipeline `build_native` del CLI.
+
+El formato interno del editor conserva `version: 1` y admite ajustes opcionales sobre los valores globales del dial. Los ID de las imágenes importadas son estables al reabrir el proyecto. El [registro de evolución del editor](editor-evolution.md) documenta el inventario, las decisiones y la secuencia de ampliación.
 
 ## 8. Instalación manual (Android)
 

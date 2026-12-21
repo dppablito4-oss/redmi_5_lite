@@ -12,11 +12,17 @@ from PIL import Image
 from .assets import CENTER, LEGACY_GEOMETRY, THUMBNAIL, face_geometry, read_png
 from .build import sha256
 from .complications import DATA_ANCHORS, LISTS, NUMBERS, SOURCES
+from .digital import is_digital_project
 from .project import TITLE
 from .validate import validate_project
 
 TOOLKIT_SHA256 = "38f8ffc2f9ea64f2b1decaba0ef99bd0b7b2cdf31f4153ecbd5ec5e86309441c"
 IMAGE_LAYOUT = LEGACY_GEOMETRY.images
+LEGACY_REFERENCE_OK = "LEGACY_REFERENCE_OK"
+LEGACY_WARNING = (
+    "Solo para referencia forense. No instalar: las agujas comprimidas reiniciaron el reloj "
+    "en FW 5.2.153 y 5.2.154."
+)
 # Offsets 0x28 and 0x68 come from FORMAT_SPEC.md and Gadgetbridge XiaomiFWHelper.
 ID_FIELD = slice(0x28, 0x68)
 TITLE_FIELD = slice(0x68, 0x80)
@@ -121,16 +127,18 @@ def verify_binary(path: Path, project: Path, toolkit) -> dict:
     start, end = desc.preview_span
     verify_pixels(data[start + 12:end], read_png(images / "thumbnail.png"), toolkit)
     return {
-        "status": "VALIDATION_OK",
+        "status": LEGACY_REFERENCE_OK,
         "profile": "Redmi Watch 5 Lite / 3652 (flujo heredado con agujas comprimidas)",
         "id": face_id, "size": len(data), "sha256": sha256(path),
         "images_verified": 6, "compressed_hands_verified": 3,
         "legacy_compressed_hands": True,
-        "warning": "Solo referencia forense: las agujas comprimidas reiniciaron el reloj en FW 5.2.153 y 5.2.154",
+        "warning": LEGACY_WARNING,
     }
 
 
 def fix_binary(raw: Path, project: Path, toolkit_dir: Path, output: Path) -> Path:
+    if is_digital_project(ET.parse(project).getroot()):
+        raise ValueError("Usa el comando digital para compilar ese FPRJ.")
     face_id = validate_project(project)
     toolkit = load_toolkit(toolkit_dir)
     data = raw.read_bytes()

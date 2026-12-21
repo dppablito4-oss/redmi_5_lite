@@ -1,5 +1,7 @@
 # Esfera Studio
 
+Para crear o usar el **instalador y el portable para Windows**, consulta la [guía de escritorio](../docs/editor-desktop.md). Las rutas `out/editor-projects/` y `out/editor-builds/` descritas aquí corresponden al servidor de desarrollo.
+
 > [!NOTE]
 > **Editor visual local.** Esfera Studio forma parte del repositorio junto al flujo CLI en Python. Opera solo en `127.0.0.1`, guarda pestañas en `out/editor-projects/` y usa el pipeline local real `build_native` (EasyFace 4.51 + toolkit fijado) para generar `PROJECT_OK` (FPRJ) o `VALIDATION_OK` (`.bin`, logs y `validation.json` en `out/editor-builds/`). La instalación en el reloj y `DEVICE_TESTED` siguen bajo control del propietario; ver [AGENTS.md](../AGENTS.md).
 
@@ -21,16 +23,26 @@ Abre **http://127.0.0.1:8765/**. Si el puerto está ocupado, añade `--port 8766
 
 ## En el lienzo
 
+- **Digital** abre [Núcleo](../docs/editor-digital.md) en otra pestaña. Selecciona **Hora digital** para ajustar las cifras, mover la hora y elegir colores. **Datos** controla la fecha y la actividad. Este perfil experimental tiene validación de escritorio y está pendiente de prueba física.
+
 - **Capas** muestra el arte activo de cada recurso. En **Recursos**, añade varios PNG, JPEG o WebP a la capa y alterna con sus miniaturas. Las variantes de capa completa recuerdan su transformación durante la sesión. El editor prepara una copia de hasta 2048 px por lado.
 - **Editar** muestra la imagen completa en transparencia mientras la capa elegida está activa. Arrástrala para moverla o usa las flechas con el lienzo enfocado. Gira con el tirador superior. **Recortar** permite mover las esquinas o escribir los márgenes en **Transformar**. **Quitar recorte** restaura la imagen completa. **Estirar** cambia el ancho y alto arrastrando las esquinas desde el centro. En **Transformar** puedes escribir medidas exactas o usar **Estirar al área**.
-- **Transformar** distingue el tamaño del arte y el del recurso. En las agujas y la tapa puedes definir el área del recurso en píxeles, hasta el tamaño del lienzo. Para alinear una aguja, elige `00:00:00`, usa arte transparente y coloca la base sobre la cruz cian.
-- **Zoom** va de 25 a 400 %. Usa el deslizador, los botones o **Ctrl** (o Alt) con la rueda del ratón. **Ajustar lienzo** vuelve al zoom automático. Las cuatro horas de referencia están junto al control de reproducción.
+- **Transformar** distingue el tamaño del arte y el del recurso. En las agujas y la tapa puedes definir el área del recurso en píxeles, hasta el tamaño del lienzo. Para alinear una aguja, elige `00:00:00`, usa arte transparente y coloca la base sobre la cruz del pivote.
+- **Vista previa** presenta la esfera en una carcasa simulada. **Enfocar lienzo** oculta los paneles para ampliar el espacio de trabajo.
+- **Hora de vista previa** permite escribir una hora, saltar a los cuatro momentos de referencia o usar la hora actual. La reproducción admite 1×, 10× y 60×.
+- **Zoom** va de 25 a 400 %. Usa el deslizador, los botones o **Ctrl** (o Alt) con la rueda del ratón. **Ajustar lienzo** vuelve al zoom automático.
 - **Deshacer / Rehacer** (`Ctrl+Z` / `Ctrl+Y`) permite revertir hasta 40 pasos de edición por pestaña.
 - **Pestañas y lienzo desde cero:** la barra superior permite trabajar con varias esferas a la vez (estilo pestañas de Excel/PDF), renombrar con doble clic, conservar los proyectos cerrados en **Reabrir…** y crear pestañas nuevas con **+ En blanco** (fondo negro puro y agujas mínimas) o **+ Plantilla**.
 - **Autoguardado local:** cada pestaña se guarda automáticamente como `.esfera.json` en `out/editor-projects/` (configurable con `--projects-dir`) para evitar el límite de 5 MB de `localStorage` y recuperar todo al cerrar y volver a abrir el editor. **Abrir** carga un `.esfera.json` en una pestaña nueva y **Guardar** descarga una copia de respaldo.
 - El pie de página y el diálogo de exportación muestran el porcentaje de **Negro puro** (`#000000`) de la esfera para controlar el consumo AMOLED. Al compilar un `.bin`, la paleta de la miniatura se reduce automáticamente si supera el límite de 65 KB.
 
 ## Números, letras y marcas
+
+- En **Números → Dial**, elige arábiga, romana, romana relojera con `IIII` o sin números. Usa **Solo 12, 3, 6 y 9** para un dial parcial o cambia el texto de horas concretas para mezclar sistemas.
+- En **Ajuste por hora**, elige texto, imagen, oculto o **Heredar**. Puedes desplazar el glifo, cambiar su ángulo, color, fuente y tamaño, o recuperar los ajustes de la capa con **Restaurar ajustes de esta hora**. La opacidad, giro, grosor, espaciado, contorno y sombra están en **Apariencia global** e **individual**.
+- **Importar imágenes del 1 al 12** asigna nombres como `1.png`, `04.png` o `hora-12.png` a sus posiciones. Puedes cargar un conjunto parcial. La importación respeta el límite normal del editor de 2048 px por lado y conserva la proporción y transparencia. En **Recursos** puedes asignar o cambiar una imagen individual.
+- En **Marcas → Dial**, puedes elegir cantidad, grupo visible, forma, giro y opacidad. **Ajuste por índice** permite ocultar, desplazar, girar, redimensionar o asignar una imagen a una sola marca.
+- En **Transformar**, **Opacidad de la capa** se aplica a su PNG. En las manecillas, la cruz del pivote marca el eje nativo; X e Y mueven el arte respecto a ese punto. Para FPRJ o BIN, las manecillas y la tapa deben conservar el 100 % de opacidad. Su opacidad de edición sí se conserva en el ZIP de capas PNG.
 
 - **Números** genera las 12 horas, o solo 12, 3, 6 y 9. En **Recursos** puedes importar imágenes para cada número o usar una imagen para toda la capa. Los números generados admiten un ángulo individual.
 - **Letras** admite texto en línea o repartido por el dial. Puedes usar una imagen para una letra concreta o para toda la capa. En **Dial**, elige una fuente o carga un archivo TTF, OTF, WOFF o WOFF2. El reloj recibe los píxeles dibujados, sin necesitar el archivo de fuente.
@@ -63,4 +75,8 @@ Para compilar un FPRJ descargado por separado, extrae el ZIP y pasa la carpeta `
 .\.venv\Scripts\watchfaces.exe native --compiler-dir external/easyface-4.51 --toolkit external/xiaomi-watchface-toolkit --images out/esfera-746000001/images --id 746000001 --title Orbita --wide-hands --out out/orbita-bin
 ```
 
-Las pestañas, bibliotecas, fuentes propias y ajustes se autoguardan localmente en `out/editor-projects/` (fuera de Git). Los ZIP y BIN exportados contienen los recursos renderizados.
+Las pestañas, bibliotecas, fuentes utilizadas y ajustes se autoguardan localmente en `out/editor-projects/` (fuera de Git). El pie del editor muestra cuánto ocupa el archivo editable. El límite de **32 MiB** se aplica al archivo completo, incluidas las variantes y las fuentes utilizadas. Desde **Recursos** puedes eliminar una variante importada y deshacer la eliminación.
+
+Si otra ventana guarda cambios en el mismo proyecto, el editor conserva tus cambios en la pestaña. **Guardar como copia** crea una pestaña nueva con esos cambios. **Recargar versión guardada** carga los cambios que están en disco y descarta los pendientes de esa pestaña.
+
+Cada exportación BIN tiene su propia carpeta bajo `out/editor-builds/` con el binario, los logs y `validation.json`. Los ZIP y BIN exportados contienen los recursos renderizados.

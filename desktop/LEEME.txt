@@ -1,0 +1,26 @@
+Esfera Studio para Windows x64 · Versión experimental
+
+Se requiere Microsoft Edge WebView2 Runtime y .NET Framework 4.6.2 o posterior.
+Abre Esfera Studio.exe. En la edición portable extrae primero el ZIP completo y
+conserva portable.ini. Usa una carpeta con permiso de escritura.
+
+La versión instalada guarda proyectos y compilaciones en %LOCALAPPDATA%\Esfera Studio.
+La portable los guarda en Datos junto al ejecutable. Para actualizar la portable
+copia Datos a la carpeta de la versión nueva. Guarda otra copia de tus proyectos
+con Guardar. Abre esos archivos .esfera.json desde cualquiera de las dos ediciones.
+
+Usa Ajustes de escritorio para abrir la carpeta de datos y vincular herramientas.
+El instalador marca todos los componentes por defecto. Para BIN reutiliza las
+herramientas verificadas o descarga las seleccionadas desde GitHub si faltan.
+Puedes desmarcar ambas descargas y trabajar con PNG y FPRJ sin conexión.
+Para completar la instalación o usar la portable, abre Ajustes de escritorio y
+pulsa Instalar herramientas. También puedes vincular una carpeta local con:
+  easyface-4.51\Compiler.exe
+  easyface-4.51\DeviceInfo.db
+  xiaomi-watchface-toolkit\xiaomi_bin_fixer.py
+
+Los componentes descargados se verifican por SHA-256 y se guardan en componentes.
+VALIDATION_OK es una prueba de escritorio. La instalación y la prueba física en
+el Redmi Watch 5 Lite corresponden al propietario.
+
+Consulta la carpeta Licencias para los avisos de terceros.

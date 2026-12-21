@@ -17,6 +17,8 @@ Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj
 
 ## Editor visual: Esfera Studio
 
+La [edición experimental de escritorio para Windows](docs/editor-desktop.md) conserva el editor analógico y digital. Permite generar un instalador por usuario con Inno Setup y una edición portable en ZIP. Las dos usan Python, pywebview y WebView2.
+
 [Esfera Studio](editor/README.md) es el editor visual local (`127.0.0.1`) incluido en el repositorio junto al flujo CLI. Ofrece pestañas con autoguardado local en `out/editor-projects/`, lienzo desde cero (**+ En blanco**), plantilla (**+ Plantilla**) y reapertura de pestañas cerradas; 8 capas de arte más la capa nativa `Datos` (fecha, día, pasos y calorías activas); generador de dial, recorte/estirado/rotación, zoom con `Ctrl + rueda`, **Deshacer / Rehacer**, medidor de **Negro puro** (AMOLED), ID automático desde el nombre y exportación a capas PNG, FPRJ (`PROJECT_OK`) o `.bin` compilado localmente (`VALIDATION_OK` vía `build_native`).
 
 ```powershell
@@ -73,7 +75,7 @@ watchfaces fix out/build/analog-smoke.face out/analog-smoke/analog-smoke.fprj --
 watchfaces verify out/candidate/analog-smoke.bin out/analog-smoke/analog-smoke.fprj --toolkit external/xiaomi-watchface-toolkit
 ```
 
-`build` conserva la salida original `.face`, los recursos de entrada, los hashes y el log. `fix` publica un BIN solo si decodifica los seis recursos, concuerda con los PNG, conserva los descriptores y pasa las comprobaciones del perfil. El directorio del candidato incluye `validation.json` con el tamaño y el SHA-256.
+`build` conserva la salida original `.face`, los recursos de entrada, los hashes y el log. `fix` publica un BIN solo si decodifica los seis recursos, concuerda con los PNG, conserva los descriptores y pasa las comprobaciones del perfil. `fix` y `verify` identifican el resultado heredado como `LEGACY_REFERENCE_OK` y muestran la advertencia de instalación. El directorio del candidato incluye `validation.json` con el estado, el tamaño y el SHA-256.
 
 ## Instalación manual
 

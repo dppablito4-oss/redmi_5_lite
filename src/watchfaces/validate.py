@@ -6,6 +6,7 @@ from PIL import Image, ImageChops
 
 from .assets import BLACK, CANVAS, CENTER, THUMBNAIL, face_geometry, read_png
 from .complications import LISTS, data_over_hands, has_complications
+from .digital import is_digital_project, validate_digital_project
 from .preview import PREVIEW_TIMES, render
 from .project import project_xml, uses_native_geometry, uses_wide_hands
 
@@ -68,6 +69,8 @@ def validate_project(path: Path) -> str:
     if (path.parent / "AOD" / path.name).exists():
         raise ValueError("La esfera de prueba solo admite una pantalla activa")
     root = ET.parse(path).getroot()
+    if is_digital_project(root):
+        return validate_digital_project(path, root)
     face_id = root.get("Id", "")
     native = uses_native_geometry(root)
     wide_hands = uses_wide_hands(root)

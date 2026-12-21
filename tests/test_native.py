@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 import pytest
 from PIL import Image
 
-from watchfaces import binary
+from watchfaces import binary, cli
 from watchfaces.assets import CENTER, NATIVE_HANDS, make_assets, read_png
 from watchfaces.complications import LISTS
 from watchfaces.native import (
@@ -153,8 +153,22 @@ def test_verify_binary_labels_legacy_flow(project, tmp_path, monkeypatch):
     monkeypatch.setattr(binary, "verify_pixels", lambda _b, _i, _t: None)
 
     report = binary.verify_binary(fake_bin, project, fake_toolkit)
-    assert report["status"] == "VALIDATION_OK"
+    assert report["status"] == "LEGACY_REFERENCE_OK"
     assert report["legacy_compressed_hands"] is True
     assert report["compressed_hands_verified"] == 3
     assert "native_hands_verified" not in report
     assert "warning" in report and report["warning"]
+
+
+def test_fix_command_warns_about_legacy_bin(tmp_path, monkeypatch, capsys):
+    candidate = tmp_path / "legacy.bin"
+    monkeypatch.setattr(cli, "fix_binary", lambda *_: candidate)
+    monkeypatch.setattr("sys.argv", ["watchfaces", "fix", "raw.face", "project.fprj",
+                                   "--toolkit", "toolkit", "--out", str(tmp_path)])
+
+    cli.main()
+
+    output = capsys.readouterr()
+    assert output.out.strip() == f"LEGACY_REFERENCE_OK {candidate}"
+    assert "No instalar" in output.err
+    assert "reiniciaron el reloj" in output.err

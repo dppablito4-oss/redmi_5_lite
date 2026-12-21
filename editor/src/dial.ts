@@ -1,4 +1,5 @@
-import { activeArt, type DialShape, type Layer, type Pair } from './model'
+import { numberAppearance, numberLabel } from './numbering'
+import { activeArt, indexCount, isHourIndex, type DialShape, type Layer, type MarkShape, type Pair } from './model'
 
 function point(angle: number, shape: DialShape, radiusX: number, radiusY: number): Pair {
   const theta = angle * Math.PI / 180
@@ -15,6 +16,34 @@ function stamp(context: CanvasRenderingContext2D, art: HTMLImageElement, width: 
   const w = art.width * ratio
   const h = art.height * ratio
   context.drawImage(art, -w / 2, -h / 2, w, h)
+}
+
+function drawMark(context: CanvasRenderingContext2D, shape: MarkShape, width: number, length: number) {
+  const x = width / 2
+  const y = length / 2
+  context.beginPath()
+  switch (shape) {
+    case 'line':
+      context.roundRect(-x, -y, width, length, Math.min(x, y))
+      break
+    case 'circle':
+      context.arc(0, 0, Math.min(x, y), 0, 2 * Math.PI)
+      break
+    case 'triangle':
+      context.moveTo(0, -y)
+      context.lineTo(x, y)
+      context.lineTo(-x, y)
+      break
+    case 'diamond':
+      context.moveTo(0, -y)
+      context.lineTo(x, 0)
+      context.lineTo(0, y)
+      context.lineTo(-x, 0)
+      break
+    default:
+      context.rect(-x, -y, width, length)
+  }
+  context.fill()
 }
 
 export function drawDial(context: CanvasRenderingContext2D, layer: Layer) {
@@ -53,26 +82,57 @@ export function drawDial(context: CanvasRenderingContext2D, layer: Layer) {
     return
   }
 
-  const count = layer.id === 'ticks' ? 60 : layer.id === 'numbers' ? 12 : labels.length
+  const count = layer.id === 'ticks' ? indexCount(dial.indexes) : layer.id === 'numbers' ? 12 : labels.length
   for (let index = 0; index < count; index++) {
-    if (layer.id === 'numbers' && dial.marks === 'quarters' && index % 3 !== 0) continue
-    const angle = dial.angle + (dial.angles[index] ?? index * 360 / count)
+    const hour = layer.id === 'numbers' ? dial.numbering?.hours?.[index] : undefined
+    if (layer.id === 'numbers' && (dial.numbering?.mode === 'none' || hour?.mode === 'hidden' ||
+        (dial.marks === 'quarters' && index % 3 !== 0 && !hour?.mode))) continue
+    const indexes = layer.id === 'ticks' ? dial.indexes : undefined
+    const mark = indexes?.items?.[index]
+    const major = isHourIndex(index, count)
+    if (layer.id === 'ticks' && (mark?.hidden ||
+        (indexes?.show === 'hours' && !major) || (indexes?.show === 'minutes' && major))) continue
+    const angle = dial.angle + (mark?.angle ?? dial.angles[index] ?? index * 360 / count)
     const [x, y] = point(angle, dial.shape, dial.radiusX, dial.radiusY)
     context.save()
     context.translate(x, y)
     if (layer.id === 'ticks') {
-      const major = index % 5 === 0
-      const width = major ? dial.majorWidth : dial.markWidth
-      const length = major ? dial.majorLength : dial.markLength
-      const art = activeArt(layer, major ? 'major' : 'minor')?.image
-      context.rotate(angle * Math.PI / 180)
-      context.fillStyle = major ? dial.majorColor : dial.color
+      const width = mark?.width ?? (major ? dial.majorWidth : dial.markWidth)
+      const length = mark?.length ?? (major ? dial.majorLength : dial.markLength)
+      const art = activeArt(layer, 'mark-' + index)?.image ?? activeArt(layer, major ? 'major' : 'minor')?.image
+      context.translate(mark?.x ?? 0, mark?.y ?? 0)
+      context.rotate((angle + (mark?.rotation ?? indexes?.rotation ?? 0)) * Math.PI / 180)
+      context.globalAlpha *= (mark?.opacity ?? indexes?.opacity ?? 100) / 100
+      context.fillStyle = mark?.color ?? (major ? dial.majorColor : dial.color)
       if (art) stamp(context, art, width, length)
-      else context.fillRect(-width / 2, -length / 2, width, length)
+      else drawMark(context, mark?.shape ?? indexes?.shape ?? 'rectangle', width, length)
     } else if (layer.id === 'numbers') {
-      const art = activeArt(layer, 'hour-' + index)?.image
-      if (art) stamp(context, art, dial.fontSize * 1.8, dial.fontSize)
-      else context.fillText(String(index || 12), 0, 0)
+      const style = numberAppearance(dial, hour)
+      const art = hour?.mode === 'text' ? undefined : activeArt(layer, 'hour-' + index)?.image
+      context.translate(hour?.x ?? 0, hour?.y ?? 0)
+      context.rotate(style.rotation * Math.PI / 180)
+      context.globalAlpha *= style.opacity / 100
+      if (style.shadow) {
+        context.shadowBlur = style.shadow
+        context.shadowColor = style.shadowColor
+        context.shadowOffsetY = 1
+      }
+      if (art) stamp(context, art, style.fontSize * 1.8, style.fontSize)
+      else if (hour?.mode !== 'image') {
+        const label = hour?.text ?? numberLabel(index, dial.numbering?.mode)
+        context.font = style.weight + ' ' + style.fontSize + 'px ' + JSON.stringify(style.font) + ', sans-serif'
+        context.letterSpacing = style.spacing + 'px'
+        context.fillStyle = style.color
+        if (style.outline) {
+          context.lineWidth = style.outline * 2
+          context.lineJoin = 'round'
+          context.strokeStyle = style.outlineColor
+          context.strokeText(label, 0, 0)
+          context.shadowBlur = 0
+          context.shadowColor = 'transparent'
+        }
+        context.fillText(label, 0, 0)
+      }
     } else {
       const art = activeArt(layer, 'letter-' + index)?.image
       if (art) stamp(context, art, dial.fontSize * 1.4, dial.fontSize)

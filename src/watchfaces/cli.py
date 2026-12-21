@@ -3,20 +3,22 @@ import json
 import struct
 from pathlib import Path
 import subprocess
+import sys
 from xml.etree import ElementTree as ET
 
 from .assets import make_assets
 from .build import compile_face, sha256
-from .binary import fix_binary, load_toolkit, verify_binary
+from .binary import LEGACY_REFERENCE_OK, LEGACY_WARNING, fix_binary, load_toolkit, verify_binary
 from .complications import data_over_hands, has_complications
+from .digital import is_digital_project, validate_digital_project
 from .preview import write_previews
-from .native import build_native, verify_native
+from .native import build_native, verify_digital, verify_native
 from .project import DEFAULT_ID, NATIVE_ID, project_xml, uses_native_geometry, uses_wide_hands, write_project
 from .validate import validate_previews, validate_project
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Esfera analógica para Redmi Watch 5 Lite")
+    parser = argparse.ArgumentParser(description="Esferas para Redmi Watch 5 Lite")
     commands = parser.add_subparsers(dest="command", required=True)
     generate = commands.add_parser("generate", help="Flujo heredado de referencia (agujas comprimidas; no instalar en el reloj)")
     generate.add_argument("directory", type=Path)
@@ -52,6 +54,13 @@ def main() -> None:
     native.add_argument("--thumbnail-colors", type=int, default=256, help="Tamaño de la paleta de la miniatura")
     native.add_argument("--wine", type=Path)
     native.add_argument("--wine-launcher", type=Path)
+    digital = commands.add_parser("digital", help="Compila un FPRJ digital experimental exportado por Esfera Studio")
+    digital.add_argument("project", type=Path)
+    digital.add_argument("--compiler-dir", type=Path, required=True)
+    digital.add_argument("--toolkit", type=Path, required=True)
+    digital.add_argument("--out", type=Path, required=True)
+    digital.add_argument("--wine", type=Path)
+    digital.add_argument("--wine-launcher", type=Path)
 
     args = parser.parse_args()
     try:
@@ -70,12 +79,17 @@ def main() -> None:
             return
         elif args.command == "fix":
             candidate = fix_binary(args.raw, args.project, args.toolkit, args.out)
-            print(f"VALIDATION_OK {candidate}")
+            print(f"{LEGACY_REFERENCE_OK} {candidate}")
+            print(LEGACY_WARNING, file=sys.stderr)
             return
         elif args.command == "verify":
             toolkit = load_toolkit(args.toolkit)
             root = ET.parse(args.project).getroot()
-            if uses_native_geometry(root):
+            if is_digital_project(root):
+                verify_digital(args.binary, args.project, toolkit)
+                report = {"status": "VALIDATION_OK", "id": root.get("Id"), "sha256": sha256(args.binary),
+                          "size": args.binary.stat().st_size, "device_tested": False}
+            elif uses_native_geometry(root):
                 face_id = validate_project(args.project)
                 data = args.binary.read_bytes()
                 verify_native(data, args.project, face_id, toolkit)
@@ -91,7 +105,19 @@ def main() -> None:
                                      data_above_hands=args.data_above_hands, wide_hands=args.wide_hands)
             print(f"VALIDATION_OK {candidate}")
             return
+        elif args.command == "digital":
+            face_id = validate_project(args.project)
+            candidate = build_native(args.compiler_dir, args.toolkit, args.out, face_id, args.wine, args.wine_launcher,
+                                     digital_project=args.project)
+            print(f"VALIDATION_OK {candidate}")
+            return
         root = ET.parse(project).getroot()
+        if is_digital_project(root):
+            validate_project(project)
+            validate_digital_project(project, root, previews=True)
+            print("PREVIEW_OK")
+            print(f"PROJECT_OK {project}")
+            return
         native = uses_native_geometry(root)
         validate_previews(project.parent, native=native, complications=has_complications(root),
                           data_above_hands=data_over_hands(root), wide_hands=uses_wide_hands(root))

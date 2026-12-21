@@ -36,167 +36,28 @@ from .complications import (
     WEEKDAY_SIZE,
     WEEKDAYS,
 )
+from .digital import DigitalGeometry, write_digital_project
 from .editor_assets import LAYERS, example_images
+from .editor_workspace import (
+    MAX_PROJECT_SAVE,
+    RevisionConflict,
+    delete_saved_project,
+    list_workspace,
+    read_saved_project,
+    save_workspace,
+    valid_project_id,
+    write_saved_project,
+)
 from .native import build_native
 from .preview import PREVIEW_TIMES, render, write_previews
 from .project import write_project
 from .validate import validate_previews, validate_project
 
 MAX_UPLOAD = 32 * 1024 * 1024
-MAX_PROJECT_SAVE = 32 * 1024 * 1024
 MAX_PIXELS = 64_000_000
 IMPORT_SIZE = (2048, 2048)
 FORMATS = ("PNG", "JPEG", "WEBP")
-PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _COMPILE_LOCK = threading.Lock()
-_WORKSPACE_LOCK = threading.Lock()
-
-
-def valid_project_id(project_id: str) -> bool:
-    return bool(PROJECT_ID_RE.fullmatch(project_id))
-
-
-def _write_atomic(path: Path, data: bytes) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_bytes(data)
-    tmp.replace(path)
-
-
-def list_workspace(projects_dir: Path) -> dict:
-    with _WORKSPACE_LOCK:
-        if not projects_dir.exists():
-            return {"activeId": None, "tabs": []}
-        tabs: list[dict[str, str | bool]] = []
-        seen: set[str] = set()
-        active_id: str | None = None
-        index_path = projects_dir / "workspace.json"
-        if index_path.is_file():
-            try:
-                index = json.loads(index_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                index = {}
-            if isinstance(index, dict):
-                raw_active = index.get("activeId")
-                if isinstance(raw_active, str) and valid_project_id(raw_active):
-                    active_id = raw_active
-                raw_tabs = index.get("tabs")
-                if isinstance(raw_tabs, list):
-                    for item in raw_tabs:
-                        if not isinstance(item, dict):
-                            continue
-                        tab_id, tab_name = item.get("id"), item.get("name")
-                        if not (isinstance(tab_id, str) and valid_project_id(tab_id)):
-                            continue
-                        if tab_id in seen or not (projects_dir / f"{tab_id}.esfera.json").is_file():
-                            continue
-                        name = tab_name.strip()[:60] if isinstance(tab_name, str) and tab_name.strip() else tab_id
-                        tabs.append({"id": tab_id, "name": name, **({"closed": True} if item.get("closed") is True else {})})
-                        seen.add(tab_id)
-        for path in sorted(projects_dir.glob("*.esfera.json")):
-            tab_id = path.name.removesuffix(".esfera.json")
-            if not valid_project_id(tab_id) or tab_id in seen:
-                continue
-            name = tab_id
-            try:
-                doc = json.loads(path.read_text(encoding="utf-8"))
-                raw_name = doc.get("name") if isinstance(doc, dict) else None
-                if isinstance(raw_name, str) and raw_name.strip():
-                    name = raw_name.strip()[:60]
-            except (OSError, json.JSONDecodeError):
-                continue
-            tabs.append({"id": tab_id, "name": name})
-            seen.add(tab_id)
-        open_ids = [tab["id"] for tab in tabs if not tab.get("closed")]
-        if active_id not in open_ids:
-            active_id = next(iter(open_ids), None)
-        return {"activeId": active_id, "tabs": tabs}
-
-
-def save_workspace(projects_dir: Path, payload: dict) -> dict:
-    if not isinstance(payload, dict):
-        raise ValueError("El índice del espacio de trabajo debe ser un objeto JSON.")
-    raw_tabs = payload.get("tabs")
-    if not isinstance(raw_tabs, list):
-        raise ValueError("La lista de pestañas no es válida.")
-    tabs: list[dict[str, str | bool]] = []
-    seen: set[str] = set()
-    for item in raw_tabs:
-        if not isinstance(item, dict):
-            raise ValueError("Pestaña inválida.")
-        tab_id, tab_name = item.get("id"), item.get("name")
-        if not (isinstance(tab_id, str) and valid_project_id(tab_id)):
-            raise ValueError("ID de pestaña inválido.")
-        if not (isinstance(tab_name, str) and 1 <= len(tab_name.strip()) <= 60):
-            raise ValueError("Nombre de pestaña inválido.")
-        if tab_id not in seen:
-            tabs.append({"id": tab_id, "name": tab_name.strip(), **({"closed": True} if item.get("closed") is True else {})})
-            seen.add(tab_id)
-    raw_active = payload.get("activeId")
-    if raw_active is not None and not (isinstance(raw_active, str) and valid_project_id(raw_active)):
-        raise ValueError("ID de pestaña activa inválido.")
-    open_ids = [tab["id"] for tab in tabs if not tab.get("closed")]
-    active_id = raw_active if raw_active in open_ids else next(iter(open_ids), None)
-    data = {"activeId": active_id, "tabs": tabs}
-    with _WORKSPACE_LOCK:
-        projects_dir.mkdir(parents=True, exist_ok=True)
-        _write_atomic(projects_dir / "workspace.json", json.dumps(data, ensure_ascii=False).encode("utf-8"))
-    return data
-
-
-def read_saved_project(projects_dir: Path, project_id: str) -> bytes:
-    if not valid_project_id(project_id):
-        raise ValueError("ID de proyecto inválido.")
-    base = projects_dir.resolve()
-    path = (base / f"{project_id}.esfera.json").resolve()
-    if not path.is_relative_to(base) or not path.is_file():
-        raise FileNotFoundError("Proyecto no encontrado.")
-    return path.read_bytes()
-
-
-def write_saved_project(projects_dir: Path, project_id: str, raw: bytes) -> dict:
-    if not valid_project_id(project_id):
-        raise ValueError("ID de proyecto inválido.")
-    try:
-        doc = json.loads(raw)
-    except json.JSONDecodeError as error:
-        raise ValueError("El proyecto no contiene un JSON válido.") from error
-    if not (isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get("layers"), list)):
-        raise ValueError("Formato de proyecto no compatible.")
-    with _WORKSPACE_LOCK:
-        projects_dir.mkdir(parents=True, exist_ok=True)
-        base = projects_dir.resolve()
-        path = (base / f"{project_id}.esfera.json").resolve()
-        if not path.is_relative_to(base):
-            raise ValueError("ID de proyecto inválido.")
-        _write_atomic(path, raw)
-    return {"ok": True, "id": project_id}
-
-
-def delete_saved_project(projects_dir: Path, project_id: str) -> dict:
-    if not valid_project_id(project_id):
-        raise ValueError("ID de proyecto inválido.")
-    with _WORKSPACE_LOCK:
-        base = projects_dir.resolve()
-        path = (base / f"{project_id}.esfera.json").resolve()
-        if not path.is_relative_to(base):
-            raise ValueError("ID de proyecto inválido.")
-        path.unlink(missing_ok=True)
-        index_path = base / "workspace.json"
-        if index_path.is_file():
-            try:
-                index = json.loads(index_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                index = None
-            if isinstance(index, dict) and isinstance(index.get("tabs"), list):
-                tabs = [item for item in index["tabs"] if isinstance(item, dict) and item.get("id") != project_id]
-                active_id = index.get("activeId")
-                if active_id == project_id:
-                    active_id = next((tab.get("id") for tab in tabs if not tab.get("closed")), None)
-                _write_atomic(
-                    index_path,
-                    json.dumps({"activeId": active_id, "tabs": tabs}, ensure_ascii=False).encode("utf-8"),
-                )
-    return {"ok": True, "id": project_id}
 
 
 @dataclass(frozen=True)
@@ -236,6 +97,7 @@ def _bootstrap_data() -> dict:
         "canvas": CANVAS,
         "center": CENTER,
         "maxUpload": MAX_UPLOAD,
+        "maxProjectBytes": MAX_PROJECT_SAVE,
         "geometries": {
             name: {filename.removesuffix(".png"): size for filename, size in geometry.images}
             for name, geometry in (("standard", NATIVE_GEOMETRY), ("wide", WIDE_GEOMETRY))
@@ -476,12 +338,6 @@ def compile_binary(
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "esfera"
     compiler.builds_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    base_name = f"{slug}-{face_id}-{stamp}"
-    build_dir = compiler.builds_dir / base_name
-    suffix = 1
-    while build_dir.exists():
-        build_dir = compiler.builds_dir / f"{base_name}-{suffix}"
-        suffix += 1
     with tempfile.TemporaryDirectory(prefix="esfera-studio-src-") as temp:
         source_dir = Path(temp)
         for filename, image in native_images.items():
@@ -494,11 +350,12 @@ def compile_binary(
             if (compiler.toolkit_dir / "xiaomi_bin_fixer.py").is_file()
             else 256
         )
+        build_root = Path(tempfile.mkdtemp(prefix=f"{slug}-{face_id}-{stamp}-", dir=compiler.builds_dir))
         with _COMPILE_LOCK:
             bin_path = build_native(
                 compiler.compiler_dir,
                 compiler.toolkit_dir,
-                build_dir,
+                build_root / "build",
                 face_id,
                 compiler.wine,
                 compiler.wine_launcher,
@@ -548,10 +405,81 @@ def export_artifact(
     mode = payload.get("mode")
     if mode not in ("bin", "project", "png"):
         raise ValueError("Selecciona BIN, FPRJ o PNG.")
+    if payload.get("faceType") == "digital":
+        return export_digital_artifact(payload, compiler or CompilerConfig())
     if mode == "bin":
         data, headers = compile_binary(read_layers(payload), payload, compiler or CompilerConfig())
         return data, "application/octet-stream", headers
     return export(payload), "application/zip", {}
+
+
+def export_digital_artifact(payload: dict, compiler: CompilerConfig) -> tuple[bytes, str, dict[str, str]]:
+    def read_image(encoded: str, size: tuple[int, int], name: str) -> Image.Image:
+        try:
+            decoded = base64.b64decode(encoded, validate=True)
+            with Image.open(io.BytesIO(decoded), formats=("PNG",)) as image:
+                if image.size != size:
+                    raise ValueError(f"{name}: se esperaban {size[0]} × {size[1]} px.")
+                return image.convert("RGBA")
+        except (TypeError, binascii.Error, OSError, Image.DecompressionBombError) as error:
+            raise ValueError(f"El recurso PNG {name} no es válido.") from error
+
+    mode = payload["mode"]
+    requested = payload.get("clock")
+    if not isinstance(requested, dict):
+        raise ValueError("Faltan los ajustes de la hora digital.")
+    geometry = DigitalGeometry(*(requested.get(key) for key in ("x", "y", "width", "height")))
+    if mode != "png" and payload.get("clockVisible") is not True:
+        raise ValueError("Activa la capa Hora digital para exportar este perfil.")
+    assets = payload.get("clockGlyphs")
+    if not isinstance(assets, dict):
+        raise ValueError("Faltan los glifos de la hora digital.")
+    images = {name: read_image(assets.get(name), size, name) for name, size in geometry.glyph_sizes().items()}
+    background = Image.new("RGBA", CANVAS, BLACK)
+    background.alpha_composite(read_image(payload.get("background"), CANVAS, "background.png"))
+    complications = payload.get("complications") is True
+    if complications:
+        panels = read_panels(payload)
+        if panels is not None:
+            if mode == "png":
+                images["data-panels.png"] = panels
+            else:
+                background.alpha_composite(panels)
+        images.update(read_glyphs(payload))
+    images["background.png"] = background
+    if mode == "png":
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for name, image in images.items():
+                archive.writestr(f"capas/{name}", png_bytes(image))
+        return data.getvalue(), "application/zip", {}
+    face_id, title = payload.get("faceId"), payload.get("title")
+    with tempfile.TemporaryDirectory(prefix="esfera-digital-src-") as temp:
+        directory = Path(temp)
+        (directory / "images").mkdir()
+        for name, image in images.items():
+            image.save(directory / "images" / name)
+        project = write_digital_project(directory, face_id, title, geometry, complications)
+        if mode == "project":
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for path in sorted(directory.rglob("*")):
+                    if path.is_file():
+                        archive.write(path, path.relative_to(directory))
+            return data.getvalue(), "application/zip", {}
+        status = compiler_status(compiler)
+        if not status["available"]:
+            raise FileNotFoundError(str(status["reason"]))
+        compiler.builds_dir.mkdir(parents=True, exist_ok=True)
+        build_root = Path(tempfile.mkdtemp(prefix=f"digital-{face_id}-", dir=compiler.builds_dir))
+        with _COMPILE_LOCK:
+            path = build_native(compiler.compiler_dir, compiler.toolkit_dir, build_root / "build",
+                                face_id, compiler.wine, compiler.wine_launcher, digital_project=project)
+        return path.read_bytes(), "application/octet-stream", {
+            "X-Watchface-Status": "VALIDATION_OK",
+            "X-Watchface-Sha256": sha256(path),
+            "X-Watchface-Id": face_id,
+        }
 
 
 class EditorServer(ThreadingHTTPServer):
@@ -608,15 +536,23 @@ class EditorHandler(BaseHTTPRequestHandler):
         if url == "/api/editor":
             return self.respond(bootstrap(self.server.compiler), "application/json")
         if url == "/api/projects":
-            return self.respond(json.dumps(list_workspace(self.server.projects_dir)).encode("utf-8"), "application/json")
+            try:
+                listing, revision = list_workspace(self.server.projects_dir)
+            except OSError:
+                return self.error(500, "No se pudo leer el espacio de trabajo local.")
+            return self.respond(json.dumps(listing).encode("utf-8"), "application/json",
+                                headers={"ETag": revision})
         if url.startswith("/api/projects/"):
             project_id = url.removeprefix("/api/projects/")
             try:
-                return self.respond(read_saved_project(self.server.projects_dir, project_id), "application/json")
+                data, revision = read_saved_project(self.server.projects_dir, project_id)
             except ValueError as error:
                 return self.error(400, str(error))
             except FileNotFoundError as error:
                 return self.error(404, str(error))
+            except OSError:
+                return self.error(500, "No se pudo leer el proyecto local.")
+            return self.respond(data, "application/json", headers={"ETag": revision})
         relative = "index.html" if url == "/" else url.lstrip("/")
         path = (self.server.dist / relative).resolve()
         if (relative != "index.html" and not relative.startswith("assets/")) or (
@@ -636,7 +572,8 @@ class EditorHandler(BaseHTTPRequestHandler):
             self.error(400, "Tamaño de solicitud inválido.")
             return None
         if length <= 0 or length > limit:
-            self.error(413, f"La solicitud supera el límite de {limit // 1024 // 1024} MB o está vacía.")
+            limit_label = f"{limit // (1024 * 1024)} MiB" if limit >= 1024 * 1024 else f"{limit // 1024} KiB"
+            self.error(413, f"La solicitud supera el límite de {limit_label} o está vacía.")
             return None
         return self.rfile.read(length)
 
@@ -648,13 +585,21 @@ class EditorHandler(BaseHTTPRequestHandler):
             data = self._read_body("application/json", 256 * 1024)
             if data is None:
                 return
+            expected = self.headers.get("If-Match")
+            if expected is None:
+                return self.error(428, "Envía la revisión del espacio de trabajo antes de guardarlo.")
             try:
-                result = save_workspace(self.server.projects_dir, json.loads(data))
-            except json.JSONDecodeError:
+                result, revision = save_workspace(self.server.projects_dir, json.loads(data), expected)
+            except (UnicodeError, json.JSONDecodeError):
                 return self.error(422, "El índice no contiene un JSON válido.")
+            except RevisionConflict as error:
+                return self.error(409, str(error))
             except ValueError as error:
                 return self.error(422, str(error))
-            return self.respond(json.dumps(result).encode("utf-8"), "application/json")
+            except OSError:
+                return self.error(500, "No se pudo guardar el espacio de trabajo local.")
+            return self.respond(json.dumps(result).encode("utf-8"), "application/json",
+                                headers={"ETag": revision})
         if url.startswith("/api/projects/"):
             project_id = url.removeprefix("/api/projects/")
             if not valid_project_id(project_id):
@@ -662,11 +607,22 @@ class EditorHandler(BaseHTTPRequestHandler):
             data = self._read_body("application/json", MAX_PROJECT_SAVE)
             if data is None:
                 return
+            expected = self.headers.get("If-Match")
+            create = self.headers.get("If-None-Match")
+            if expected is None and create != "*":
+                return self.error(428, "Envía la revisión del proyecto o indica que es nuevo.")
+            if expected is not None and create is not None:
+                return self.error(400, "Solo se admite una condición de guardado por proyecto.")
             try:
-                result = write_saved_project(self.server.projects_dir, project_id, data)
+                result, revision = write_saved_project(self.server.projects_dir, project_id, data, expected)
+            except RevisionConflict as error:
+                return self.error(409, str(error))
             except ValueError as error:
                 return self.error(422, str(error))
-            return self.respond(json.dumps(result).encode("utf-8"), "application/json")
+            except OSError:
+                return self.error(500, "No se pudo guardar el proyecto local.")
+            return self.respond(json.dumps(result).encode("utf-8"), "application/json",
+                                headers={"ETag": revision})
         routes = {
             "/api/import": ("application/octet-stream", MAX_UPLOAD),
             "/api/export": ("application/json", 12 * 1024 * 1024),
@@ -688,7 +644,7 @@ class EditorHandler(BaseHTTPRequestHandler):
         except subprocess.TimeoutExpired:
             return self.error(504, "EasyFace excedió el tiempo límite de compilación.")
         except (ValueError, AssertionError, struct.error) as error:
-            return self.error(422, str(error))
+            return self.error(422, str(error) or "El verificador rechazó la estructura del BIN.")
         self.respond(result, media_type, headers=headers)
 
     def do_DELETE(self):
