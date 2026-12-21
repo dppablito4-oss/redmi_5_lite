@@ -289,7 +289,7 @@ def prepare_native_project(
         glyphs = read_glyphs(payload)
     background = quantize_rgba(background, 255)
     width, height = CANVAS
-    for point in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1), CENTER):
+    for point in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)):
         background.putpixel(point, BLACK)
 
     native_images: dict[str, Image.Image] = {"background.png": background}

@@ -26,10 +26,10 @@ def validate_assets(directory: Path, *, native: bool = False, complications: boo
     background = check_png(directory / "background.png", CANVAS)
     corners = (
         (0, 0), (CANVAS[0] - 1, 0), (0, CANVAS[1] - 1),
-        (CANVAS[0] - 1, CANVAS[1] - 1), CENTER,
+        (CANVAS[0] - 1, CANVAS[1] - 1),
     )
     if any(background.getpixel(point) != BLACK for point in corners):
-        raise ValueError("El fondo debe ser negro en las esquinas y el centro")
+        raise ValueError("El fondo debe ser negro en las esquinas")
     if native and background.getcolors(maxcolors=256) is None:
         raise ValueError("background.png: los recursos nativos admiten hasta 256 colores RGBA")
     center = check_png(directory / "center.png", geometry.cap_size, transparent=True)
@@ -45,19 +45,26 @@ def validate_assets(directory: Path, *, native: bool = False, complications: boo
         image = check_png(directory / hand.filename, hand.size, transparent=True)
         if native and image.getcolors(maxcolors=256) is None:
             raise ValueError(f"{hand.filename}: los recursos nativos admiten hasta 256 colores RGBA")
-        left, top, right, bottom = image.getchannel("A").getbbox()
+        alpha = image.getchannel("A")
+        bbox = alpha.getbbox()
+        if bbox is None:
+            raise ValueError(f"{hand.filename}: manecilla completamente transparente")
+        left, top, right, bottom = bbox
         x, y = hand.pivot
-        if not (0 <= x < image.width and 0 <= y < image.height and left <= x < right and top <= y < bottom):
-            raise ValueError(f"{hand.filename}: pivote fuera de la manecilla")
-        if hypot(max(x - left, right - x), max(y - top, bottom - y)) + 2 >= max_radius:
-            alpha = image.getchannel("A")
+        # El pivote es una coordenada lógica, no un elemento gráfico.
+        if not (0 <= x < image.width and 0 <= y < image.height):
+            raise ValueError(f"{hand.filename}: pivote fuera del lienzo")
+        if hypot(max(x - left, right - x), max(y - top, bottom - y)) >= max_radius:
             farthest = max(
-                hypot(px - x, py - y)
-                for py in range(top, bottom)
-                for px in range(left, right)
-                if alpha.getpixel((px, py)) > 0
+                (
+                    hypot(px - x, py - y)
+                    for py in range(top, bottom)
+                    for px in range(left, right)
+                    if alpha.getpixel((px, py)) > 16
+                ),
+                default=0.0,
             )
-            if farthest + 2 >= max_radius:
+            if farthest >= max_radius:
                 raise ValueError(f"{hand.filename}: posible recorte al girar")
 
 

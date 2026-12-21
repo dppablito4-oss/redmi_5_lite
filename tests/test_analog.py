@@ -80,17 +80,35 @@ def test_hollow_ring_pivot_is_accepted(project):
     validate_assets(images)
 
 
-def test_off_axis_pivot_is_rejected(project):
+def test_curved_or_detached_hand_with_logical_pivot_is_accepted(project):
     from PIL import Image
 
     images = project.parent / "images"
     hour = read_png(images / "hour.png")
-    shifted = Image.new("RGBA", hour.size, (0, 0, 0, 0))
+    detached = Image.new("RGBA", hour.size, (0, 0, 0, 0))
     for y in range(5, 60):
-        shifted.putpixel((HANDS[0].pivot[0], y), (255, 255, 255, 255))
-    shifted.save(images / "hour.png")
-    with pytest.raises(ValueError, match="pivote"):
-        validate_assets(images)
+        detached.putpixel((HANDS[0].pivot[0], y), (255, 255, 255, 255))
+    detached.save(images / "hour.png")
+    validate_assets(images)
+
+
+def test_hand_exceeding_rotation_radius_is_rejected(project):
+    from PIL import Image
+
+    images = project.parent / "images"
+    second = read_png(images / "second.png")
+    # Place an opaque pixel 205 px above pivot (251 - 46 = 205 >= max_radius).
+    make_assets(images, native=True)
+    native_second = read_png(images / "second.png")
+    native_second.putpixel((22, 46), (255, 0, 0, 255))
+    native_second.save(images / "second.png")
+    with pytest.raises(ValueError, match="recorte"):
+        validate_assets(images, native=True)
+
+    empty = Image.new("RGBA", native_second.size, (0, 0, 0, 0))
+    empty.save(images / "second.png")
+    with pytest.raises(ValueError, match="canal alfa"):
+        validate_assets(images, native=True)
 
 
 def test_generation_is_reproducible(project, tmp_path):

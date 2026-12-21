@@ -3,7 +3,6 @@ import { drawDial } from './dial'
 import { colonWidth, drawDigital } from './digital'
 import { activeArt, handAngle, initialTime, isData, isHand, isWidget, type Layer, type Pair, type Profile, type Rect } from './model'
 
-export const margin = 74
 const guideAccent = '#f2bc6b'
 export type EditTool = 'move' | 'crop' | 'stretch'
 const sprites = new WeakMap<Layer, HTMLCanvasElement>()
@@ -97,13 +96,13 @@ export function toArt(point: Pair, center: Pair, layer: Layer, time: string): Pa
 }
 
 export function handlePoints(layer: Layer, tool: EditTool, unit: number): Pair[] {
-  const [x, y, w, h] = cropRect(layer, tool === 'crop')
+  const [x, y, w, h] = cropRect(layer, true)
   const corners: Pair[] = [[x, y], [x + w, y], [x + w, y + h], [x, y + h],
     [x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]]
-  return tool === 'move' ? [...corners, [0, y - 25 * unit] as Pair] : corners
+  return tool === 'move' ? [...corners, [x + w / 2, y - 25 * unit] as Pair] : corners
 }
 
-function ghost(context: CanvasRenderingContext2D, layer: Layer, image: HTMLImageElement) {
+function ghost(context: CanvasRenderingContext2D, layer: Layer, image: HTMLImageElement, showCropGhost: boolean) {
   const { x, y, width, height } = layer.transform
   const extent = Math.max(...layer.size, width, height) + Math.abs(x) + Math.abs(y)
   // The rendered pixels stay at full opacity. Only the parts excluded by the frame or crop are ghosted.
@@ -114,9 +113,10 @@ function ghost(context: CanvasRenderingContext2D, layer: Layer, image: HTMLImage
   context.clip('evenodd')
   withArt(context, layer)
   context.globalAlpha = .35
-  drawImage(context, layer, image, false)
+  drawImage(context, layer, image, !showCropGhost)
   context.restore()
 
+  if (!showCropGhost) return
   context.save()
   context.beginPath()
   context.rect(0, 0, ...layer.size)
@@ -135,20 +135,20 @@ function guides(context: CanvasRenderingContext2D, layer: Layer, center: Pair, a
   const image = activeArt(layer)?.image
   context.save()
   placeLayer(context, layer, at, center)
-  if (image) ghost(context, layer, image)
+  if (image) ghost(context, layer, image, tool === 'crop')
   context.strokeStyle = '#E8BA827A'
   context.lineWidth = unit
   context.setLineDash([4 * unit, 4 * unit])
   context.strokeRect(0, 0, ...layer.size)
   withArt(context, layer)
-  const [x, y, w, h] = cropRect(layer, tool === 'crop')
+  const [x, y, w, h] = cropRect(layer, true)
   context.setLineDash([])
   context.strokeStyle = guideAccent
   context.strokeRect(x, y, w, h)
   const points = handlePoints(layer, tool, unit)
   if (tool === 'move') {
     context.beginPath()
-    context.moveTo(0, y)
+    context.moveTo(x + w / 2, y)
     context.lineTo(...points[8])
     context.stroke()
   }
@@ -225,13 +225,18 @@ export function measurePureBlack(profile: Profile, layers: Layer[], at: string):
 
 export function render(
   canvas: HTMLCanvasElement, profile: Profile, layers: Layer[], at: string, selected: Layer | undefined,
-  tool: EditTool, unit: number, frame = false,
+  tool: EditTool, origin: Pair, zoom: number, frame = false, dpr = 1,
 ) {
   const context = canvas.getContext('2d')!
   const [width, height] = profile.canvas
+  const ratio = zoom / 100
+  const unit = 100 / zoom
+  context.setTransform(1, 0, 0, 1, 0, 0)
   context.clearRect(0, 0, canvas.width, canvas.height)
   context.save()
-  context.translate(margin, margin)
+  context.setTransform(dpr, 0, 0, dpr, 0, 0)
+  context.translate(origin[0], origin[1])
+  context.scale(ratio, ratio)
   context.save()
   context.beginPath()
   context.roundRect(0, 0, width, height, frame ? 78 : 0)
@@ -276,7 +281,7 @@ export function hitLayer(point: Pair, center: Pair, layers: Layer[], at: string,
       point[1] >= style.y && point[1] < style.y + style.height) return clock
   if (current?.visible && !current.locked && !isWidget(current.id)) {
     const [x, y] = toArt(point, center, current, at)
-    const [left, top, w, h] = cropRect(current, false)
+    const [left, top, w, h] = cropRect(current, true)
     if (x >= left && y >= top && x < left + w && y < top + h) return current
   }
   return [...layers].reverse().find(layer => {

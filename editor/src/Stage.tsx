@@ -1,18 +1,18 @@
 import { Clock3, Download, Minus, Pause, Play, Plus } from 'lucide-react'
 import { Rulers } from './Rulers'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent } from 'react'
-import { drawComposition, handlePoints, hitLayer, margin, render, rotatePoint, toArt, type EditTool } from './canvas'
+import { drawComposition, handlePoints, hitLayer, render, rotatePoint, toArt, type EditTool } from './canvas'
 import { colonWidth, type DigitalStyle } from './digital'
 import { activeArt, clamp, handAngle, initialTime, isWidget, nextSecond, referenceTimes, slugForTitle,
   type Layer, type LayerId, type Pair, type Profile, type Rect, type Transform } from './model'
 
 type Drag = { kind: 'move' | 'rotate' | 'crop' | 'stretch'; layer: Layer; start: Pair; at: string; handle: number; pointer: number }
 
-function position(canvas: HTMLCanvasElement, event: PointerEvent<HTMLCanvasElement>): Pair {
+function position(canvas: HTMLCanvasElement, event: PointerEvent<HTMLCanvasElement>, origin: Pair, unit: number): Pair {
   const rect = canvas.getBoundingClientRect()
   return [
-    (event.clientX - rect.left) * canvas.width / rect.width - margin,
-    (event.clientY - rect.top) * canvas.height / rect.height - margin,
+    (event.clientX - rect.left - origin[0]) * unit,
+    (event.clientY - rect.top - origin[1]) * unit,
   ]
 }
 
@@ -50,21 +50,24 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
   const [manualZoom, setManualZoom] = useState<number>()
   const [moving, setMoving] = useState(false)
   const [width, height] = profile.canvas
-  const workWidth = width + margin * 2
-  const workHeight = height + margin * 2
   const zoom = manualZoom ?? fitZoom
   const unit = 100 / zoom
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
   const mode = activeArt(selected) ? tool : 'move'
+  const origin: Pair = [(viewport[0] - width / unit) / 2 + offset[0], (viewport[1] - height / unit) / 2 + offset[1]]
 
   useLayoutEffect(() => {
-    const viewport = surface.current
-    if (!viewport) return
+    const el = surface.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    setViewport([rect.width, rect.height])
+    setFitZoom(clamp(Math.floor(Math.min((rect.width - 100) / width, (rect.height - 250) / height) * 100), 25, 150))
     const observer = new ResizeObserver(([entry]) => {
       const box = entry.contentRect
       setViewport([box.width, box.height])
       setFitZoom(clamp(Math.floor(Math.min((box.width - 100) / width, (box.height - 250) / height) * 100), 25, 150))
     })
-    observer.observe(viewport)
+    observer.observe(el)
     return () => observer.disconnect()
   }, [width, height])
 
@@ -87,12 +90,14 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
   }, [fitZoom])
 
   useLayoutEffect(() => {
-    if (canvas.current) render(canvas.current, profile, layers, at, preview || selected.locked ? undefined : selected, mode, unit, frame)
-  }, [profile, layers, at, preview, selected, mode, unit, frame])
+    if (canvas.current && viewport[0] > 0 && viewport[1] > 0) {
+      render(canvas.current, profile, layers, at, preview || selected.locked ? undefined : selected, mode, origin, zoom, frame, dpr)
+    }
+  }, [profile, layers, at, preview, selected, mode, origin[0], origin[1], zoom, frame, dpr, viewport[0], viewport[1]])
 
   function start(event: PointerEvent<HTMLCanvasElement>) {
     if (blocked || pan || preview || event.button !== 0 || drag.current) return
-    const point = position(event.currentTarget, event)
+    const point = position(event.currentTarget, event, origin, unit)
     const canTransformSelected = selected.visible && !selected.locked && !isWidget(selected.id)
     const artPoint = toArt(point, profile.center, selected, at)
     const handle = canTransformSelected ? handlePoints(selected, mode, unit).findIndex(([x, y]) =>
@@ -120,7 +125,7 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
   function move(event: PointerEvent<HTMLCanvasElement>) {
     if (!drag.current || drag.current.pointer !== event.pointerId) return
     const { layer, at, start, kind, handle } = drag.current
-    const point = position(event.currentTarget, event)
+    const point = position(event.currentTarget, event, origin, unit)
     if (layer.digital) {
       const clock = layer.digital
       const [x, y] = snapped(clock.x + point[0] - start[0], clock.y + point[1] - start[1],
@@ -134,12 +139,15 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
     } else if (kind === 'stretch') {
       const [x, y] = toArt(point, profile.center, layer, at)
       const [sx, sy] = toArt(start, profile.center, layer, at)
+      const [cl, ct, cr, cb] = layer.transform.crop
+      const fx = Math.max(0.01, (100 - cl - cr) / 100)
+      const fy = Math.max(0.01, (100 - ct - cb) / 100)
       const signX = handle === 0 || handle === 3 || handle === 7 ? -1 : 1
       const signY = handle < 2 || handle === 4 ? -1 : 1
       let width = handle === 4 || handle === 6 ? layer.transform.width
-        : clamp(Math.round(layer.transform.width + 2 * (x - sx) * signX), 1, 8192)
+        : clamp(Math.round(layer.transform.width + 2 * (x - sx) * signX / fx), 1, 8192)
       let height = handle === 5 || handle === 7 ? layer.transform.height
-        : clamp(Math.round(layer.transform.height + 2 * (y - sy) * signY), 1, 8192)
+        : clamp(Math.round(layer.transform.height + 2 * (y - sy) * signY / fy), 1, 8192)
       if (handle < 4 && (event.shiftKey || mode === 'move')) {
         const rx = width / layer.transform.width
         const ry = height / layer.transform.height
@@ -209,7 +217,6 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
       .map(part => String(part).padStart(2, '0')).join(':'))
   }
 
-  const origin: Pair = [(viewport[0] - width / unit) / 2 + offset[0], (viewport[1] - height / unit) / 2 + offset[1]]
   const coords = selected.digital ?? selected.transform
 
   function snapshot() {
@@ -244,31 +251,28 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
         event.preventDefault()
         if (!preview && !selected.locked) onDrop(Array.from(event.dataTransfer.files))
       }}>
-      <div className="work-area" style={{ width: workWidth / unit, height: workHeight / unit,
-        left: origin[0] - margin / unit, top: origin[1] - margin / unit }}>
-        {frame && <div className="watch-outline" style={{ left: margin / unit, top: margin / unit,
-          width: width / unit, height: height / unit, borderRadius: 78 / unit, boxShadow:
-            '0 0 0 ' + 11 / unit + 'px #1d2027, 0 0 0 ' + 14 / unit + 'px #30343e, 0 16px 48px #000b' }} />}
-        <canvas width={workWidth} height={workHeight} ref={canvas} aria-label="Composición de la esfera" tabIndex={0}
-          className={preview ? 'preview' : moving ? 'moving' : mode === 'crop' ? 'cropping' : 'editable'}
-          onPointerDown={start} onPointerMove={move} onPointerUp={stop} onLostPointerCapture={stop} onPointerCancel={stop}
-          onDoubleClick={() => { if (!selected.locked && activeArt(selected) && !pan && !preview) setTool(mode === 'crop' ? 'move' : 'crop') }}
-          onKeyDown={event => {
-            const directions: Record<string, Pair> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
-            const direction = directions[event.key]
-            if (blocked || preview || selected.locked || !selected.visible || selected.id === 'data' || !direction) return
-            event.preventDefault()
-            const step = event.shiftKey ? 10 : 1
-            if (selected.digital) return moveClock(selected.digital, direction[0] * step, direction[1] * step)
-            const [dx, dy] = rotatePoint(direction, -handAngle(selected.id, at))
-            onEdit(selected.id, { x: clamp(selected.transform.x + Math.round(dx * step), -4096, 4096),
-              y: clamp(selected.transform.y + Math.round(dy * step), -4096, 4096) })
-          }} />
-        {moving && guides && <>
-          {snap[0] !== null && <i className="snap-x" style={{ left: (snap[0] + margin) / unit }} />}
-          {snap[1] !== null && <i className="snap-y" style={{ top: (snap[1] + margin) / unit }} />}
-        </>}
-      </div>
+      {frame && <div className="watch-outline" style={{ left: origin[0], top: origin[1],
+        width: width / unit, height: height / unit, borderRadius: 78 / unit, boxShadow:
+          '0 0 0 ' + 11 / unit + 'px #1d2027, 0 0 0 ' + 14 / unit + 'px #30343e, 0 16px 48px #000b' }} />}
+      <canvas width={Math.max(1, Math.round(viewport[0] * dpr))} height={Math.max(1, Math.round(viewport[1] * dpr))} ref={canvas} aria-label="Composición de la esfera" tabIndex={0}
+        className={'stage-canvas ' + (preview ? 'preview' : moving ? 'moving' : mode === 'crop' ? 'cropping' : 'editable')}
+        onPointerDown={start} onPointerMove={move} onPointerUp={stop} onLostPointerCapture={stop} onPointerCancel={stop}
+        onDoubleClick={() => { if (!selected.locked && activeArt(selected) && !pan && !preview) setTool(mode === 'crop' ? 'move' : 'crop') }}
+        onKeyDown={event => {
+          const directions: Record<string, Pair> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+          const direction = directions[event.key]
+          if (blocked || preview || selected.locked || !selected.visible || selected.id === 'data' || !direction) return
+          event.preventDefault()
+          const step = event.shiftKey ? 10 : 1
+          if (selected.digital) return moveClock(selected.digital, direction[0] * step, direction[1] * step)
+          const [dx, dy] = rotatePoint(direction, -handAngle(selected.id, at))
+          onEdit(selected.id, { x: clamp(selected.transform.x + Math.round(dx * step), -4096, 4096),
+            y: clamp(selected.transform.y + Math.round(dy * step), -4096, 4096) })
+        }} />
+      {moving && guides && <>
+        {snap[0] !== null && <i className="snap-x" style={{ left: origin[0] + snap[0] / unit }} />}
+        {snap[1] !== null && <i className="snap-y" style={{ top: origin[1] + snap[1] / unit }} />}
+      </>}
       {moving && cursor && <output className="live-badge" style={{ left: cursor[0] + 12, top: cursor[1] + 12 }}>
         {drag.current?.kind === 'rotate' ? selected.transform.rotation + '°' :
           drag.current?.kind === 'stretch' ? coords.width + ' × ' + coords.height : 'X ' + coords.x + ' · Y ' + coords.y}

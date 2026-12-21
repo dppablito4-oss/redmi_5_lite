@@ -81,14 +81,13 @@ summary { list-style:none; cursor:pointer; }
 .workspace { position:relative; isolation:isolate; min-width:0; overflow:hidden; container-type:inline-size; background-color:var(--background);
   background-image:linear-gradient(to right,#ffffff08 1px,transparent 1px),linear-gradient(to bottom,#ffffff08 1px,transparent 1px); background-size:20px 20px; }
 .stage-surface { position:absolute; inset:0; overflow:hidden; touch-action:none; }
-.work-area { position:absolute; }
-.work-area canvas { position:relative; width:100%; height:100%; display:block; outline:none; touch-action:none; }
+.stage-canvas { position:absolute; inset:0; width:100%; height:100%; display:block; outline:none; touch-action:none; }
 .editable { cursor:move; }
 .cropping { cursor:crosshair; }
 .moving { cursor:grabbing; }
 .panning, .panning canvas { cursor:grab; }
 .panning:active, .panning:active canvas { cursor:grabbing; }
-.watch-outline { position:absolute; background:#000; }
+.watch-outline { position:absolute; background:#000; pointer-events:none; }
 .watch-outline::after { content:""; position:absolute; right:-5.5%; top:31%; width:2%; height:13%; border-radius:0 7px 7px 0; background:linear-gradient(100deg,#454956,#17191e); }
 .rulers { position:absolute; inset:0; pointer-events:none; font:9px var(--mono); }
 .rulers svg, .rulers span { position:absolute; top:0; left:0; background:var(--panel); border:1px solid var(--line); }
