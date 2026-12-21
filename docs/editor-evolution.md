@@ -2,6 +2,8 @@
 
 ## 21 de diciembre de 2026 · Aplicación de escritorio
 
+La instalación completa marca los seis componentes y el acceso directo por defecto. Las dos herramientas opcionales de BIN se verifican y se descargan si faltan. La edición portable y la instalada permiten completar la instalación desde Ajustes de escritorio.
+
 La rama `experimental/desktop-pywebview` parte de `60436a0` e incluye Núcleo. La [guía de Windows](editor-desktop.md) explica el empaquetado local con PyInstaller e Inno Setup, las rutas instaladas y portables, la copia inicial de proyectos y el enlace a las herramientas de compilación. El frontend comparte el mismo código con el navegador. El cierre de la ventana espera el autoguardado y permite cancelar ante un conflicto.
 
 ## 21 de diciembre de 2026 · Esferas digitales

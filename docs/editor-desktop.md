@@ -25,6 +25,12 @@ El cierre espera a que termine la escritura del último campo y del índice de p
 
 ### Activar la compilación BIN
 
+El instalador abre **Completa (recomendada)** con las seis casillas marcadas, incluso al reinstalar después de una selección personalizada. El editor visual, el motor Python y las plantillas analógicas y digitales pertenecen al paquete base. EasyFace 4.51 y el validador BIN son opcionales. El acceso directo al escritorio también viene marcado y se puede desmarcar.
+
+Al instalar se reutiliza el conjunto vinculado si las tres huellas son correctas. Si falta, el instalador obtiene los componentes seleccionados desde los repositorios de [EasyFace 4.51](https://github.com/m0tral/EasyFace/releases/tag/v4.51) y [Xiaomi Watchface Toolkit](https://github.com/small2cats/xiaomi-watchface-toolkit/tree/305ef1dee1a98cd84f2471b4b378aff318636d15). Solo se extraen `Compiler.exe` y `DeviceInfo.db` del ZIP. El validador se descarga como `xiaomi_bin_fixer.py` desde la revisión fijada. El módulo `desktop/components.py` exige HTTPS, limita el tamaño y verifica el SHA-256 del ZIP y de cada archivo antes de guardarlo en `componentes`, dentro de los datos de cada edición.
+
+Para instalar sin red, desmarca ambas herramientas. Si una descarga falla, la aplicación sigue disponible. En la versión instalada y la portable, **Ajustes de escritorio → Instalar herramientas** reintenta las descargas pendientes y habilita BIN al verificar el conjunto. Desmarcar una opción omite su descarga y conserva las herramientas anteriores. El editor no busca actualizaciones al arrancar.
+
 PNG y FPRJ están disponibles desde el inicio. Los paquetes de distribución excluyen EasyFace, el toolkit externo y las rutas privadas del equipo. La [ficha de herramientas](toolchain-lock.md) detalla procedencia, versiones y hashes. No se ha confirmado permiso para redistribuir el ejecutable de EasyFace.
 
 En **Ajustes de escritorio → Vincular herramientas** selecciona el directorio que contiene ambas subcarpetas. Para una copia del repositorio ya preparada es `external`.
@@ -64,7 +70,7 @@ Los dos argumentos son independientes. La copia solo admite documentos e índice
 
 ### Arquitectura
 
-- `desktop/launcher.py` abre un [pywebview](https://pywebview.flowrl.com/api/) con el motor Edge Chromium. Inicia el servidor existente en `127.0.0.1` con un puerto asignado por Windows, mantiene la comprobación de Host y Origin y apaga el servidor al terminar. La ventana limita la navegación al editor local y sus descargas. El puente JavaScript solo consulta el estado, abre el directorio de datos o muestra un selector nativo de herramientas.
+- `desktop/launcher.py` abre un [pywebview](https://pywebview.flowrl.com/api/) con el motor Edge Chromium. Inicia el servidor existente en `127.0.0.1` con un puerto asignado por Windows, mantiene la comprobación de Host y Origin y apaga el servidor al terminar. La ventana limita la navegación al editor local y sus descargas. El puente JavaScript permite consultar el estado, abrir el directorio de datos, seleccionar una carpeta local o solicitar las dos herramientas fijadas.
 - `editor/src/DesktopSettings.tsx` se activa cuando existe el puente nativo. El navegador conserva sus controles habituales. El guardado sigue usando la cola, las revisiones y la escritura atómica de la aplicación web.
 - `desktop/build.py` reconstruye el frontend, genera un icono a partir de la geometría del favicon, congela el programa con [PyInstaller](https://pyinstaller.org/en/stable/runtime-information.html) en modo de carpeta y añade las licencias. El montaje usa un directorio temporal nuevo y rechaza ejecutables ajenos, configuraciones personales, bases de datos, registros y BIN. `desktop/setup.iss` instala el contenido común. Solo el ZIP recibe el marcador `portable.ini`.
 - Las dependencias de escritorio están fijadas en `desktop/requirements.txt`. El núcleo de las esferas conserva su independencia de pywebview, PyInstaller y Node.js.
@@ -94,9 +100,13 @@ Se usaron Windows x64, Python 3.12.10, pywebview 6.2.1, WebView2 159, PyInstalle
 
 La primera autoprueba podía detenerse al ocultar la ventana WebView2. La versión final mantiene activa una ventana transparente durante el ensayo. El cierre confirma el campo enfocado antes de guardar para evitar una segunda escritura pendiente. La autoprueba comprueba el valor de la coordenada en disco tras finalizar el proceso.
 
+### Actualización de componentes
+
+Se probó primero una instalación personalizada sin herramientas y después una reinstalación sin parámetros de selección. El registro de Inno Setup confirmó `editor,motor,analog,digital,easyface,validador` y `desktopicon`. Se descargaron y verificaron los tres archivos en una carpeta de datos aislada. La edición instalada y la portable compiladas con esta actualización alcanzaron `VALIDATION_OK`. En una sesión independiente de WebView2 se pulsó **Instalar herramientas** y se comprobó que la exportación BIN funcionaba sin reiniciar el editor. Pytest registró 71 pruebas aprobadas y una omitida para Wine.
+
 Las huellas corresponden a esta compilación local de la versión 0.1.0. Cada nueva ejecución del empaquetador genera su propio `SHA256SUMS.txt`.
 
 | Archivo | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `installer.exe` | 18 480 729 | `cd2fabe595f246ec9c9f1359949b0e7958f49adcc123e6765165ee3ad455badc` |
-| `Esfera-Studio-Portable.zip` | 21 971 686 | `a68e9caefb1564267ca58b7a36fe093dbccde51081b76aade37b0ada571c289a` |
+| `installer.exe` | 18 482 258 | `bfb0e9a0fde556b73888a5ae360f761092c2d2f770826eb397ecfba3f283685f` |
+| `Esfera-Studio-Portable.zip` | 21 976 000 | `72fa12978be2c31ff6d405916fa167b4a02a63d699c5cb43f6bd55c73a960e60` |

@@ -26,18 +26,25 @@ class Storage:
     def settings(self):
         return self.root / "herramientas.json"
 
+    @property
+    def components(self):
+        return self.root / "componentes"
+
     def compiler(self, tools: Path) -> CompilerConfig:
         return CompilerConfig(compiler_dir=tools / "easyface-4.51",
                               toolkit_dir=tools / "xiaomi-watchface-toolkit", builds_dir=self.builds)
 
     def configured_tools(self) -> Path:
+        linked = self.root / "external"
         try:
             value = json.loads(self.settings.read_text(encoding="utf-8"))["external"]
             if isinstance(value, str) and Path(value).is_absolute():
-                return Path(value)
+                linked = Path(value)
         except (FileNotFoundError, KeyError, ValueError, TypeError):
             pass
-        return self.root / "external"
+        if self.components.is_dir() and not compiler_status(self.compiler(linked))["available"]:
+            return self.components
+        return linked
 
     def link_tools(self, tools: Path) -> CompilerConfig:
         tools = tools.resolve()

@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import threading
 
+from desktop.components import FILES, install_components
 from desktop.storage import Storage, storage_for
 from watchfaces.editor import EditorServer, compiler_status
 
@@ -13,7 +14,7 @@ TITLE = "Esfera Studio"
 
 
 class DesktopApi:
-    """Only expose fixed folders and a user-driven directory picker to the page."""
+    """Expose only fixed components, data folder and a user-driven directory picker."""
 
     def __init__(self, storage, server):
         self._storage = storage
@@ -26,6 +27,10 @@ class DesktopApi:
 
     def open_data(self):
         os.startfile(self._storage.root)
+
+    def install_tools(self):
+        self._server.compiler = install_components(self._storage, FILES)
+        return self.info()
 
     def choose_tools(self):
         from webview import FileDialog
@@ -147,6 +152,7 @@ def main():
     dist = Path(sys._MEIPASS) / "editor" if frozen else base / "editor" / "dist"
     data = storage_for(base, Path(os.environ["LOCALAPPDATA"]))
     check = "--autoprueba" in sys.argv
+    installing = sys.argv[1:2] == ["--componentes"]
     try:
         data.root.mkdir(parents=True, exist_ok=True)
         if sys.stderr is None:
@@ -159,10 +165,13 @@ def main():
                 msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
             except OSError as error:
                 raise RuntimeError("Este espacio de Esfera Studio ya está abierto.") from error
-            run(data, dist, check)
+            if installing:
+                install_components(data, sys.argv[2:])
+            else:
+                run(data, dist, check)
     except Exception as error:
         logging.exception("Error al iniciar Esfera Studio")
-        if not check:
+        if not check and not installing:
             ctypes.windll.user32.MessageBoxW(None, f"{error}\n\nDatos: {data.root}", TITLE, 0x10)
         return 1
     return 0

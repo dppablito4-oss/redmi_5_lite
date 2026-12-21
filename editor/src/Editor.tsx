@@ -296,7 +296,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
 
   useEffect(() => {
     window.esferaClose = async () => {
-      if (busy.current || dialog.current?.querySelector('fieldset:disabled')) {
+      if (busy.current || dialog.current?.querySelector('fieldset:disabled') ||
+          document.querySelector('.desktop-settings[aria-busy="true"]')) {
         setNotice({ text: 'Espera a que termine la operación antes de cerrar.', error: true })
         return 'busy'
       }

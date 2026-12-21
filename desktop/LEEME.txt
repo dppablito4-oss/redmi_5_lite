@@ -10,13 +10,16 @@ copia Datos a la carpeta de la versión nueva. Guarda otra copia de tus proyecto
 con Guardar. Abre esos archivos .esfera.json desde cualquiera de las dos ediciones.
 
 Usa Ajustes de escritorio para abrir la carpeta de datos y vincular herramientas.
-La exportación PNG y FPRJ funciona directamente. Para activar BIN selecciona una
-carpeta local que contenga estos archivos de las versiones verificadas:
+El instalador marca todos los componentes por defecto. Para BIN reutiliza las
+herramientas verificadas o descarga las seleccionadas desde GitHub si faltan.
+Puedes desmarcar ambas descargas y trabajar con PNG y FPRJ sin conexión.
+Para completar la instalación o usar la portable, abre Ajustes de escritorio y
+pulsa Instalar herramientas. También puedes vincular una carpeta local con:
   easyface-4.51\Compiler.exe
   easyface-4.51\DeviceInfo.db
   xiaomi-watchface-toolkit\xiaomi_bin_fixer.py
 
-EasyFace y el toolkit se suministran por separado. El programa no descarga nada.
+Los componentes descargados se verifican por SHA-256 y se guardan en componentes.
 VALIDATION_OK es una prueba de escritorio. La instalación y la prueba física en
 el Redmi Watch 5 Lite corresponden al propietario.
 
