@@ -69,11 +69,26 @@ def test_wrong_pivot_is_rejected(project):
         validate_project(project)
 
 
-def test_unpainted_pivot_is_rejected(project):
+def test_hollow_ring_pivot_is_accepted(project):
     images = project.parent / "images"
     hour = read_png(images / "hour.png")
-    hour.putpixel(HANDS[0].pivot, (0, 0, 0, 0))
+    px, py = HANDS[0].pivot
+    for dy in range(-1, 2):
+        for dx in range(-1, 2):
+            hour.putpixel((px + dx, py + dy), (0, 0, 0, 0))
     hour.save(images / "hour.png")
+    validate_assets(images)
+
+
+def test_off_axis_pivot_is_rejected(project):
+    from PIL import Image
+
+    images = project.parent / "images"
+    hour = read_png(images / "hour.png")
+    shifted = Image.new("RGBA", hour.size, (0, 0, 0, 0))
+    for y in range(5, 60):
+        shifted.putpixel((HANDS[0].pivot[0], y), (255, 255, 255, 255))
+    shifted.save(images / "hour.png")
     with pytest.raises(ValueError, match="pivote"):
         validate_assets(images)
 

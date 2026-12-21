@@ -45,12 +45,20 @@ def validate_assets(directory: Path, *, native: bool = False, complications: boo
         image = check_png(directory / hand.filename, hand.size, transparent=True)
         if native and image.getcolors(maxcolors=256) is None:
             raise ValueError(f"{hand.filename}: los recursos nativos admiten hasta 256 colores RGBA")
-        x, y = hand.pivot
-        if not (0 <= x < image.width and 0 <= y < image.height and image.getpixel((x, y))[3] == 255):
-            raise ValueError(f"{hand.filename}: pivote fuera de la manecilla")
         left, top, right, bottom = image.getchannel("A").getbbox()
+        x, y = hand.pivot
+        if not (0 <= x < image.width and 0 <= y < image.height and left <= x < right and top <= y < bottom):
+            raise ValueError(f"{hand.filename}: pivote fuera de la manecilla")
         if hypot(max(x - left, right - x), max(y - top, bottom - y)) + 2 >= max_radius:
-            raise ValueError(f"{hand.filename}: posible recorte al girar")
+            alpha = image.getchannel("A")
+            farthest = max(
+                hypot(px - x, py - y)
+                for py in range(top, bottom)
+                for px in range(left, right)
+                if alpha.getpixel((px, py)) > 0
+            )
+            if farthest + 2 >= max_radius:
+                raise ValueError(f"{hand.filename}: posible recorte al girar")
 
 
 def validate_previews(directory: Path, *, native: bool = False, complications: bool = False,
