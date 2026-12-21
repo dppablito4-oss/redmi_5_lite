@@ -83,13 +83,35 @@ def test_native_project_binds_date_and_activity(tmp_path, data_above_hands):
 def test_decode_palette_strips_rejects_zero_dimensions():
     body = (
         struct.pack("<II", 0, 0)
-        + struct.pack(">I4sHHHH", 24, PALETTE_STRIPS, 0, 0, 1, 0)
+        + struct.pack(">I4sHH", 24, PALETTE_STRIPS, 0, 0)
+        + struct.pack("<BHB", 0, 1, 0)
         + b"\x00\x00\x00\xff"
         + struct.pack(">HH", 0, 0)
     )
     resource = IMAGE_HEADER.pack(COMPRESSED, 0, 0, len(body)) + body
     with pytest.raises(ValueError, match="Cabecera"):
         decode_palette_strips(resource, None)
+
+
+def test_palette_strips_256_colors_header_matches_easyface_and_rejects_corrupt_be():
+    from watchfaces.native import encode_palette_strips
+
+    image = Image.new("RGBA", (16, 16))
+    for i in range(256):
+        image.putpixel((i % 16, i // 16), (i, (i * 3) % 256, (i * 7) % 256, 255))
+
+    fake_toolkit = SimpleNamespace(
+        _png_filter_rows=lambda rows, _w, _h, bpp=1: rows,
+        _encode_dyn_deflate_chunks=lambda chunks, _lm, _dm, ensure_hdr_pad=True: (b"\x00\x00\x00\x00", [b"\x00\x00\x00\x00" for _ in chunks]),
+    )
+    encoded = encode_palette_strips(image, fake_toolkit)
+    # EasyFace 4.51 writes 256 palette colors at body[20:24] (resource[32:36]) as <BHB: 00 00 01 00.
+    assert encoded[32:36] == b"\x00\x00\x01\x00"
+
+    corrupt = bytearray(encoded)
+    corrupt[32:36] = b"\x01\x00\x00\x00"
+    with pytest.raises(ValueError, match="Cabecera"):
+        decode_palette_strips(bytes(corrupt), fake_toolkit)
 
 
 def test_replace_blocks_updates_offsets_and_sizes():

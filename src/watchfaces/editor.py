@@ -287,7 +287,7 @@ def prepare_native_project(
         if panels is not None:
             background.alpha_composite(panels)
         glyphs = read_glyphs(payload)
-    background = quantize_rgba(background, 256)
+    background = quantize_rgba(background, 255)
 
     native_images: dict[str, Image.Image] = {"background.png": background}
     sizes = dict(geometry.images)
@@ -295,7 +295,7 @@ def prepare_native_project(
         if layer.key in required:
             filename = f"{layer.key}.png"
             image = fit_sprite(layers[layer.key], sizes[filename], layer.label)
-            native_images[filename] = quantize_rgba(image, 256)
+            native_images[filename] = quantize_rgba(image, 255 if layer.key == "center" else 256)
     native_images.update(glyphs)
     return face_id, title, wide, complications, data_above_hands, native_images
 

@@ -75,9 +75,11 @@ def encode_palette_strips(image: Image.Image, toolkit) -> bytes:
     for strip in strips:
         offsets.extend(struct.pack(">I", position))
         position += len(strip)
-    body = (struct.pack("<II", len(indices), 0) + struct.pack(">I4sHHHH", position, PALETTE_STRIPS,
-            width, height, len(palette) // 4, 0) + palette + struct.pack(">HH", strip_height, len(strips)) +
-            offsets + tree + b"".join(strips))
+    body = (struct.pack("<II", len(indices), 0)
+            + struct.pack(">I4sHH", position, PALETTE_STRIPS, width, height)
+            + struct.pack("<BHB", 0, len(palette) // 4, 0)
+            + palette + struct.pack(">HH", strip_height, len(strips))
+            + offsets + tree + b"".join(strips))
     body += bytes(-len(body) % 4)
     return IMAGE_HEADER.pack(COMPRESSED, width, height, len(body)) + body
 
@@ -86,8 +88,9 @@ def decode_palette_strips(resource: bytes, toolkit) -> Image.Image:
     kind, width, height, size = IMAGE_HEADER.unpack_from(resource)
     body = resource[IMAGE_HEADER.size:]
     length, reserved = struct.unpack_from("<II", body)
-    end, codec, w, h, colors, flags = struct.unpack_from(">I4sHHHH", body, 8)
-    if (kind != COMPRESSED or size != len(body) or codec != PALETTE_STRIPS or reserved or flags
+    end, codec, w, h = struct.unpack_from(">I4sHH", body, 8)
+    pad0, colors, pad1 = struct.unpack_from("<BHB", body, 20)
+    if (kind != COMPRESSED or size != len(body) or codec != PALETTE_STRIPS or reserved or pad0 or pad1
             or width == 0 or height == 0 or (w, h) != (width, height) or length != width * height
             or not 1 <= colors <= 256 or not 0 <= len(body) - (8 + end) <= 3):
         raise ValueError("Cabecera de imagen comprimida indexada incorrecta")
