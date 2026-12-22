@@ -175,30 +175,3 @@ def write_saved_project(projects_dir: Path, project_id: str, raw: bytes, expecte
         projects_dir.mkdir(parents=True, exist_ok=True)
         _write_atomic(path, raw)
     return {"ok": True, "id": project_id}, _revision(raw)
-
-
-def delete_saved_project(projects_dir: Path, project_id: str) -> dict:
-    if not valid_project_id(project_id):
-        raise ValueError("ID de proyecto inválido.")
-    with _WORKSPACE_LOCK:
-        base = projects_dir.resolve()
-        path = (base / f"{project_id}.esfera.json").resolve()
-        if not path.is_relative_to(base):
-            raise ValueError("ID de proyecto inválido.")
-        path.unlink(missing_ok=True)
-        index_path = base / "workspace.json"
-        if index_path.is_file():
-            try:
-                index = json.loads(index_path.read_text(encoding="utf-8"))
-            except (OSError, UnicodeError, json.JSONDecodeError):
-                index = None
-            if isinstance(index, dict) and isinstance(index.get("tabs"), list):
-                tabs = [item for item in index["tabs"] if isinstance(item, dict) and item.get("id") != project_id]
-                active_id = index.get("activeId")
-                if active_id == project_id:
-                    active_id = next((tab.get("id") for tab in tabs if not tab.get("closed")), None)
-                _write_atomic(
-                    index_path,
-                    json.dumps({"activeId": active_id, "tabs": tabs}, ensure_ascii=False).encode("utf-8"),
-                )
-    return {"ok": True, "id": project_id}

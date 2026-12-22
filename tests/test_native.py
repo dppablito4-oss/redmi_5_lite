@@ -194,3 +194,24 @@ def test_fix_command_warns_about_legacy_bin(tmp_path, monkeypatch, capsys):
     assert output.out.strip() == f"LEGACY_REFERENCE_OK {candidate}"
     assert "No instalar" in output.err
     assert "reiniciaron el reloj" in output.err
+
+
+def test_cli_verify_native_includes_device_tested_false(tmp_path, monkeypatch, capsys):
+    import json
+
+    images = tmp_path / "images"
+    make_assets(images, native=True)
+    write_previews(images, tmp_path / "previews", native=True)
+    project = write_project(tmp_path, NATIVE_ID, native=True)
+    fake_bin = tmp_path / "native.bin"
+    fake_bin.write_bytes(b"NATIVE_BIN")
+
+    monkeypatch.setattr(cli, "load_toolkit", lambda _dir: object())
+    monkeypatch.setattr(cli, "verify_native", lambda *_a, **_kw: None)
+    monkeypatch.setattr("sys.argv", [
+        "watchfaces", "verify", str(fake_bin), str(project), "--toolkit", str(tmp_path),
+    ])
+    cli.main()
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "VALIDATION_OK"
+    assert report["device_tested"] is False

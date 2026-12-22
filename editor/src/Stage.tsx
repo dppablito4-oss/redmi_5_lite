@@ -5,6 +5,7 @@ import { drawComposition, handlePoints, hitLayer, render, rotatePoint, toArt, ty
 import { colonWidth, type DigitalStyle } from './digital'
 import { activeArt, clamp, handAngle, initialTime, isWidget, nextSecond, referenceTimes, slugForTitle,
   type Layer, type LayerId, type Pair, type Profile, type Rect, type Transform } from './model'
+import { normalizeRotation } from './tabs'
 
 type Drag = { kind: 'move' | 'rotate' | 'crop' | 'stretch'; layer: Layer; start: Pair; at: string; handle: number; pointer: number }
 
@@ -16,7 +17,7 @@ function position(canvas: HTMLCanvasElement, event: PointerEvent<HTMLCanvasEleme
   ]
 }
 
-function dragCrop(layer: Layer, corner: number, [x, y]: Pair): Rect {
+export function dragCrop(layer: Layer, corner: number, [x, y]: Pair): Rect {
   const { crop, width, height } = layer.transform
   const result: Rect = [...crop]
   const left = corner === 0 || corner === 3 || corner === 7
@@ -165,7 +166,7 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
       const degrees = layer.transform.rotation + (Math.atan2(y, x) - Math.atan2(sy, sx)) * 180 / Math.PI
       const step = event.shiftKey ? 15 : 1
       const rotation = Math.round(degrees / step) * step
-      onEdit(layer.id, { rotation: ((rotation + 540) % 360) - 180 })
+      onEdit(layer.id, { rotation: normalizeRotation(rotation) })
     } else {
       const [dx, dy] = rotatePoint([point[0] - start[0], point[1] - start[1]], -handAngle(layer.id, at))
       const t = layer.transform
@@ -224,10 +225,15 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
     clean.width = width
     clean.height = height
     drawComposition(clean.getContext('2d')!, profile, layers, at)
-    const link = document.createElement('a')
-    link.download = slugForTitle(title) + '.png'
-    link.href = clean.toDataURL()
-    link.click()
+    clean.toBlob(blob => {
+      if (!blob) return
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.download = slugForTitle(title) + '.png'
+      link.href = url
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }, 'image/png')
   }
 
   return <main className={preview ? 'workspace is-preview' : 'workspace'} aria-label="Editor de esfera">

@@ -13,7 +13,7 @@ from .binary import ID_FIELD, TITLE_FIELD, TOOLKIT_SHA256, inspect_layout, load_
 from .build import check_compiler_tools, compile_face, sha256
 from .complications import LISTS, SOURCES, data_over_hands, has_complications
 from .digital import CLOCK_SOURCES, THUMBNAIL_COLORS, digital_thumbnail, is_digital_project, validate_digital_project
-from .preview import PREVIEW_TIMES, write_previews
+from .preview import PREVIEW_TIMES, render, write_previews
 from .project import NATIVE_TITLE, project_xml, uses_wide_hands, write_project
 from .validate import validate_previews, validate_project
 
@@ -221,15 +221,37 @@ def verify_native(data: bytes, project: Path, face_id: str, toolkit):
     return desc
 
 
+def select_thumbnail_colors(
+    source_dir: Path,
+    toolkit,
+    *,
+    wide_hands: bool = False,
+    complications: bool = False,
+    data_above_hands: bool = False,
+    candidates: tuple[int, ...] = (256, 128, 64, 32, 16, 8, 4, 2),
+) -> int:
+    """Pick the largest thumbnail palette size that fits EasyFace's 65,536-byte selector limit."""
+    base = render(
+        source_dir, PREVIEW_TIMES[-1], native=True,
+        complications=complications, data_above_hands=data_above_hands, wide_hands=wide_hands,
+    ).resize(THUMBNAIL, Image.Resampling.LANCZOS).convert("RGB")
+    for colors in candidates:
+        quantized = base.quantize(colors=colors).convert("RGBA")
+        encoded = toolkit._pad4_block(toolkit.encode_4c18_block(quantized))
+        if IMAGE_HEADER.size + len(encoded) <= 65536:
+            return colors
+    raise ValueError("La miniatura no cabe en el límite del selector.")
+
+
 def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
                  wine: Path | None = None, launcher: Path | None = None, *,
                  source_images: Path | None = None, title: str | None = None,
-                 thumbnail_colors: int = 256, complications: bool = False,
+                 thumbnail_colors: int | None = None, complications: bool = False,
                  data_above_hands: bool = False, wide_hands: bool = False,
                  digital_project: Path | None = None) -> Path:
     if digital_project is not None:
         return build_digital(compiler, toolkit_dir, output, face_id, digital_project, wine, launcher)
-    if not 1 <= thumbnail_colors <= 256:
+    if thumbnail_colors is not None and not 1 <= thumbnail_colors <= 256:
         raise ValueError("La miniatura admite entre 1 y 256 colores")
     project_xml(face_id, native=True, title=title, complications=complications,
                 data_above_hands=data_above_hands, wide_hands=wide_hands)
@@ -258,8 +280,16 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
             shutil.copyfile(source_images / name, images / name)
     write_previews(images, project_dir / "previews", native=True, complications=complications,
                    data_above_hands=data_above_hands, wide_hands=wide_hands)
+    resolved_colors = (
+        select_thumbnail_colors(
+            images, toolkit, wide_hands=wide_hands,
+            complications=complications, data_above_hands=data_above_hands,
+        )
+        if thumbnail_colors is None
+        else thumbnail_colors
+    )
     project = write_project(project_dir, face_id, native=True, title=title,
-                            thumbnail_colors=thumbnail_colors, complications=complications,
+                            thumbnail_colors=resolved_colors, complications=complications,
                             data_above_hands=data_above_hands, wide_hands=wide_hands)
     validate_previews(project_dir, native=True, complications=complications,
                       data_above_hands=data_above_hands, wide_hands=wide_hands)

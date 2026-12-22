@@ -101,7 +101,7 @@ export function VisualControls({ layer, edit, tool, setTool }: {
         <NumberField label="Alto del arte" value={t.height} min={1} max={8192}
           onChange={h => resize(linked ? t.width * h / t.height : t.width, h)} />
         <NumberField label="Opacidad de la capa" unit="%" value={t.opacity ?? 100} min={0} max={100} onChange={opacity => edit({ opacity })} />
-        <NumberField label="Rotación exacta" unit="°" value={t.rotation} min={-360} max={360} onChange={rotation => edit({ rotation })} />
+        <NumberField label="Rotación exacta" unit="°" value={t.rotation} min={-180} max={180} onChange={rotation => edit({ rotation })} />
         {image && ['Izquierda', 'Arriba', 'Derecha', 'Abajo'].map((label, index) =>
           <NumberField key={label} label={label} unit="%" value={t.crop[index]} min={0} max={99 - t.crop[(index + 2) % 4]}
             onChange={v => { const crop: Transform['crop'] = [...t.crop]; crop[index] = v; edit({ crop }) }} />)}

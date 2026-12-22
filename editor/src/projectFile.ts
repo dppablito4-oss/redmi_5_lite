@@ -169,7 +169,7 @@ function validDial(value: unknown, fallback: DialStyle): boolean {
     validOverrides(numbering, 'hours') && validOverrides(indexes, 'items')
 }
 
-function readProject(raw: string, baseLayers: Layer[], canvas: Pair): ProjectFile {
+export function readProject(raw: string, baseLayers: Layer[], canvas: Pair): ProjectFile {
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
@@ -245,7 +245,7 @@ export async function parseProject(
   if (Array.isArray(parsed.fonts)) {
     for (const font of parsed.fonts) {
       if (!font?.family || !font?.label || !font?.data) continue
-      const face = new FontFace(font.family, base64ToBytes(font.data), { weight: '600' })
+      const face = new FontFace(font.family, base64ToBytes(font.data), { weight: '100 900' })
       document.fonts.add(await face.load())
       if (!nextFonts.some(item => item.family === font.family)) {
         nextFonts.push({ family: font.family, label: font.label, data: font.data })

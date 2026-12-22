@@ -563,20 +563,13 @@ def test_workspace_http_round_trip_and_security(tmp_path):
             assert req("GET", "/api/projects/../secret")[0] in (400, 404)
             assert req("GET", "/api/projects/BAD_ID")[0] == 400
             assert req("POST", "/api/projects/BAD_ID", project_body)[0] == 400
-            assert req("DELETE", "/api/projects/BAD_ID")[0] == 400
 
             # Reject foreign Host/Origin
             assert req("GET", "/api/projects", Host="evil.example")[0] == 403
             assert req("POST", "/api/projects/tab-1", project_body, Origin="http://evil.example")[0] == 403
-            assert req("DELETE", "/api/projects/tab-1", Origin="http://evil.example")[0] == 403
 
-            # Delete project and confirm 404
-            assert req("DELETE", "/api/projects/tab-1")[0] == 200
-            assert req("GET", "/api/projects/tab-1")[0] == 404
-            assert req("POST", "/api/projects/tab-1", changed, **{"If-Match": updated_revision})[0] == 409
-            code, data, _ = req("GET", "/api/projects")
-            assert code == 200
-            assert json.loads(data) == {"activeId": None, "tabs": []}
+            # DELETE endpoint is intentionally removed (unused by UI).
+            assert req("DELETE", "/api/projects/tab-1")[0] == 501
         finally:
             server.shutdown()
 
@@ -672,18 +665,17 @@ def test_reserved_workspace_id_and_http_error_handling(tmp_path, monkeypatch):
             assert code == 200
             assert json.loads(data) == {"activeId": None, "tabs": []}
             assert req("GET", "/api/projects/workspace")[0] == 400
-            assert req("DELETE", "/api/projects/workspace")[0] == 400
             assert req("GET", "/api/projects", **{"Sec-Fetch-Site": "cross-site"})[0] == 403
 
             code, data = req("POST", "/api/export", b"\xff")
             assert code == 422
             assert json.loads(data)["error"] == "La exportación no contiene un JSON válido."
 
-            def fail_delete(*_args):
+            def fail_list(*_args):
                 raise PermissionError("locked")
 
-            monkeypatch.setattr(editor_module, "delete_saved_project", fail_delete)
-            code, data = req("DELETE", "/api/projects/tab-1")
+            monkeypatch.setattr(editor_module, "list_workspace", fail_list)
+            code, data = req("GET", "/api/projects")
             assert code == 500
             assert "error" in json.loads(data)
         finally:
@@ -744,3 +736,92 @@ def test_export_preserves_non_black_background_corners_and_center(tmp_path):
         rgba = bg.convert("RGBA")
         for point in ((0, 0), (409, 0), (0, 501), (409, 501), (205, 251)):
             assert rgba.getpixel(point) == color
+
+
+def test_thin_antialiased_hand_and_opaque_cap_export_cleanly(tmp_path):
+    images = example_images()
+    thin = Image.new("RGBA", images["second"].size, (0, 0, 0, 0))
+    for y in range(100, 260):
+        thin.putpixel((22, y), (255, 100, 50, 240))
+        thin.putpixel((21, y), (255, 100, 50, 120))
+        thin.putpixel((23, y), (255, 100, 50, 120))
+    images["second"] = thin
+    images["center"] = Image.new("RGBA", images["center"].size, (40, 80, 120, 255))
+    payload = {
+        "mode": "project",
+        "layers": {key: encoded(image) for key, image in images.items()},
+        "title": "ThinAndCap",
+        "faceId": "746000012",
+    }
+    with zipfile.ZipFile(io.BytesIO(export(payload))) as archive:
+        archive.extractall(tmp_path)
+    assert validate_project(tmp_path / "analog-smoke.fprj") == "746000012"
+    validate_previews(tmp_path, native=True)
+
+
+def test_flattened_analog_bin_payload_and_export_limit(tmp_path, monkeypatch):
+    from watchfaces import editor as editor_module
+
+    seen = {}
+
+    def fake_build_native(compiler_dir, toolkit_dir, output, face_id, wine=None, launcher=None, *,
+                          source_images=None, **kwargs):
+        seen["files"] = sorted(p.name for p in source_images.glob("*.png"))
+        output.mkdir(parents=True, exist_ok=False)
+        bin_path = output / "analog-smoke-native.bin"
+        bin_path.write_bytes(b"FLAT_BIN")
+        return bin_path
+
+    monkeypatch.setattr(editor_module, "compiler_status", lambda _cfg: {"available": True})
+    monkeypatch.setattr(editor_module, "build_native", fake_build_native)
+
+    images = example_images()
+    flattened = {key: encoded(images[key]) for key in ("background", "hour", "minute", "second", "center")}
+    data, media_type, headers = export_artifact(
+        {
+            "mode": "bin",
+            "geometry": "standard",
+            "decorationOrder": ["background"],
+            "title": "Flat",
+            "faceId": "746000013",
+            "layers": flattened,
+            "hidden": [],
+        },
+        CompilerConfig(compiler_dir=tmp_path, toolkit_dir=tmp_path, builds_dir=tmp_path / "builds"),
+    )
+    assert data == b"FLAT_BIN"
+    assert media_type == "application/octet-stream"
+    assert headers["X-Watchface-Status"] == "VALIDATION_OK"
+    assert seen["files"] == ["background.png", "center.png", "hour.png", "minute.png", "second.png"]
+
+
+def test_choose_thumbnail_colors_steps_below_16_and_raises_when_too_large(tmp_path, monkeypatch):
+    from watchfaces import editor as editor_module
+
+    source = tmp_path / "images"
+    source.mkdir()
+    for key, image in example_images().items():
+        if key in ("background", "hour", "minute", "second", "center"):
+            image.save(source / f"{key}.png")
+
+    class StepTo4Toolkit:
+        def encode_4c18_block(self, image):
+            count = len(image.getcolors(maxcolors=256) or [])
+            return b"\x00" * (70000 if count > 4 else 10000)
+
+        def _pad4_block(self, data):
+            return data
+
+    monkeypatch.setattr(editor_module, "load_toolkit", lambda _dir: StepTo4Toolkit())
+    assert editor_module.choose_thumbnail_colors(source, tmp_path) == 4
+
+    class AlwaysTooBigToolkit:
+        def encode_4c18_block(self, _image):
+            return b"\x00" * 70000
+
+        def _pad4_block(self, data):
+            return data
+
+    monkeypatch.setattr(editor_module, "load_toolkit", lambda _dir: AlwaysTooBigToolkit())
+    with pytest.raises(ValueError, match="miniatura"):
+        editor_module.choose_thumbnail_colors(source, tmp_path)

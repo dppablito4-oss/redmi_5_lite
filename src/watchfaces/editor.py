@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .assets import BLACK, CANVAS, CENTER, NATIVE_GEOMETRY, THUMBNAIL, WIDE_GEOMETRY, face_geometry, quantize_rgba
+from .assets import BLACK, CANVAS, CENTER, NATIVE_GEOMETRY, WIDE_GEOMETRY, face_geometry, quantize_rgba
 from .binary import TOOLKIT_SHA256, load_toolkit
 from .build import check_compiler_tools, sha256
 from .complications import (
@@ -41,15 +41,14 @@ from .editor_assets import LAYERS, example_images
 from .editor_workspace import (
     MAX_PROJECT_SAVE,
     RevisionConflict,
-    delete_saved_project,
     list_workspace,
     read_saved_project,
     save_workspace,
     valid_project_id,
     write_saved_project,
 )
-from .native import build_native
-from .preview import PREVIEW_TIMES, render, write_previews
+from .native import build_native, select_thumbnail_colors
+from .preview import write_previews
 from .project import project_xml, write_project
 from .validate import validate_previews, validate_project
 
@@ -168,8 +167,8 @@ def read_layers(payload: dict) -> dict[str, Image.Image]:
                 images[key] = image.convert("RGBA")
                 images[key].info.clear()
         for layer in LAYERS:
-            # Exports from the original editor did not include an independent tick layer.
-            if layer.key == "ticks" and layer.key not in encoded:
+            # Decorative layers may be omitted when flattened for BIN export or from older exports.
+            if layer.key in ("ticks", "numbers", "letters") and layer.key not in encoded:
                 continue
             raw = base64.b64decode(encoded[layer.key], validate=True)
             with Image.open(io.BytesIO(raw), formats=("PNG",)) as image:
@@ -199,6 +198,16 @@ def fit_sprite(image: Image.Image, size: tuple[int, int], label: str) -> Image.I
     return image.crop((left, top, right, bottom))
 
 
+def _stretch_alpha_peak(image: Image.Image) -> Image.Image:
+    """Scale quantized anti-aliased peak alpha up to 255 while keeping fully transparent pixels at 0."""
+    alpha = image.getchannel("A")
+    _, max_a = alpha.getextrema()
+    if 0 < max_a < 255:
+        scale = 255 / max_a
+        image.putalpha(alpha.point([0 if v == 0 else min(255, round(v * scale)) for v in range(256)]))
+    return image
+
+
 def read_glyphs(payload: dict) -> dict[str, Image.Image]:
     encoded = payload.get("glyphs")
     if not isinstance(encoded, dict):
@@ -214,15 +223,11 @@ def read_glyphs(payload: dict) -> dict[str, Image.Image]:
                 rgba = image.convert("RGBA")
             rgba.info.clear()
             quantized = quantize_rgba(rgba, 32)
-            # FASTOCTREE can round anti-aliased glyph peak alpha to ~246-247; stretch it to 255 for validate_assets.
-            alpha = quantized.getchannel("A")
-            min_a, max_a = alpha.getextrema()
-            if 0 < max_a < 255:
-                scale = 255 / max_a
-                quantized.putalpha(alpha.point([0 if v == 0 else min(255, round(v * scale)) for v in range(256)]))
-            elif min_a == max_a == 255:
+            min_a, _ = quantized.getchannel("A").getextrema()
+            if min_a == 255:
                 raise ValueError(f"{name}: el glifo debe tener fondo transparente.")
-            glyphs[name] = quantized
+            # FASTOCTREE can round anti-aliased glyph peak alpha to ~246-247; stretch it to 255 for validate_assets.
+            glyphs[name] = _stretch_alpha_peak(quantized)
     except (KeyError, TypeError, binascii.Error, OSError, Image.DecompressionBombError) as error:
         raise ValueError("Faltan glifos PNG válidos para los indicadores.") from error
     return glyphs
@@ -295,7 +300,9 @@ def prepare_native_project(
         if layer.key in required:
             filename = f"{layer.key}.png"
             image = fit_sprite(layers[layer.key], sizes[filename], layer.label)
-            native_images[filename] = quantize_rgba(image, 255 if layer.key == "center" else 256)
+            native_images[filename] = _stretch_alpha_peak(
+                quantize_rgba(image, 255 if layer.key == "center" else 256)
+            )
     native_images.update(glyphs)
     return face_id, title, wide, complications, data_above_hands, native_images
 
@@ -335,17 +342,14 @@ def choose_thumbnail_colors(
     data_above_hands: bool = False,
 ) -> int:
     """Pick the largest thumbnail palette size that fits EasyFace's 65,536-byte selector limit."""
-    base = render(
-        source_dir, PREVIEW_TIMES[-1], native=True,
-        complications=complications, data_above_hands=data_above_hands, wide_hands=wide_hands,
-    ).resize(THUMBNAIL, Image.Resampling.LANCZOS).convert("RGB")
     toolkit = load_toolkit(toolkit_dir)
-    for colors in (256, 128, 64, 32, 16):
-        quantized = base.quantize(colors=colors).convert("RGBA")
-        encoded = toolkit._pad4_block(toolkit.encode_4c18_block(quantized))
-        if 12 + len(encoded) <= 65536:
-            return colors
-    return 16
+    return select_thumbnail_colors(
+        source_dir,
+        toolkit,
+        wide_hands=wide_hands,
+        complications=complications,
+        data_above_hands=data_above_hands,
+    )
 
 
 def compile_binary(
@@ -649,7 +653,7 @@ class EditorHandler(BaseHTTPRequestHandler):
                                 headers={"ETag": revision})
         routes = {
             "/api/import": ("application/octet-stream", MAX_UPLOAD),
-            "/api/export": ("application/json", 12 * 1024 * 1024),
+            "/api/export": ("application/json", MAX_PROJECT_SAVE),
         }
         if url not in routes:
             return self.error(404, "Operación no encontrada.")
@@ -672,21 +676,6 @@ class EditorHandler(BaseHTTPRequestHandler):
         except (ValueError, AssertionError, struct.error) as error:
             return self.error(422, str(error) or "El verificador rechazó la estructura del BIN.")
         self.respond(result, media_type, headers=headers)
-
-    def do_DELETE(self):
-        if not self.from_local_editor():
-            return self.error(403, "Abre el editor desde la dirección local que indica Python.")
-        url = urlsplit(self.path).path
-        if not url.startswith("/api/projects/"):
-            return self.error(404, "Operación no encontrada.")
-        project_id = url.removeprefix("/api/projects/")
-        try:
-            result = delete_saved_project(self.server.projects_dir, project_id)
-        except ValueError as error:
-            return self.error(400, str(error))
-        except OSError:
-            return self.error(500, "No se pudo eliminar el proyecto local.")
-        self.respond(json.dumps(result).encode("utf-8"), "application/json")
 
 
 def main():

@@ -26,7 +26,12 @@ def validate_assets(directory: Path, *, native: bool = False, complications: boo
     background = check_png(directory / "background.png", CANVAS)
     if native and background.getcolors(maxcolors=256) is None:
         raise ValueError("background.png: los recursos nativos admiten hasta 256 colores RGBA")
-    center = check_png(directory / "center.png", geometry.cap_size, transparent=True)
+    center_path = directory / "center.png"
+    center = read_png(center_path)
+    if center.size != geometry.cap_size:
+        raise ValueError(f"{center_path}: se esperaban dimensiones {geometry.cap_size}, se obtuvo {center.size}")
+    if center.getchannel("A").getextrema()[1] != 255:
+        raise ValueError(f"{center_path}: canal alfa incorrecto")
     if native and center.getcolors(maxcolors=256) is None:
         raise ValueError("center.png: los recursos nativos admiten hasta 256 colores RGBA")
     if complications:
@@ -41,8 +46,6 @@ def validate_assets(directory: Path, *, native: bool = False, complications: boo
             raise ValueError(f"{hand.filename}: los recursos nativos admiten hasta 256 colores RGBA")
         alpha = image.getchannel("A")
         bbox = alpha.getbbox()
-        if bbox is None:
-            raise ValueError(f"{hand.filename}: manecilla completamente transparente")
         left, top, right, bottom = bbox
         x, y = hand.pivot
         # El pivote es una coordenada lógica, no un elemento gráfico.

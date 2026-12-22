@@ -53,6 +53,25 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
           faceType: 'digital', clock: clock.digital, clockVisible: clock.visible, background: png(merged),
           clockGlyphs: Object.fromEntries(Object.entries(digitalGlyphs(clock.digital)).map(([name, canvas]) => [name, png(canvas)])),
         })
+      } else if (effectiveMode === 'bin') {
+        const merged = document.createElement('canvas')
+        ;[merged.width, merged.height] = profile.canvas
+        const ctx = merged.getContext('2d')!
+        ctx.fillStyle = '#000000'
+        ctx.fillRect(0, 0, merged.width, merged.height)
+        for (const item of layers) {
+          if (decorative(item.id) && item.visible) ctx.drawImage(sprite(item), 0, 0)
+        }
+        const nativeLayers = Object.fromEntries(
+          layers.filter(layer => !isData(layer.id) && !decorative(layer.id)).map(layer => [layer.id, png(sprite(layer))]),
+        )
+        nativeLayers.background = png(merged)
+        Object.assign(body, {
+          geometry: selected,
+          decorationOrder: ['background'],
+          layers: nativeLayers,
+          hidden: layers.filter(layer => !layer.visible && !isData(layer.id) && !decorative(layer.id)).map(layer => layer.id),
+        })
       } else {
         Object.assign(body, {
           geometry: selected,
@@ -92,7 +111,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
     }
   }
 
-  return <dialog ref={dialog} className="export-dialog" onClose={() => { setError(''); setGeometry(undefined); setCustomTitle(null) }}
+  return <dialog ref={dialog} className="export-dialog" onClose={() => { setError(''); setGeometry(undefined); setCustomTitle(null); setCustomId(null) }}
     onCancel={event => { if (exporting) event.preventDefault() }} aria-labelledby="export-title">
     <form onSubmit={save}>
       <div className="dialog-heading"><h2 id="export-title">Exportar esfera</h2>

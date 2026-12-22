@@ -51,7 +51,7 @@ def main() -> None:
     native.add_argument("--complications", action="store_true", help="Añade fecha, día, pasos y kcal activos")
     native.add_argument("--data-above-hands", action="store_true", help="Dibuja los valores por encima de las agujas")
     native.add_argument("--wide-hands", action="store_true", help="Usa agujas de 64/80/44 px y tapa de 56 px")
-    native.add_argument("--thumbnail-colors", type=int, default=256, help="Tamaño de la paleta de la miniatura")
+    native.add_argument("--thumbnail-colors", type=int, default=None, help="Tamaño de la paleta de la miniatura (auto si se omite)")
     native.add_argument("--wine", type=Path)
     native.add_argument("--wine-launcher", type=Path)
     digital = commands.add_parser("digital", help="Compila un FPRJ digital experimental exportado por Esfera Studio")
@@ -93,7 +93,7 @@ def main() -> None:
                 face_id = validate_project(args.project)
                 data = args.binary.read_bytes()
                 verify_native(data, args.project, face_id, toolkit)
-                report = {"status": "VALIDATION_OK", "id": face_id, "sha256": sha256(args.binary), "size": len(data)}
+                report = {"status": "VALIDATION_OK", "id": face_id, "sha256": sha256(args.binary), "size": len(data), "device_tested": False}
             else:
                 report = verify_binary(args.binary, args.project, toolkit)
             print(json.dumps(report, indent=2, ensure_ascii=False))
