@@ -1,6 +1,6 @@
 # Redmi Watch 5 Lite · Esferas personalizadas
 
-[![Bosque Bioluminiscente, Mecha Prime AMOLED, Event Horizon, Forja de Guerra, Stranger Abyss y Royal Flush para Redmi Watch 5 Lite](docs/images/watchface-showcase.webp)](bins/README.md)
+[![Bosque Bioluminiscente, Stark V2, Event Horizon, Forja de Guerra, Stranger Abyss y Mecha Prime AMOLED para Redmi Watch 5 Lite](docs/images/watchface-showcase.webp)](bins/README.md)
 
 **[Ver catálogo y descargar esferas](bins/README.md)** · [Compilar una esfera](#compilación-y-validación-para-52154)
 
@@ -11,6 +11,7 @@ Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj
 ## Colección
 
 - **Bosque Bioluminiscente** *(nueva · Esfera Studio)* combina negro puro AMOLED, hongos luminiscentes cian, agujas orgánicas de rama brillante y 5 módulos nativos (fecha, día, batería, pulso, pasos y calorías activas). Probada físicamente en FW 5.2.154. [BIN y manifiesto](bins/bosque-bioluminiscente/manifiesto.json).
+- **Stark V2** *(candidata · Esfera Studio)* combina un núcleo cian sobre chasis carmesí y dorado, números romanos (`III/VI/IX`) y 5 módulos nativos (fecha, día, batería, pulso, pasos y calorías activas). Estado `VALIDATION_OK` en escritorio para FW 5.2.154; prueba física pendiente. [BIN y ficha](bins/candidatos/stark-v2/README.md) · [Manifiesto](bins/candidatos/stark-v2/manifiesto.json).
 - **Mecha Prime AMOLED** *(nueva · Esfera Studio)* presenta una estructura mecánica oscura con acentos azul neón y carmesí, 12 marcas luminosas, cardinales metálicos (`12/3/6/9`) y 5 módulos nativos (fecha, día, batería, pulso, pasos y calorías activas). Probada físicamente en FW 5.2.154. [BIN y manifiesto](bins/mecha-prime-amoled/manifiesto.json).
 - **Event Horizon** *(candidata V2 · Esfera Studio)* combina un disco de acreción sobre negro puro, horizonte planetario, números romanos (`XII/III/VI/IX`), paleta azul hielo con segundero dorado y 5 módulos nativos (fecha, día, batería, pulso, pasos y calorías activas). Estado `VALIDATION_OK` en escritorio para FW 5.2.154; prueba física pendiente. [BIN y ficha](bins/candidatos/event-horizon/README.md) · [Manifiesto](bins/candidatos/event-horizon/manifiesto.json).
 - **Abismo Carmesí** combina un bosque oscuro, relámpagos rojos y tres agujas con forma de tentáculo. Su revisión **Stranger Abyss** y la variante **Stranger Abyss Info XL** (con fecha, día, pasos y kcal) también están probadas en 5.2.154 y publicadas en `bins/`. [Diseño y compilación](faces/abismo-carmesi/README.md).
