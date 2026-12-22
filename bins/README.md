@@ -4,6 +4,8 @@ Estos BIN se instalaron y probaron en un **Redmi Watch 5 Lite con firmware 5.2.1
 
 | Vista previa | Esfera | Descargas y documentación |
 | --- | --- | --- |
+| ![Bosque Bioluminiscente](bosque-bioluminiscente/vista-previa.png) | **Bosque Bioluminiscente** · Arte AMOLED con hongos bioluminiscentes, agujas de rama luminosa y 5 módulos nativos (fecha, día, batería, pulso, pasos y kcal). En Gadgetbridge aparece como `Bosque bioluminiscente`. | [BIN](bosque-bioluminiscente/bosque-bioluminiscente-v5.2.154.bin) · [Prueba y SHA-256](bosque-bioluminiscente/manifiesto.json) |
+| ![Mecha Prime AMOLED](mecha-prime-amoled/vista-previa.png) | **Mecha Prime AMOLED** · Chasis mecánico azul/carmesí sobre negro puro, 12 marcas luminosas, cardinales metálicos y 5 módulos nativos (fecha, día, batería, pulso, pasos y kcal). En Gadgetbridge aparece como `Mecha Prime AMOLED`. | [BIN](mecha-prime-amoled/mecha-prime-amoled-v5.2.154.bin) · [Prueba y SHA-256](mecha-prime-amoled/manifiesto.json) |
 | ![Abismo Carmesí](abismo-carmesi/vista-previa.png) | **Abismo Carmesí** · Tentáculos, relámpagos rojos y números serif. En Gadgetbridge aparece como `Abismo Carmesi`. | [BIN](abismo-carmesi/abismo-carmesi-v5.2.154.bin) · [Prueba y SHA-256](abismo-carmesi/manifiesto.json) · [Diseño y código](../faces/abismo-carmesi/README.md) |
 | ![Stranger Abyss](stranger-abyss/vista-previa.png) | **Stranger Abyss** · Revisión de Abismo Carmesí con números en doble óvalo y agujas de tentáculo renovadas. En Gadgetbridge aparece como `Stranger Abyss`. | [BIN](stranger-abyss/stranger-abyss-v5.2.154.bin) · [Prueba y SHA-256](stranger-abyss/manifiesto.json) · [Diseño y código](../faces/abismo-carmesi/README.md#stranger-abyss--revisión-de-abismo-carmesí) |
 | ![Stranger Abyss Info XL](stranger-abyss-info-xl/vista-previa.png) | **Stranger Abyss Info XL** · Cuerno y raíz biomecánicos, segundero de relámpago y núcleo de 56 px. Muestra fecha, día, pasos y kcal. En Gadgetbridge aparece como `Stranger Abyss Info`. | [BIN](stranger-abyss-info-xl/stranger-abyss-info-v2-biomecanica-xl-v5.2.154.bin) · [Prueba y SHA-256](stranger-abyss-info-xl/manifiesto.json) · [Diseño y código](../faces/abismo-carmesi/README.md#revisión-de-mayor-volumen) |
@@ -13,6 +15,7 @@ Estos BIN se instalaron y probaron en un **Redmi Watch 5 Lite con firmware 5.2.1
 
 ## Esferas pendientes de prueba en el reloj
 
+- [Event Horizon](candidatos/event-horizon/README.md) · Disco de acreción, horizonte planetario, números romanos y 5 módulos nativos (fecha, día, batería, pulso, pasos y kcal). Validación `VALIDATION_OK` en escritorio para 5.2.154.
 - [Marea Abisal](candidatos/marea-abisal/README.md) · Batiscafo de latón, agujas luminiscentes e indicadores de fecha y actividad. Validación de escritorio para 5.2.154.
 
 ## Instalación con Gadgetbridge

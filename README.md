@@ -1,6 +1,6 @@
 # Redmi Watch 5 Lite · Esferas personalizadas
 
-[![Forja de Guerra, Stranger Abyss y Royal Flush, tres esferas analógicas para Redmi Watch 5 Lite](docs/images/watchface-showcase.webp)](bins/README.md)
+[![Bosque Bioluminiscente, Mecha Prime AMOLED, Event Horizon, Forja de Guerra, Stranger Abyss y Royal Flush para Redmi Watch 5 Lite](docs/images/watchface-showcase.webp)](bins/README.md)
 
 **[Ver catálogo y descargar esferas](bins/README.md)** · [Compilar una esfera](#compilación-y-validación-para-52154)
 
@@ -10,7 +10,10 @@ Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj
 
 ## Colección
 
-- **Abismo Carmesí** combina un bosque oscuro, relámpagos rojos y tres agujas con forma de tentáculo. Su revisión **Stranger Abyss**, pensada para fans del terror sobrenatural de *Stranger Things*, también está probada en 5.2.154 y publicada en `bins/`. [Diseño y compilación de ambas versiones](faces/abismo-carmesi/README.md).
+- **Bosque Bioluminiscente** *(nueva · Esfera Studio)* combina negro puro AMOLED, hongos luminiscentes cian, agujas orgánicas de rama brillante y 5 módulos nativos (fecha, día, batería, pulso, pasos y calorías activas). Probada físicamente en FW 5.2.154. [BIN y manifiesto](bins/bosque-bioluminiscente/manifiesto.json).
+- **Mecha Prime AMOLED** *(nueva · Esfera Studio)* presenta una estructura mecánica oscura con acentos azul neón y carmesí, 12 marcas luminosas, cardinales metálicos (`12/3/6/9`) y 5 módulos nativos (fecha, día, batería, pulso, pasos y calorías activas). Probada físicamente en FW 5.2.154. [BIN y manifiesto](bins/mecha-prime-amoled/manifiesto.json).
+- **Event Horizon** *(candidata · Esfera Studio)* combina un disco de acreción sobre negro puro, horizonte planetario, números romanos (`XII/III/VI/IX`) y 5 módulos nativos (fecha, día, batería, pulso, pasos y calorías activas). Estado `VALIDATION_OK` en escritorio para FW 5.2.154; prueba física pendiente. [BIN y ficha](bins/candidatos/event-horizon/README.md) · [Manifiesto](bins/candidatos/event-horizon/manifiesto.json).
+- **Abismo Carmesí** combina un bosque oscuro, relámpagos rojos y tres agujas con forma de tentáculo. Su revisión **Stranger Abyss** y la variante **Stranger Abyss Info XL** (con fecha, día, pasos y kcal) también están probadas en 5.2.154 y publicadas en `bins/`. [Diseño y compilación](faces/abismo-carmesi/README.md).
 - **Royal Flush** presenta un dial verde de póker con detalles dorados, abanico de picas y agujas de cartas y ficha. [Diseño, compilación y prueba física](faces/royal-flush/README.md).
 - **Forja de Guerra** combina hierro forjado con escarcha cian, brasas carmesí, números romanos y tres agujas de armas míticas. [Diseño, compilación y prueba física](faces/forja-de-guerra/README.md).
 - **Analog Smoke Native** usa un dial negro y agujas marfil, turquesa y coral. Es la base de geometría y formato del proyecto. [Miniarquitectura, herramientas y referencia de formato](docs/native-5.2.154.md).
@@ -21,7 +24,7 @@ Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj
 
 La [edición experimental de escritorio para Windows](docs/editor-desktop.md) conserva el editor analógico y digital. Permite generar un instalador por usuario con Inno Setup y una edición portable en ZIP. Las dos usan Python, pywebview y WebView2.
 
-[Esfera Studio](editor/README.md) es el editor visual local (`127.0.0.1`) incluido en el repositorio junto al flujo CLI. Ofrece pestañas con autoguardado local en `out/editor-projects/`, lienzo desde cero (**+ En blanco**), plantilla (**+ Plantilla**) y reapertura de pestañas cerradas; 8 capas de arte más la capa nativa `Datos` (fecha, día, pasos y calorías activas); generador de dial, recorte/estirado/rotación, zoom con `Ctrl + rueda`, **Deshacer / Rehacer**, medidor de **Negro puro** (AMOLED), ID automático desde el nombre y exportación a capas PNG, FPRJ (`PROJECT_OK`) o `.bin` compilado localmente (`VALIDATION_OK` vía `build_native`).
+[Esfera Studio](editor/README.md) es el editor visual local (`127.0.0.1`) incluido en el repositorio junto al flujo CLI. Ofrece pestañas con autoguardado local en `out/editor-projects/`, nombres limpios (`Esfera 1`, `Esfera 2`…) con botón directo de renombrado, importación por paquete **ZIP** (PNG + `esfera.json` + hasta 4 fuentes `.ttf`/`.otf`/`.woff`/`.woff2`), hasta **20 indicadores** editables (incluida fecha desagrupable `day`/`month`/`weekday`, estilos independientes por módulo y orden sobre/bajo las agujas), dial y marco unificados al radio real de **110 px** del Redmi Watch 5 Lite, generador de dial, efectos sólidos de contorno y aura, zoom con `Ctrl + rueda`, **Deshacer / Rehacer**, medidor de **Negro puro** (AMOLED), ID automático desde el nombre y exportación a capas PNG, FPRJ (`PROJECT_OK`) o `.bin` compilado localmente (`VALIDATION_OK` vía `build_native`).
 
 ```powershell
 npm.cmd --prefix editor ci

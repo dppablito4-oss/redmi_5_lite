@@ -1,0 +1,37 @@
+{
+  "artifact": "bosque-bioluminiscente-v5.2.154.bin",
+  "title": "Bosque bioluminiscente",
+  "watchface_id": "746843572",
+  "model": "Redmi Watch 5 Lite",
+  "device_type": 3652,
+  "firmware": "5.2.154",
+  "size_bytes": 170724,
+  "sha256": "139b7fd35c77949ee6dec85d911421b61a0d41a63aa65a34987680115e992677",
+  "desktop_validation": {
+    "status": "VALIDATION_OK",
+    "platform": "Windows",
+    "python": "3.12.10",
+    "pillow": "13.0.0",
+    "compiler": "EasyFace 4.51",
+    "toolkit_revision": "305ef1dee1a98cd84f2471b4b378aff318636d15",
+    "raw_palette_hands": 3,
+    "compressed_palette_images": 2,
+    "preview_codec": "4c182000",
+    "complication_sources": [
+      "1812",
+      "1012",
+      "821",
+      "823",
+      "841",
+      "822",
+      "2012"
+    ],
+    "data_above_hands": false
+  },
+  "device_validation": {
+    "status": "DEVICE_TESTED",
+    "date": "2026-12-21",
+    "confirmed_by_owner": true
+  },
+  "format_reference": "../analog-smoke-native/manifiesto.json"
+}
