@@ -1120,7 +1120,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         const saved = await appendTab(name, snapshot)
         setNotice({ text: saved ? 'Copia adaptada a Esfera: ' + name : 'Copia abierta. Guardado pendiente.', error: !saved })
       }} />}
-    <ExportDialog catalog={catalog} onExchange={showExchange} key={activeTab.id} profile={{ ...profile, compiler }} layers={layers} dialog={dialog} blocked={uploading}
+    <ExportDialog onExchange={showExchange} key={activeTab.id} profile={{ ...profile, compiler }} layers={layers} dialog={dialog} blocked={uploading}
       pureBlack={pureBlack} defaultTitle={asciiTitle(activeTab.name)}
       onSuccess={text => setNotice({ text, error: false })} />
   </div>

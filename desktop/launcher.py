@@ -106,8 +106,7 @@ def run(data: Storage, dist: Path, check=False):
         smoke = Smoke(data)
         data = Storage(smoke.folder, data.portable)
     config = data.compiler(tools)
-    companion = os.environ.get("ESFERA_MI_CREATE") if not check else None
-    with EditorServer(0, dist, config, data.projects, Path(companion) if companion else None) as server:
+    with EditorServer(0, dist, config, data.projects) as server:
         origin = f"http://{server.host}/"
         api = DesktopApi(data, server)
         window = webview.create_window(

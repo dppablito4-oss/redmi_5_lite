@@ -8,7 +8,7 @@ export type Widget = Record<string, string>
 export interface Device {
   key: string; name: string; width: number; height: number; radius: number; sources: Record<string, string>
 }
-export interface Catalog { linked: boolean; canLaunch: boolean; devices: Record<string, Device> }
+export interface Catalog { embedded: boolean; devices: Record<string, Device> }
 export interface Sheet {
   path: string; gmf: boolean; aod: boolean; title: string; device: string; folder: string; widgets: Widget[]
   projectId?: string

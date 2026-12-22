@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Copy, Download, Moon, Trash2, X } from 'lucide-react'
-import { slugForTitle, type Profile, type Layer } from '../model'
+import { checkedResponse, slugForTitle, type Profile, type Layer } from '../model'
 import { addAod, component, descriptorNames, downloadProject, generatedPng, importResource, metadata, readBundle, resources, sheet,
   type Catalog, type Files, type Sheet, type Widget } from './project'
 import { draw, label, makeIndicator, makeProgress, typeLabel, type Images } from './widgets'
@@ -53,6 +53,7 @@ export function ExchangeDialog({ files, catalog, profile, close, transfer }: Pro
   const [issues, setIssues] = useState<string[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [review, setReview] = useState<{ source: string; aod: boolean; result: string }>()
   const [dirty, setDirty] = useState<number[]>([])
   const [color, setColor] = useState('#e5a64b')
   const [clipboard, setClipboard] = useState<Files>()
@@ -160,6 +161,28 @@ export function ExchangeDialog({ files, catalog, profile, close, transfer }: Pro
     const resource = 'progress-' + id + '.png'
     const row = makeProgress(line, (line ? 'LineProgress_' : 'Arc_') + id, resource, view)
     edit(row, 'add', { [active.folder + resource]: generatedPng(+row.Width, +row.Height, color) })
+  }
+
+  async function inspect() {
+    const source = bundle[path]
+    setBusy(true)
+    setError('')
+    setReview(undefined)
+    try {
+      const response = await checkedResponse(await fetch('/api/mi-create/inspect', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ format: active.gmf ? 'gmf' : 'fprj', source, aod }),
+      }))
+      const { widgets, types }: { widgets: number; types: string[] } = await response.json()
+      const ignored = active.widgets.length - widgets
+      const result = [
+        `Mi Create leyó ${widgets} de ${active.widgets.length} widgets.`,
+        ignored > 0 ? 'El parser omitió widgets con nombre duplicado.' : '',
+        types.length ? 'Tipos desconocidos: ' + types.join(', ') : '',
+      ].filter(Boolean).join(' ')
+      setReview({ source, aod, result })
+    } catch (e) { setError(message(e)) }
+    finally { setBusy(false) }
   }
 
   async function toLayers() {
@@ -270,6 +293,8 @@ export function ExchangeDialog({ files, catalog, profile, close, transfer }: Pro
         <div className="exchange-actions"><input type="time" aria-label="Hora de muestra" step={1} value={time}
           onChange={e => setTime(e.target.value || '00:00:00')} />
           <label>Muestra · {progress}%<input type="range" value={progress} onChange={e => setProgress(+e.target.value)} /></label></div>
+        {catalog.embedded && <button disabled={busy} onClick={() => void inspect()}>Revisar con Mi Create</button>}
+        {review?.source === bundle[path] && review.aod === aod && <small role="status">{review.result}</small>}
         <small>{active.aod ? 'AOD experimental. Reduce el brillo y elimina elementos innecesarios.' :
           'Simulación orientativa. Los valores de los sensores son ejemplos.'}</small>
         {ready && !!issues.length && <small className="exchange-warning">{issues.slice(0, 3).join(' · ')}{issues.length > 3 ? '…' : ''}</small>}

@@ -1,48 +1,70 @@
-"""Install a separate, pinned Mi Create checkout for local project exchange."""
+"""Prepare a pinned subset of Mi Create for use without its Qt interface."""
 import argparse
-import json
-import os
+import ast
 from pathlib import Path
 import subprocess
 import tempfile
-import venv
 
+ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = "https://github.com/ooflet/Mi-Create.git"
 REVISION = "d7aa9e682d43a2454363dbaaba809125901f7b06"
+MODULE = "mi_create_backend"
 
 
-def prepare(target: Path) -> None:
-    if target.exists():
-        raise SystemExit(f"Ya existe {target}. Usa otra ruta para mantener tu instalación.")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
-        repo = Path(temp) / "Mi-Create"
-        subprocess.run(["git", "clone", "--no-checkout", "--filter=blob:none", UPSTREAM, str(repo)], check=True)
-        subprocess.run(["git", "-C", str(repo), "sparse-checkout", "set",
-                        *(f"src/{d}" for d in ("data", "locales", "plugins", "resources", "themes",
-                                               "utils", "widgets", "window"))], check=True)
-        subprocess.run(["git", "-C", str(repo), "checkout", "--detach", REVISION], check=True)
-        if (repo / "src/compiler").exists():
-            raise SystemExit("Revisa la selección de archivos antes de continuar.")
-        # Change only this local checkout's default. Existing Qt user settings take precedence.
-        settings = repo / "src/data/setting_items.json"
-        data = json.loads(settings.read_bytes())
-        data["General"]["CheckUpdate"]["value"] = False
-        settings.write_text(json.dumps(data, indent=4), encoding="utf-8")
-        repo.rename(target)
+def git(repo, *arguments):
+    return subprocess.check_output(["git", "-C", str(repo), *arguments])
 
-    env = target / ".venv"
-    venv.create(env, with_pip=True)
-    python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    packages = ["PyQt6==6.12.2", "PyQt6-QScintilla==2.14.1", "xmltodict==1.1.1",
-                "pillow==13.0.0", "requests==2.34.2", "beautifulsoup4==4.15.0", "lxml==6.2.1"]
-    if os.name == "nt":
-        packages.append("pywin32")
-    subprocess.run([str(python), "-m", "pip", "install", *packages], check=True)
-    print(f"Mi Create · ooflet · GPL-3.0 · {REVISION}\npython -m watchfaces.editor --mi-create \"{target}\"")
+
+def extract(source: str) -> str:
+    tree = ast.parse(source)
+    parts = [f"""# SPDX-License-Identifier: GPL-3.0-only
+# Mi Create · ooflet and contributors · {REVISION}
+# Adapted by Esfera Studio, 2026-12-22. Extracted headless subset of src/utils/project.py.
+import xmltodict
+"""]
+    for name, method, attrs in (
+        ("FprjProject", "processFprj", {"deviceIds", "widgetIds"}),
+        ("GMFProject", "setNameToWidgetList", {"widgetIds"}),
+    ):
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == name)
+        methods = {node.name: node for node in cls.body if isinstance(node, ast.FunctionDef)}
+        parts.append(f"class {name}:\n    def __init__(self):")
+        for node in methods["__init__"].body:
+            if (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Attribute)
+                    and node.targets[0].attr in attrs):
+                ast.literal_eval(node.value)
+                parts.append("        " + ast.get_source_segment(source, node))
+        parts.append("    " + ast.get_source_segment(source, methods[method]) + "\n")
+    return "\n".join(parts)
+
+
+def prepare(target: Path) -> Path:
+    """Read only the specified files from the upstream Git revision."""
+    local = ROOT / "external/mi-create"
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        if (local / ".git").exists() and subprocess.run(
+            ["git", "-C", str(local), "cat-file", "-e", f"{REVISION}^{{commit}}"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        ).returncode == 0:
+            repo = local
+        else:
+            git(repo, "init", "-q")
+            git(repo, "remote", "add", "origin", UPSTREAM)
+            git(repo, "fetch", "--depth=1", "--filter=blob:none", "origin", REVISION)
+
+        package = target / MODULE
+        data = package / "data"
+        data.mkdir(parents=True, exist_ok=True)
+        project = git(repo, "show", REVISION + ":src/utils/project.py")
+        (package / "__init__.py").write_text(extract(project.decode("utf-8")), encoding="utf-8")
+        (package / "LICENSE").write_bytes(git(repo, "show", REVISION + ":LICENSE"))
+        for file in ("devices.json", "sources.json"):
+            (data / file).write_bytes(git(repo, "show", f"{REVISION}:src/data/{file}"))
+    return package
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", type=Path, default=Path("external/mi-create"))
-    prepare(parser.parse_args().target.resolve())
+    parser.add_argument("--target", type=Path, default=ROOT / "external/mi-create-backend")
+    print(prepare(parser.parse_args().target))

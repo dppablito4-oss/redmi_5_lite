@@ -1,6 +1,6 @@
 # Mi Create y Esfera Studio
 
-Esfera Studio abre, modifica y guarda proyectos localmente. [Mi Create](https://github.com/ooflet/Mi-Create), de ooflet y colaboradores, se puede instalar por separado para trabajar con los mismos archivos en su interfaz Qt. El enlace es opcional.
+Esfera Studio abre, modifica y guarda proyectos localmente. La edición integrada incorpora parte del motor Python de Mi Create, de ooflet y colaboradores, y usa la ventana y los controles de Esfera. [Proyecto original](https://github.com/ooflet/Mi-Create).
 
 ## Probar el editor
 
@@ -14,22 +14,20 @@ Para editar un archivo existente, usa **Abrir** con un ZIP o selecciona el FPRJ 
 
 Las carpetas se filtran a descriptores y PNG. Un ZIP de intercambio debe contener solo esos tipos de archivo. Se admiten 512 entradas, 32 MiB tanto cargados como descomprimidos, 1 MiB por descriptor UTF-8 y 5 MiB por PNG estático de hasta 2048 px por lado. El límite conjunto es de 16 megapíxeles. Se rechazan rutas inseguras, enlaces, duplicados y XML con DTD. Los ZIP de ilustraciones de Esfera sin descriptor siguen su flujo habitual.
 
-## Vincular la aplicación de escritorio
+## Empaquetar el motor en Esfera Studio
 
-Usa Python 3.12 con el entorno de Esfera activado, Git y Node, como se indica en el [README](../README.md). Ejecuta desde la raíz del repositorio en una sesión gráfica. La preparación requiere acceso a GitHub y PyPI y crea un entorno Python independiente. No sobrescribe carpetas existentes.
+En Windows x64, completa primero la [preparación de escritorio](editor-desktop.md#desarrollar-y-empaquetar) con Python 3.12, Node, Git e Inno Setup. Con el entorno virtual activo, ejecuta desde la raíz:
 
-```bash
-npm --prefix editor ci
-npm --prefix editor run build
-python tools/prepare_mi_create.py
-python -m watchfaces.editor --mi-create external/mi-create
+```powershell
+python -m pip install -r desktop/mi-create-requirements.txt
+python -m desktop.build --with-mi-create
 ```
 
-La preparación selecciona la [revisión fijada](https://github.com/ooflet/Mi-Create/tree/d7aa9e682d43a2454363dbaaba809125901f7b06), deja fuera de la copia de trabajo `src/compiler` y desactiva por defecto la búsqueda de actualizaciones en esa copia. Los ajustes previos del usuario tienen prioridad. El editor web funciona sin red. Mi Create tiene sus propios ajustes, complementos y dependencias de escritorio Qt.
+El build recupera la revisión fijada de Mi Create, prepara su parser FPRJ, la lógica de identificación de widgets GMF y sus datos de dispositivos, y empaqueta el módulo con PyInstaller. Ya instalado, el ejecutable de Esfera usa ese módulo en su proceso Python. El instalador y el ZIP portable se generan en `out/windows/mi-create/` con los avisos, la GPLv3 y una copia del subconjunto fuente de Mi Create. Qt, el lanzador original, sus complementos y el compilador de terceros quedan fuera del paquete integrado.
 
-Al vincular esta carpeta, Esfera lee los identificadores, nombres, tamaños y fuentes de datos disponibles en Mi Create. En la revisión fijada se reconocieron 22 perfiles y 44 entradas para el 3652. Los perfiles adicionales se usan para simular proyectos existentes. También puedes pasar a `--mi-create` la ruta de un ejecutable de confianza que acepte un FPRJ como argumento. En ese caso se usa el catálogo básico de Esfera. La aplicación de escritorio de Esfera acepta la ruta en la variable de entorno `ESFERA_MI_CREATE` al iniciarse.
+Dentro de **Editar widgets y AOD**, **Revisar con Mi Create** analiza el descriptor actual. Indica el número de widgets leídos y los tipos desconocidos. Conserva el descriptor y las imágenes. El catálogo incluye 22 perfiles y 44 fuentes para el Redmi Watch 5 Lite. Los otros perfiles sirven para previsualizar. La revisión cubre el descriptor. La compilación y validación del BIN tienen su propio flujo.
 
-**Exportar → Proyecto FPRJ → Abrir en Mi Create** crea una copia con el FPRJ y sus imágenes en `out/editor-projects/mi-create/proyecto-…/`, o bajo la carpeta de proyectos configurada. Lanza Mi Create como otro proceso en ese equipo. En Linux sin sesión gráfica, el botón se llama **Guardar para Mi Create** y deja la copia en disco. Las modificaciones se recuperan con **Nuevo → Carpeta Mi Create**. El botón solo envía proyectos generados por Esfera. Para continuar en Mi Create desde el diálogo de intercambio, descarga y descomprime el ZIP y abre el FPRJ principal allí.
+Para distribuir la edición integrada, confirma los permisos sobre el código y recursos de Esfera y ofrece el código fuente correspondiente al ejecutable que publiques. El ZIP de licencias preparado por el build cubre el subconjunto de Mi Create. [Condiciones de distribución](../THIRD_PARTY_NOTICES.md).
 
 ## Qué llega al reloj
 
@@ -41,10 +39,14 @@ AOD, GMF, otros modelos, arcos, barras y widgets sin equivalencia se quedan en e
 
 Consulta [Créditos y licencias](../THIRD_PARTY_NOTICES.md) y el [registro de herramientas](toolchain-lock.md).
 
-## Prueba de integración opcional
+## Probar desde fuentes en Linux
 
-En Linux, tras preparar Mi Create y compilar la interfaz, puedes ejecutar la prueba real con Chromium. La prueba inicia Qt sin pantalla con una configuración temporal, comprueba las entradas del catálogo y verifica que Mi Create carga los PNG del FPRJ enviado por el navegador. Requiere un Chromium instalado para Playwright o la variable `CHROMIUM_PATH` con la ruta del ejecutable.
+Con el entorno de Esfera activo, prepara el módulo y ejecuta las pruebas del puente local. Para usar el editor integrado desde fuentes, ejecuta `python -m watchfaces.editor` tras exportar `PYTHONPATH`.
 
 ```bash
-ESFERA_TEST_MI_CREATE=1 npm --prefix editor run test:e2e -- --grep "pinned Qt"
+python -m pip install -r desktop/mi-create-requirements.txt
+python -m tools.prepare_mi_create
+npm --prefix editor run build
+export PYTHONPATH="$PWD/external/mi-create-backend"
+ESFERA_TEST_MI_CREATE=1 npm --prefix editor run test:e2e -- --grep "embedded Mi Create"
 ```

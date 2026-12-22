@@ -97,7 +97,7 @@ CHECK = """
     const radios = document.querySelectorAll('input[name=format]')
     radios[index].click()
     await wait(50)
-    document.querySelector('.export-dialog[open] button[type=submit]').click()
+    document.querySelector('.export-dialog[open] .primary-button[type=submit]').click()
     for (let i = 0; i < 1200; i++) {
       await wait(100)
       const error = document.querySelector('dialog[open] [role=alert]')
@@ -107,10 +107,19 @@ CHECK = """
   }
   if (formats[0] !== 'application/zip' || (info.compiler.available && formats[1] !== 'VALIDATION_OK'))
     throw Error('Falló la exportación ' + formats)
+  const catalog = await (await fetch('/api/mi-create')).json()
+  if (catalog.embedded) {
+    ;(await button('Exportar')).click()
+    document.querySelectorAll('input[name=format]')[1].click()
+    ;(await button('Editar widgets y AOD')).click()
+    ;(await button('Revisar con Mi Create')).click()
+    await find(() => document.querySelector('dialog.exchange [role=status]'))
+    ;(await button('Cerrar intercambio')).click()
+  }
   const input = document.querySelector('input[name=posicion-x]')
   input.focus()
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '72')
   input.dispatchEvent(new Event('input', { bubbles: true }))
-  return {ok: true, portable: info.portable, layerGroups: true, formats, engine: navigator.userAgent}
+  return {ok: true, portable: info.portable, layerGroups: true, formats, miCreate: catalog.embedded, engine: navigator.userAgent}
 })().catch(error => ({ok: false, reason: String(error)}))
 """

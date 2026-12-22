@@ -60,6 +60,8 @@ npm.cmd --prefix editor ci
 Get-Content out/windows/SHA256SUMS.txt
 ```
 
+Para empaquetar el motor integrado de Mi Create dentro de Esfera, consulta [el build con `--with-mi-create`](mi-create.md#empaquetar-el-motor-en-esfera-studio).
+
 Para probar desde fuentes, ejecuta `npm.cmd --prefix editor run build` y después `& $python -m desktop.launcher`. Esta modalidad utiliza la misma carpeta de datos que la aplicación instalada. Para una **primera copia opcional** desde el editor del repositorio, cierra las sesiones y ejecuta el siguiente comando antes de crear proyectos en la edición instalada.
 
 ```powershell

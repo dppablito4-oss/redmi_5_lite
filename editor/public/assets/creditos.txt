@@ -1,15 +1,13 @@
 Esfera Studio · Intercambio de proyectos
 
-Mi Create, de ooflet y colaboradores. Aplicación independiente opcional.
+Mi Create, de ooflet y colaboradores. Motor opcional integrado en Esfera Studio.
 https://github.com/ooflet/Mi-Create
 Revisión de referencia d7aa9e682d43a2454363dbaaba809125901f7b06
 GNU General Public License, versión 3
 https://github.com/ooflet/Mi-Create/blob/d7aa9e682d43a2454363dbaaba809125901f7b06/LICENSE
 
-Con la instalación de referencia vinculada, los nombres, tamaños, identificadores
-de dispositivos y fuentes de datos proceden de Mi Create (src/data/devices.json,
-src/data/sources.json y el mapa deviceIds de src/utils/project.py).
-El editor local intercambia proyectos FPRJ y wfDef.json con Mi Create.
+La edición integrada incluye datos de dispositivos y fuentes, y partes de
+src/utils/project.py para revisar FPRJ y wfDef.json sin Qt.
 La vista web y la adaptación a capas son implementaciones de Esfera Studio.
 Esta integración no incluye el compilador de terceros de Mi Create.
 

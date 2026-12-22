@@ -3,18 +3,14 @@ import http.client
 import io
 import json
 import stat
-import sys
 import threading
 import zipfile
-from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 from PIL import Image
 
-from watchfaces import exchange
+from watchfaces import exchange, mi_create
 from watchfaces.editor import EditorServer, png_bytes
-from watchfaces.editor_assets import example_images
 
 
 def archive(*files):
@@ -57,63 +53,49 @@ def test_exchange_rejects_links_bad_images_and_oversized_inputs():
         exchange.read_bundle(archive(*[(f"{i}.fprj", "") for i in range(513)]))
 
 
-def test_catalog_is_optional_and_reads_metadata_without_executing_mi_create(tmp_path):
-    base = exchange.catalog(None)
-    assert not base["linked"]
-    assert base["devices"]["3652"]["width"] == 410
-    src = tmp_path / "src"
-    (src / "utils").mkdir(parents=True)
-    (src / "data").mkdir()
-    (src / "utils/project.py").write_text("raise RuntimeError()\nself.deviceIds = {'22':'star'}")
-    (src / "data/devices.json").write_text('{"star":{"string":"Star","width":101,"height":102,"radius":4}}')
-    (src / "data/sources.json").write_text('{"star":[{"id_fprj":"0022","string":"Steps"}]}')
-    result = exchange.catalog(tmp_path)
-    assert result["linked"]
-    assert result["devices"]["22"]["sources"] == {"0022": "Steps"}
+def test_catalog_has_base_profile_without_backend(monkeypatch):
+    monkeypatch.setattr(mi_create, "backend", None)
+    assert not exchange.catalog()["embedded"]
+    assert exchange.catalog()["devices"]["3652"]["width"] == 410
 
 
-def test_launch_only_accepts_local_generated_project(tmp_path, monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    payload = {"mode": "project", "title": "Reactor", "faceId": "746000010",
-               "layers": {k: base64.b64encode(png_bytes(v)).decode() for k, v in example_images().items()}}
-    with EditorServer(0, tmp_path, projects_dir=tmp_path, mi_create=Path(sys.executable)) as server:
+@pytest.mark.skipif(mi_create.backend is None, reason="Requiere preparar el motor de Mi Create")
+def test_embedded_engine_and_local_endpoint(tmp_path):
+    # Duplicate suppression and legacy arc conversion come from Mi Create.
+    source = ('<FaceProject><Screen Title="Test">'
+              '<Widget Name="arc" Shape="29"/><Widget Name="arc" Shape="100"/>'
+              '<Widget Name="unknown" Shape="99"/></Screen></FaceProject>')
+    assert mi_create.inspect("fprj", source, False) == {"widgets": 2, "types": ["99"]}
+    assert mi_create.inspect("gmf", '{"elementsNormal":[],"elementsAod":[{"type":"element"}]}', True) == {
+        "widgets": 1, "types": [],
+    }
+    assert len(exchange.catalog()["devices"]) == 22
+    assert len(exchange.catalog()["devices"]["3652"]["sources"]) == 44
+    with EditorServer(0, tmp_path, projects_dir=tmp_path) as server:
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
 
-        def send(body, origin=None):
-            conn = http.client.HTTPConnection(server.host, timeout=10)
+        def inspect(project, origin=None):
             headers = {"Content-Type": "application/json"}
             if origin:
                 headers["Origin"] = origin
-            conn.request("POST", "/api/mi-create", json.dumps(body), headers)
-            res = conn.getresponse()
-            result = res.status, json.loads(res.read())
-            conn.close()
-            return result
+            conn = http.client.HTTPConnection(server.host, timeout=10)
+            try:
+                conn.request("POST", "/api/mi-create/inspect", json.dumps(project), headers)
+                response = conn.getresponse()
+                return response.status, json.loads(response.read())
+            finally:
+                conn.close()
 
         try:
+            payload = {"format": "fprj", "source": source}
             local = f"http://{server.host}"
-            with patch("watchfaces.exchange.subprocess.Popen") as launch:
-                assert send(payload)[0] == 403
-                assert send(payload, "https://example.org")[0] == 403
-                assert send({"mode": "bin"}, local)[0] == 422
-                launch.assert_not_called()
-                status, result = send(payload, local)
-                assert status == 200 and result["launched"]
-                path = tmp_path / "mi-create" / result["folder"]
-                assert {p.name for p in path.iterdir()} == {"analog-smoke.fprj", "images"}
-                assert (path / "images/hour.png").is_file()
-                assert launch.call_args.args[0] == [str(Path(sys.executable).resolve()), str(path / "analog-smoke.fprj")]
+            assert inspect(payload)[0] == 403
+            assert inspect(payload, "https://example.org")[0] == 403
+            assert inspect(payload, local) == (200, {"widgets": 2, "types": ["99"]})
+            assert inspect({"format": "fprj", "source": "<!DOCTYPE a><FaceProject/>"}, local)[0] == 422
+            assert inspect({"format": "gmf", "source": "[]"}, local)[0] == 422
+            assert not list(tmp_path.iterdir())
         finally:
             server.shutdown()
             worker.join()
-
-def test_headless_session_writes_a_copy_without_launching_qt(tmp_path):
-    generated = archive(("clock.fprj", "project"), ("images/test.png", b"png"), ("capas/extra.png", b"data"))
-    with patch.object(exchange, "graphical_session", return_value=False), patch.object(exchange.subprocess, "Popen") as run:
-        result = exchange.send_project(Path(sys.executable), tmp_path, generated)
-        run.assert_not_called()
-    target = tmp_path / "mi-create" / result["folder"]
-    assert not result["launched"]
-    assert (target / "images/test.png").read_bytes() == b"png"
-    assert not (target / "capas").exists()

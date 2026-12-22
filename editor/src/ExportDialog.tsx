@@ -1,6 +1,6 @@
 import { ArrowDownToLine, X } from 'lucide-react'
 import { useState, type FormEvent, type RefObject } from 'react'
-import { readBundle, type Catalog, type Files } from './exchange/project'
+import { readBundle, type Files } from './exchange/project'
 import { moduleExportPayload, positions } from './modules'
 import { clippedEffect } from './effects'
 import { sprite } from './canvas'
@@ -10,8 +10,8 @@ import { decorative, checkedResponse, customSize, faceIdForTitle, formatSize, is
 
 type ExportMode = 'bin' | 'project' | 'png'
 
-export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defaultTitle, onSuccess, catalog, onExchange }: {
-  catalog?: Catalog; onExchange: (files: Files) => void
+export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defaultTitle, onSuccess, onExchange }: {
+  onExchange: (files: Files) => void
   profile: Profile; layers: Layer[]; dialog: RefObject<HTMLDialogElement | null>; blocked: boolean
   pureBlack: number; defaultTitle: string; onSuccess: (message: string) => void
 }) {
@@ -105,7 +105,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
         body.glyphs = renderComplicationGlyphs(dataLayer, profile.complications)
       }
       const action = effectiveMode === 'project' ? ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value : ''
-      const response = await checkedResponse(await fetch(action === 'launch' ? '/api/mi-create' : '/api/export', {
+      const response = await checkedResponse(await fetch('/api/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -113,13 +113,6 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
       if (action === 'edit') {
         onExchange(await readBundle(await response.blob()))
         dialog.current?.close()
-        return
-      }
-      if (action === 'launch') {
-        const result = await response.json()
-        dialog.current?.close()
-        const actionText = result.launched ? 'Copia enviada a Mi Create' : 'Copia guardada para Mi Create'
-        onSuccess(actionText + ' · mi-create/' + result.folder)
         return
       }
       const sha = response.headers.get('X-Watchface-Sha256')
@@ -213,8 +206,6 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
         <div className="button-row">
           <button className="secondary-button" type="submit" value="edit" disabled={exporting || blocked || !!translucentParts.length}>
             Editar widgets y AOD</button>
-          {catalog?.linked && <button className="secondary-button" type="submit" value="launch" disabled={exporting || blocked || !!translucentParts.length}>
-            {catalog.canLaunch ? 'Abrir en Mi Create' : 'Guardar para Mi Create'}</button>}
         </div>
       </div>}
       {error && <p role="alert" className="error-text">{error}</p>}
