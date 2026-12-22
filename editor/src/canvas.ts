@@ -3,11 +3,14 @@ import { layout } from './modules'
 import { addEffects } from './effects'
 import { drawDial } from './dial'
 import { colonWidth, drawDigital } from './digital'
-import { activeArt, handAngle, initialTime, isData, isHand, isWidget, type Layer, type Pair, type Profile, type Rect } from './model'
+import { activeArt, handAngle, initialTime, isData, isHand, isWidget, type DialPart, type Layer, type LayerPart,
+  type Pair, type Profile, type Rect } from './model'
 
 const guideAccent = '#f2bc6b'
 export type EditTool = 'move' | 'crop' | 'stretch'
 const sprites = new WeakMap<Layer, HTMLCanvasElement>()
+const partSprites = new WeakMap<Layer, { part: DialPart; mask: HTMLCanvasElement }>()
+const halos = new WeakMap<HTMLCanvasElement, { unit: number; image: HTMLCanvasElement; pad: number }>()
 
 export function rotatePoint([x, y]: Pair, angle: number): Pair {
   const radians = angle * Math.PI / 180
@@ -48,13 +51,18 @@ function withArt(context: CanvasRenderingContext2D, layer: Layer) {
 export function sprite(layer: Layer): HTMLCanvasElement {
   const cached = sprites.get(layer)
   if (cached) return cached
+  const image = paintSprite(layer)
+  sprites.set(layer, image)
+  return image
+}
+
+function paintSprite(layer: Layer, part?: DialPart): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = layer.size[0]
   canvas.height = layer.size[1]
   const context = canvas.getContext('2d', { willReadFrequently: true })!
   if (layer.digital) {
     drawDigital(context, layer.digital, initialTime)
-    sprites.set(layer, canvas)
     return canvas
   }
   const { contrast, saturation, width, height } = layer.transform
@@ -68,7 +76,7 @@ export function sprite(layer: Layer): HTMLCanvasElement {
   if (art) drawImage(context, layer, art.image, true)
   else if (layer.dial) {
     context.scale((layer.transform.flipX ? -1 : 1) * width / layer.size[0], (layer.transform.flipY ? -1 : 1) * height / layer.size[1])
-    drawDial(context, layer)
+    drawDial(context, layer, part)
   }
   if (layer.transform.tint) {
     context.resetTransform()
@@ -86,8 +94,63 @@ export function sprite(layer: Layer): HTMLCanvasElement {
     out.fillRect(0, 0, result.width, result.height)
     out.globalCompositeOperation = 'source-over'
   }
-  sprites.set(layer, result)
   return result
+}
+
+function selectionMask(layer: Layer, part?: DialPart): HTMLCanvasElement | undefined {
+  if (!part) return sprite(layer)
+  if (!layer.dial || activeArt(layer)) return undefined
+  const cached = partSprites.get(layer)
+  if (cached?.part === part) return cached.mask
+  const mask = paintSprite(layer, part)
+  partSprites.set(layer, { part, mask })
+  return mask
+}
+
+function drawHalo(context: CanvasRenderingContext2D, mask: HTMLCanvasElement, unit: number) {
+  let halo = halos.get(mask)
+  if (halo?.unit !== unit) {
+    const radius = Math.max(1, 4 * unit)
+    const rim = Math.max(1, 1.5 * unit)
+    const pad = Math.ceil(3 * radius)
+    const image = document.createElement('canvas')
+    image.width = mask.width + 2 * pad
+    image.height = mask.height + 2 * pad
+    const glow = image.getContext('2d')!
+    glow.shadowColor = guideAccent
+    glow.shadowBlur = 2 * radius
+    glow.drawImage(mask, pad, pad)
+    glow.shadowColor = 'transparent'
+    glow.globalAlpha = .65
+    for (const [x, y] of [[-rim, 0], [rim, 0], [0, -rim], [0, rim]]) glow.drawImage(mask, pad + x, pad + y)
+    glow.globalAlpha = 1
+    glow.globalCompositeOperation = 'source-in'
+    glow.fillStyle = guideAccent
+    glow.fillRect(0, 0, image.width, image.height)
+    glow.globalCompositeOperation = 'destination-out'
+    glow.drawImage(mask, pad, pad)
+    halo = { unit, image, pad }
+    halos.set(mask, halo)
+  }
+  context.drawImage(halo.image, -halo.pad, -halo.pad)
+}
+
+function drawHaloFrame(context: CanvasRenderingContext2D, rect: Rect, unit: number, dpr: number) {
+  const [x, y, right, bottom] = rect
+  const margin = 2 * unit
+  context.save()
+  context.beginPath()
+  context.roundRect(x - margin, y - margin, right - x + 2 * margin, bottom - y + 2 * margin, 4 * unit)
+  context.lineWidth = 4 * unit
+  context.strokeStyle = '#f2bc6b48'
+  context.shadowColor = guideAccent
+  context.shadowBlur = 9 * dpr
+  context.stroke()
+  context.shadowColor = 'transparent'
+  context.lineWidth = 1.4 * unit
+  context.strokeStyle = guideAccent
+  context.stroke()
+  context.restore()
 }
 
 function placeLayer(context: CanvasRenderingContext2D, layer: Layer, time: string, [x, y]: Pair) {
@@ -237,7 +300,7 @@ export function measurePureBlack(profile: Profile, layers: Layer[], at: string):
 
 export function render(
   canvas: HTMLCanvasElement, profile: Profile, layers: Layer[], at: string, selected: Layer | undefined,
-  tool: EditTool, origin: Pair, zoom: number, frame = false, dpr = 1,
+  tool: EditTool, origin: Pair, zoom: number, frame = false, dpr = 1, part?: LayerPart,
 ) {
   const context = canvas.getContext('2d')!
   const [width, height] = profile.canvas
@@ -256,23 +319,26 @@ export function render(
   drawComposition(context, profile, layers, at)
   context.restore()
   if (selected?.visible) {
-    if (selected.digital || isData(selected.id)) {
-      context.save()
-      context.strokeStyle = guideAccent
-      context.lineWidth = unit
-      context.setLineDash([4 * unit, 4 * unit])
-      const digital = selected.digital
-      const areas = digital ? [[digital.x, digital.y, digital.x + 4 * digital.width + colonWidth, digital.y + digital.height]]
-        : layout(selected.data!, profile.complications).panels
-      for (const [left, top, right, bottom] of areas) {
-        context.strokeRect(left, top, right - left, bottom - top)
+    if (selected.digital) {
+      const { x, y, width, height } = selected.digital
+      drawHaloFrame(context, [x, y, x + 4 * width + colonWidth, y + height], unit, dpr)
+    } else if (selected.data) {
+      for (const { item, panel } of layout(selected.data, profile.complications).entries) {
+        if (part?.kind === 'module' && item.id !== part.id) continue
+        drawHaloFrame(context, panel, unit, dpr)
       }
-      context.restore()
     } else {
-      guides(context, selected, profile.center, at, tool, unit)
+      const mask = selectionMask(selected, part?.kind === 'module' ? undefined : part)
+      if (mask) {
+        context.save()
+        placeLayer(context, selected, at, profile.center)
+        drawHalo(context, mask, unit)
+        context.restore()
+      }
+      if (!part && !selected.locked) guides(context, selected, profile.center, at, tool, unit)
     }
   }
-  if (selected?.visible && (isHand(selected.id) || selected.id === 'center') && !layers.some(layer => layer.digital)) {
+  if (selected?.visible && !selected.locked && (isHand(selected.id) || selected.id === 'center') && !layers.some(layer => layer.digital)) {
     const [x, y] = profile.center
     context.strokeStyle = guideAccent
     context.lineWidth = unit

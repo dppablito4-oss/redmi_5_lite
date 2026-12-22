@@ -152,6 +152,8 @@ export interface Numbering extends Partial<NumberAppearance> {
 export type MarkShape = 'line' | 'rectangle' | 'circle' | 'triangle' | 'diamond'
 export const markGroupLabels = { minor: 'Marcas de segundos', major: 'Marcas cada 5 minutos' } as const
 export type MarkGroup = keyof typeof markGroupLabels
+export type DialPart = { kind: 'hour'; hour: number } | { kind: 'marks'; group: MarkGroup; index?: number }
+export type LayerPart = DialPart | { kind: 'module'; id: string }
 
 export interface MarkOverride {
   x?: number

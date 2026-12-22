@@ -6,15 +6,15 @@ import { createDigitalLayers, validDigital, type DigitalStyle } from './digital'
 import { ExportDialog } from './ExportDialog'
 import { DesktopSettings } from './DesktopSettings'
 import { Inspector, type InspectorTab } from './Inspector'
-import { LayerList, type LayerPart } from './LayerList'
+import { LayerList } from './LayerList'
 import { ToolRail, ContextBar, Presets, Shortcuts } from './StudioTools'
 import { backgroundPreset, handPreset, reactor } from './presets'
-import { decorative, isExtra, layerKind, markGroupLabels } from './model'
+import { decorative, indexCount, isExtra, layerKind, markGroupLabels } from './model'
 import { Stage } from './Stage'
 import { activeArt, asciiTitle, checkedResponse, createBlankLayers, customSize, decodeImage, defaultTransform,
   initialTime, isData, isWidget, library, makeTabId, resizeLayer, slugForTitle,
   type Art, type ComplicationsSpec, type DataStyle, type DialStyle, type FontOption, type Layer,
-  type LayerId, type Profile, type Rect, type Transform } from './model'
+  type LayerId, type LayerPart, type Profile, type Rect, type Transform } from './model'
 import { isPack, unpack } from './assetPack'
 import { hourImageSlot } from './numbering'
 import { bytesToBase64, formatProjectSize, parseProject, projectBlob, rememberProjectImage } from './projectFile'
@@ -99,8 +99,11 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const active = layers.find(layer => layer.id === activeTab.selected) ?? layers[0]
   const selected = active.id
   const activePart = partSelection?.tab === activeTab.id && partSelection.layer === selected ? partSelection.part : undefined
-  const partSlot = activePart?.kind === 'marks' ? activePart.group : activePart?.kind === 'hour' ? 'hour-' + activePart.hour : 'main'
-  const importTarget = activePart?.kind === 'marks' ? markGroupLabels[activePart.group].toLowerCase()
+  const markIndex = activePart?.kind === 'marks' ? activePart.index : undefined
+  const partSlot = activePart?.kind === 'marks' ? (markIndex === undefined ? activePart.group : 'mark-' + markIndex)
+    : activePart?.kind === 'hour' ? 'hour-' + activePart.hour : 'main'
+  const importTarget = markIndex !== undefined ? (indexCount(active.dial?.indexes) === 60 ? 'marca de ' + markIndex + ' s' : 'marca ' + (markIndex + 1))
+    : activePart?.kind === 'marks' ? markGroupLabels[activePart.group].toLowerCase()
     : activePart?.kind === 'hour' ? 'número ' + (activePart.hour || 12) : active.label
   const [pureBlack, setPureBlack] = useState(() => measurePureBlack(profile, layers, initialTime))
 
@@ -1019,7 +1022,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       <Stage key={activeTab.id} title={activeTab.name} pan={pan || space} guides={guides} frame={frame} blocked={uploading}
         contextBar={<ContextBar layer={active} tool={tool} choose={chooseMode} edit={patch => edit(selected, patch)}
           duplicate={() => insertDecoration(true)} remove={removeDecoration} reorder={front => reorder(selected, front)} />}
-        profile={profile} layers={layers} selected={active} tool={tool} setTool={chooseMode} preview={preview}
+        profile={profile} layers={layers} selected={active} part={activePart} tool={tool} setTool={chooseMode} preview={preview}
         setPreview={setPreview} onGestureStart={() => { coalesceRef.current = { key: '', at: 0 } }} onSelect={select} onEdit={edit} onDigital={editDigital}
         onModuleFocus={id => setPartSelection({ tab: activeTab.id, layer: 'data', part: { kind: 'module', id } })}
         onModules={modules => editData('data', { modules })} onDrop={files => void importImages(partSlot, files)} />
@@ -1029,7 +1032,10 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         moduleFocus={activePart?.kind === 'module' ? activePart.id : undefined}
         onModuleFocus={id => selectLayerPart('data', { kind: 'module', id })}
         hour={activePart?.kind === 'hour' ? activePart.hour : undefined}
-        markGroup={activePart?.kind === 'marks' ? activePart.group : undefined} onShowLayer={() => select(selected)}
+        markGroup={activePart?.kind === 'marks' ? activePart.group : undefined} markIndex={markIndex}
+        onMarkIndex={index => {
+          if (activePart?.kind === 'marks') setPartSelection({ tab: activeTab.id, layer: selected, part: { ...activePart, index } })
+        }} onShowLayer={() => select(selected)}
         onDeleteText={layerKind(active.id) === 'letters' ? removeDecoration : undefined}
         onDial={update => editDial(selected, update)} onData={(update, enableLayer) => editData(selected, update, enableLayer)}
         digitalFace={layers.some(layer => layer.digital)} onDigital={editDigital}

@@ -1,5 +1,5 @@
 import { ImagePlus } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { activeArt, indexCount, isHourIndex, type DialStyle, type Layer, type MarkOverride, type MarkShape } from './model'
 import { ColorField, NumberField } from './PropertyFields'
 
@@ -20,12 +20,11 @@ function ShapeField({ label, value, inherit, onChange }: {
   </label>
 }
 
-export function MarkControls({ layer, group, onDial, onChoose, onImport, working }: {
-  group?: 'major' | 'minor'
+export function MarkControls({ layer, group, selectedIndex, onSelectIndex, onDial, onChoose, onImport, working }: {
+  group?: 'major' | 'minor'; selectedIndex?: number; onSelectIndex?: (index?: number) => void
   layer: Layer; onDial: (change: Partial<DialStyle>) => void; onChoose: (slot: string, id: string | null) => void
   onImport: (slot: string, files: File[]) => void; working: boolean
 }) {
-  const [selected, setSelected] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const groupInput = useRef<HTMLInputElement>(null)
   const dial = layer.dial!
@@ -33,8 +32,8 @@ export function MarkControls({ layer, group, onDial, onChoose, onImport, working
   const count = indexCount(indexes)
   const groupIndexes = Array.from({ length: count }, (_, i) => i)
     .filter(i => group && isHourIndex(i, count) === (group === 'major'))
-  const index = groupIndexes.includes(selected) ? selected : groupIndexes[0] ?? 0
-  const item = indexes.items?.[index]
+  const index = selectedIndex !== undefined && groupIndexes.includes(selectedIndex) ? selectedIndex : undefined
+  const item = index === undefined ? undefined : indexes.items?.[index]
   const major = group === 'major'
   const style = group ? indexes.groups?.[group] : undefined
   const groupArt = group ? activeArt(layer, group) : undefined
@@ -42,6 +41,7 @@ export function MarkControls({ layer, group, onDial, onChoose, onImport, working
   const art = activeArt(layer, slot)
 
   function updateMark(update: MarkOverride) {
+    if (index === undefined) return
     onDial({ indexes: { ...indexes, items: { ...indexes.items, [index]: { ...item, ...update } } } })
   }
 
@@ -100,11 +100,15 @@ export function MarkControls({ layer, group, onDial, onChoose, onImport, working
     {!!groupIndexes.length && <section className="property-section">
       <h3>Ajuste por índice</h3>
       <label className="wide-field"><span>Índice</span>
-        <select name="mark-index" value={index} onChange={event => setSelected(Number(event.currentTarget.value))}>
+        <select name="mark-index" value={index ?? ''} onChange={event => {
+          const value = event.currentTarget.value
+          onSelectIndex?.(value === '' ? undefined : Number(value))
+        }}>
+          <option value="">Grupo completo</option>
           {groupIndexes.map(i => <option key={i} value={i}>{count === 60 ? String(i).padStart(2, '0') + ' s' : 'Posición ' + (i + 1)}</option>)}
         </select>
       </label>
-      <div className="number-item-fields" key={index}>
+      {index !== undefined && <div className="number-item-fields" key={index}>
         <label className="checkbox-field"><input type="checkbox" name="hide-mark" checked={item?.hidden ?? false}
           onChange={event => updateMark({ hidden: event.currentTarget.checked })} /> Ocultar índice</label>
         <ShapeField label="Forma individual" value={item?.shape ?? ''} inherit onChange={shape => updateMark({ shape })} />
@@ -142,7 +146,7 @@ export function MarkControls({ layer, group, onDial, onChoose, onImport, working
           delete items[index]
           onDial({ indexes: { ...indexes, items } })
         }}>Restaurar ajustes de este índice</button>
-      </div>
+      </div>}
     </section>}</>}
   </>
 }

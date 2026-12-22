@@ -114,13 +114,13 @@ function slots(layer: Layer): [string, string][] {
 export type InspectorTab = 'art' | 'transform' | 'dial'
 
 export function Inspector({ tab, setTab, layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
-  hour, markGroup, moduleFocus, onModuleFocus, onShowLayer, onDeleteText, onData, onDigital, digitalFace, onToggleVisible,
+  hour, markGroup, markIndex, onMarkIndex, moduleFocus, onModuleFocus, onShowLayer, onDeleteText, onData, onDigital, digitalFace, onToggleVisible,
   onImport, onChoose, onRemove, fonts, onFont }: {
   tab: InspectorTab; setTab: (tab: InspectorTab) => void
   layer: Layer; profile: Profile; working: boolean; tool: EditTool; setTool: (tool: EditTool) => void
   onEdit: (update: Partial<Transform>) => void; onSize: (size: Pair) => void; onReset: () => void
   onDial: (update: Partial<DialStyle>) => void; onData: (update: Partial<DataStyle>, enableLayer?: boolean) => void
-  hour?: number; markGroup?: MarkGroup; moduleFocus?: string
+  hour?: number; markGroup?: MarkGroup; markIndex?: number; onMarkIndex: (index?: number) => void; moduleFocus?: string
   onModuleFocus: (id: string) => void; onShowLayer: () => void; onDeleteText?: () => void
   digitalFace: boolean
   onDigital: (update: Partial<DigitalStyle>) => void
@@ -155,7 +155,8 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
     <div className="inspector-body">
       {source && <div className="generated-notice"><p>La imagen de la capa tapa los elementos generados.</p>
         <button type="button" className="secondary-button" onClick={() => onChoose('main', null)}>Mostrar el dial generado</button></div>}
-      {markGroup ? <MarkControls key={markGroup} layer={layer} group={markGroup} onDial={onDial} onChoose={onChoose} onImport={onImport} working={working} />
+      {markGroup ? <MarkControls key={markGroup} layer={layer} group={markGroup} selectedIndex={markIndex} onSelectIndex={onMarkIndex}
+        onDial={onDial} onChoose={onChoose} onImport={onImport} working={working} />
         : <NumberingControls key={hour} layer={layer} hour={hour} onDial={onDial} fonts={fonts} onImport={onImport} working={working} />}
     </div>
   </aside>

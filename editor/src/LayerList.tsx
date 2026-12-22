@@ -1,9 +1,7 @@
 import { ChevronDown, ChevronRight, Eye, EyeOff, LockKeyhole, LockKeyholeOpen, Plus, Type } from 'lucide-react'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { positions } from './modules'
-import { activeArt, decorative, layerKind, markGroupLabels, type ComplicationsSpec, type Layer, type LayerId, type MarkGroup } from './model'
-
-export type LayerPart = { kind: 'module'; id: string } | { kind: 'hour'; hour: number } | { kind: 'marks'; group: MarkGroup }
+import { activeArt, decorative, layerKind, markGroupLabels, type ComplicationsSpec, type Layer, type LayerId, type LayerPart, type MarkGroup } from './model'
 
 const layerMime = 'application/x-esfera-layer'
 const hours = Array.from({ length: 12 }, (_, index) => index + 1)

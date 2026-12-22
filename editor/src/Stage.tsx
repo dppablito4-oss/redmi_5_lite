@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Poin
 import { drawComposition, handlePoints, hitLayer, render, rotatePoint, toArt, type EditTool } from './canvas'
 import { colonWidth, type DigitalStyle } from './digital'
 import { activeArt, clamp, handAngle, initialTime, isHand, isWidget, nextSecond, referenceTimes, slugForTitle,
-  type ModulePosition, type Layer, type LayerId, type Pair, type Profile, type Rect, type Transform } from './model'
+  type ModulePosition, type Layer, type LayerId, type LayerPart, type Pair, type Profile, type Rect, type Transform } from './model'
 import { normalizeRotation } from './tabs'
 
 type Drag = { moduleId?: string; kind: 'move' | 'rotate' | 'crop' | 'stretch'; layer: Layer; start: Pair; at: string; handle: number; pointer: number }
@@ -29,9 +29,9 @@ export function dragCrop(layer: Layer, corner: number, [x, y]: Pair): Rect {
   return result
 }
 
-export function Stage({ title, pan, frame, guides, blocked, contextBar, profile, layers, selected, tool, setTool, preview, setPreview, onSelect, onEdit, onDigital, onModules, onModuleFocus, onDrop, onGestureStart }: {
+export function Stage({ title, pan, frame, guides, blocked, contextBar, profile, layers, selected, part, tool, setTool, preview, setPreview, onSelect, onEdit, onDigital, onModules, onModuleFocus, onDrop, onGestureStart }: {
   title: string; pan: boolean; frame: boolean; guides: boolean; blocked?: boolean; contextBar: ReactNode
-  profile: Profile; layers: Layer[]; selected: Layer; tool: EditTool; setTool: (tool: EditTool) => void
+  profile: Profile; layers: Layer[]; selected: Layer; part?: LayerPart; tool: EditTool; setTool: (tool: EditTool) => void
   preview: boolean; setPreview: (preview: boolean) => void
   onModuleFocus: (id: string) => void
   onModules: (modules: ModulePosition[]) => void
@@ -95,14 +95,14 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
 
   useLayoutEffect(() => {
     if (canvas.current && viewport[0] > 0 && viewport[1] > 0) {
-      render(canvas.current, profile, layers, at, preview || selected.locked ? undefined : selected, mode, origin, zoom, frame, dpr)
+      render(canvas.current, profile, layers, at, preview ? undefined : selected, mode, origin, zoom, frame, dpr, part)
     }
-  }, [profile, layers, at, preview, selected, mode, origin[0], origin[1], zoom, frame, dpr, viewport[0], viewport[1]])
+  }, [profile, layers, at, preview, selected, part, mode, origin[0], origin[1], zoom, frame, dpr, viewport[0], viewport[1]])
 
   function start(event: PointerEvent<HTMLCanvasElement>) {
     if (blocked || pan || preview || event.button !== 0 || drag.current) return
     const point = position(event.currentTarget, event, origin, unit)
-    const canTransformSelected = selected.visible && !selected.locked && !isWidget(selected.id)
+    const canTransformSelected = !part && selected.visible && !selected.locked && !isWidget(selected.id)
     const artPoint = toArt(point, profile.center, selected, at)
     const handle = canTransformSelected ? handlePoints(selected, mode, unit).findIndex(([x, y]) =>
       Math.hypot(artPoint[0] - x, artPoint[1] - y) <= 10 * unit) : -1
