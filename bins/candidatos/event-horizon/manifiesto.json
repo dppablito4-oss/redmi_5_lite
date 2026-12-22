@@ -1,12 +1,12 @@
 {
   "artifact": "event-horizon-v5.2.154.bin",
-  "title": "Event Horizon",
-  "watchface_id": "746131280",
+  "title": "Event Horizon V2",
+  "watchface_id": "746014816",
   "model": "Redmi Watch 5 Lite",
   "device_type": 3652,
   "target_firmware": "5.2.154",
-  "size_bytes": 191436,
-  "sha256": "601385e97f96753912b1def4ebe7b4b513fdd7175084ef97054ba853c851c041",
+  "size_bytes": 195972,
+  "sha256": "d6f138fa9bb9d07c9a322903b32395943529de114f51960729f1b76b4c5c5294",
   "desktop_validation": {
     "status": "VALIDATION_OK",
     "platform": "Windows",

@@ -15,7 +15,7 @@ Estos BIN se instalaron y probaron en un **Redmi Watch 5 Lite con firmware 5.2.1
 
 ## Esferas pendientes de prueba en el reloj
 
-- [Event Horizon](candidatos/event-horizon/README.md) · Disco de acreción, horizonte planetario, números romanos y 5 módulos nativos (fecha, día, batería, pulso, pasos y kcal). Validación `VALIDATION_OK` en escritorio para 5.2.154.
+- [Event Horizon V2](candidatos/event-horizon/README.md) · Disco de acreción, horizonte planetario, números romanos, paleta azul hielo/dorado y 5 módulos nativos (fecha, día, batería, pulso, pasos y kcal). Validación `VALIDATION_OK` en escritorio para 5.2.154.
 - [Marea Abisal](candidatos/marea-abisal/README.md) · Batiscafo de latón, agujas luminiscentes e indicadores de fecha y actividad. Validación de escritorio para 5.2.154.
 
 ## Instalación con Gadgetbridge
