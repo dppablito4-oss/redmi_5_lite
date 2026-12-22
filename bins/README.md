@@ -5,6 +5,7 @@ Estos BIN se instalaron y probaron en un **Redmi Watch 5 Lite con firmware 5.2.1
 | Vista previa | Esfera | Descargas y documentación |
 | --- | --- | --- |
 | ![Bosque Bioluminiscente](bosque-bioluminiscente/vista-previa.png) | **Bosque Bioluminiscente** · Arte AMOLED con hongos bioluminiscentes, agujas de rama luminosa y 5 módulos nativos (fecha, día, batería, pulso, pasos y kcal). En Gadgetbridge aparece como `Bosque bioluminiscente`. | [BIN](bosque-bioluminiscente/bosque-bioluminiscente-v5.2.154.bin) · [Prueba y SHA-256](bosque-bioluminiscente/manifiesto.json) |
+| ![Event Horizon V2](event-horizon/vista-previa.png) | **Event Horizon V2** · Disco de acreción sobre negro puro, horizonte planetario, números romanos, paleta azul hielo/dorado y 5 módulos nativos (fecha, día, batería, pulso, pasos y kcal). En Gadgetbridge aparece como `Event Horizon V2`. | [BIN](event-horizon/event-horizon-v5.2.154.bin) · [Prueba y SHA-256](event-horizon/manifiesto.json) |
 | ![Mecha Prime AMOLED](mecha-prime-amoled/vista-previa.png) | **Mecha Prime AMOLED** · Chasis mecánico azul/carmesí sobre negro puro, 12 marcas luminosas, cardinales metálicos y 5 módulos nativos (fecha, día, batería, pulso, pasos y kcal). En Gadgetbridge aparece como `Mecha Prime AMOLED`. | [BIN](mecha-prime-amoled/mecha-prime-amoled-v5.2.154.bin) · [Prueba y SHA-256](mecha-prime-amoled/manifiesto.json) |
 | ![Abismo Carmesí](abismo-carmesi/vista-previa.png) | **Abismo Carmesí** · Tentáculos, relámpagos rojos y números serif. En Gadgetbridge aparece como `Abismo Carmesi`. | [BIN](abismo-carmesi/abismo-carmesi-v5.2.154.bin) · [Prueba y SHA-256](abismo-carmesi/manifiesto.json) · [Diseño y código](../faces/abismo-carmesi/README.md) |
 | ![Stranger Abyss](stranger-abyss/vista-previa.png) | **Stranger Abyss** · Revisión de Abismo Carmesí con números en doble óvalo y agujas de tentáculo renovadas. En Gadgetbridge aparece como `Stranger Abyss`. | [BIN](stranger-abyss/stranger-abyss-v5.2.154.bin) · [Prueba y SHA-256](stranger-abyss/manifiesto.json) · [Diseño y código](../faces/abismo-carmesi/README.md#stranger-abyss--revisión-de-abismo-carmesí) |
@@ -16,7 +17,6 @@ Estos BIN se instalaron y probaron en un **Redmi Watch 5 Lite con firmware 5.2.1
 ## Esferas pendientes de prueba en el reloj
 
 - [Stark V2](candidatos/stark-v2/README.md) · Núcleo cian sobre chasis carmesí y dorado, números romanos y 5 módulos nativos (fecha, día, batería, pulso, pasos y kcal). Validación `VALIDATION_OK` en escritorio para 5.2.154.
-- [Event Horizon V2](candidatos/event-horizon/README.md) · Disco de acreción, horizonte planetario, números romanos, paleta azul hielo/dorado y 5 módulos nativos (fecha, día, batería, pulso, pasos y kcal). Validación `VALIDATION_OK` en escritorio para 5.2.154.
 - [Marea Abisal](candidatos/marea-abisal/README.md) · Batiscafo de latón, agujas luminiscentes e indicadores de fecha y actividad. Validación de escritorio para 5.2.154.
 
 ## Instalación con Gadgetbridge

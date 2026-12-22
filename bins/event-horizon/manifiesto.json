@@ -4,7 +4,7 @@
   "watchface_id": "746014816",
   "model": "Redmi Watch 5 Lite",
   "device_type": 3652,
-  "target_firmware": "5.2.154",
+  "firmware": "5.2.154",
   "size_bytes": 195972,
   "sha256": "d6f138fa9bb9d07c9a322903b32395943529de114f51960729f1b76b4c5c5294",
   "desktop_validation": {
@@ -29,8 +29,9 @@
     "data_above_hands": false
   },
   "device_validation": {
-    "status": "PENDING",
-    "confirmed_by_owner": false
+    "status": "DEVICE_TESTED",
+    "date": "2026-12-22",
+    "confirmed_by_owner": true
   },
-  "format_reference": "../../analog-smoke-native/manifiesto.json"
+  "format_reference": "../analog-smoke-native/manifiesto.json"
 }
