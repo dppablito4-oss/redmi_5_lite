@@ -9,23 +9,33 @@ const fields = [
   ['opacity', 'Opacidad', 0, 100, '%'],
   ['rotation', 'Rotación del glifo', -360, 360, '°'],
   ['spacing', 'Espaciado de caracteres', -8, 30, 'px'],
-  ['outline', 'Contorno', 0, 12, 'px'],
-  ['shadow', 'Aura o sombra', 0, 24, 'px'],
 ] as const
 
 function AppearanceFields({ value, onChange }: {
   value: NumberAppearance; onChange: (change: Partial<NumberAppearance>) => void
 }) {
-  return <>
-    <div className="field-grid">
+  return <div className="field-grid">
       {fields.map(([key, label, min, max, unit]) =>
         <NumberField key={key} label={label} value={value[key]} min={min} max={max} unit={unit}
           onChange={number => onChange({ [key]: number })} />)}
     </div>
-    {value.outline > 0 && <ColorField label="Color del contorno" color={value.outlineColor}
-      onChange={outlineColor => onChange({ outlineColor })} />}
-    {value.shadow > 0 && <ColorField label="Color de la sombra" color={value.shadowColor}
-      onChange={shadowColor => onChange({ shadowColor })} />}
+}
+
+export function NumberEffectFields({ value, colors, onChange }: {
+  value: NumberAppearance; colors: { outlineColor?: string; shadowColor?: string }
+  onChange: (change: Partial<NumberAppearance>) => void
+}) {
+  const outlineColor = colors.outlineColor ?? (value.outline ? value.outlineColor : '#f2bc6b')
+  const shadowColor = colors.shadowColor ?? (value.shadow ? value.shadowColor : '#f2bc6b')
+  return <>
+    <div className="field-grid">
+      <NumberField label="Contorno" value={value.outline} min={0} max={12}
+        onChange={outline => onChange(outline && !value.outline && !colors.outlineColor ? { outline, outlineColor } : { outline })} />
+      <NumberField label="Resplandor" value={value.shadow} min={0} max={24}
+        onChange={shadow => onChange(shadow && !value.shadow && !colors.shadowColor ? { shadow, shadowColor } : { shadow })} />
+    </div>
+    <ColorField label="Color del contorno" color={outlineColor} onChange={outlineColor => onChange({ outlineColor })} />
+    <ColorField label="Color del resplandor" color={shadowColor} onChange={shadowColor => onChange({ shadowColor })} />
   </>
 }
 
@@ -75,6 +85,8 @@ export function NumberingControls({ layer, hour, onDial, fonts, onImport, workin
       <details className="number-details">
         <summary>Apariencia global</summary>
         <AppearanceFields value={numberAppearance(dial)} onChange={change => onDial({ numbering: { ...numbering, ...change } })} />
+        <NumberEffectFields value={numberAppearance(dial)} colors={numbering}
+          onChange={change => onDial({ numbering: { ...numbering, ...change } })} />
       </details>
       <button className="secondary-button" type="button" disabled={working} onClick={() => input.current?.click()}>
         <ImagePlus size={14} /> Importar imágenes del 1 al 12
@@ -103,6 +115,7 @@ export function NumberingControls({ layer, hour, onDial, fonts, onImport, workin
             event.currentTarget.value = ''
             if (file) onImport('hour-' + hour, [file])
           }} />
+        <NumberEffectFields value={style} colors={{ ...numbering, ...individual }} onChange={updateHour} />
         <label className="wide-field"><span>Texto personalizado</span>
           <input name="hour-number-text" maxLength={24} value={individual?.text ?? ''}
             placeholder={numberLabel(hour, numbering.mode)}

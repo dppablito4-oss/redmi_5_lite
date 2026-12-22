@@ -2,7 +2,7 @@ import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizonta
   AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Crop, Crosshair, Link2, Unlink } from 'lucide-react'
 import { useState } from 'react'
 import { activeArt, clamp, customSize, defaultTransform, fitSize, type Layer, type Transform } from './model'
-import { ColorField, NumberField } from './PropertyFields'
+import { NumberField } from './PropertyFields'
 import type { EditTool } from './canvas'
 
 type Edit = (change: Partial<Transform>) => void
@@ -83,13 +83,6 @@ export function VisualControls({ layer, edit, tool, setTool }: {
       </div>}
       <Slider name="contrast" label="Contraste" min={0} value={t.contrast} onChange={contrast => edit({ contrast })} />
       <Slider name="saturation" label="Saturación" value={t.saturation} onChange={saturation => edit({ saturation })} />
-      {layer.id !== 'background' && <>
-        <div className="field-grid">
-          <NumberField label="Contorno" value={t.strokePx ?? 0} min={0} max={12} onChange={strokePx => edit({ strokePx })} />
-          <NumberField label="Aura" value={t.halo ?? 0} min={0} max={12} onChange={halo => edit({ halo })} />
-        </div>
-        <ColorField label="Color del efecto" color={t.effectColor ?? '#000000'} onChange={effectColor => edit({ effectColor })} />
-      </>}
       <Slider name="brightness" label="Brillo" min={50} max={180} value={t.brightness ?? 100} onChange={brightness => edit({ brightness })} />
     </section>
     {image && <section className="visual-section visual-crop">

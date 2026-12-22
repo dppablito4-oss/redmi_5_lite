@@ -1,4 +1,5 @@
-import { decodeImage, defaultTransform, createDataLayer, type Layer, type Pair, type Profile } from './model'
+import { decodeImage, defaultTransform, createDataLayer, type ArtEffects, type Layer, type Pair, type Profile } from './model'
+import { expandedEffects, inkBounds } from './effects'
 
 export const colonWidth = 24
 export interface DigitalStyle {
@@ -39,6 +40,7 @@ function createCanvas(width: number, height: number) {
 }
 
 const glyphCache = new WeakMap<DigitalStyle, Record<string, HTMLCanvasElement>>()
+const styledGlyphCache = new WeakMap<DigitalStyle, { key: string; glyphs: Record<string, HTMLCanvasElement> }>()
 
 // Clockwise from the top, then the horizontal bar across the middle.
 const segments = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg']
@@ -63,7 +65,7 @@ function drawSegments(ctx: CanvasRenderingContext2D, digit: number) {
   }
 }
 
-export function digitalGlyphs(style: DigitalStyle) {
+function plainDigitalGlyphs(style: DigitalStyle) {
   const cached = glyphCache.get(style)
   if (cached) return cached
   const glyphs: Record<string, HTMLCanvasElement> = {}
@@ -101,8 +103,31 @@ export function digitalGlyphs(style: DigitalStyle) {
   return glyphs
 }
 
-export function drawDigital(ctx: CanvasRenderingContext2D, style: DigitalStyle, at: string) {
-  const glyphs = digitalGlyphs(style)
+export function digitalGlyphs(style: DigitalStyle, effects?: ArtEffects) {
+  const plain = plainDigitalGlyphs(style)
+  if (!effects?.strokePx && !effects?.halo) return plain
+  const key = JSON.stringify([effects.strokePx, effects.halo, effects.effectColor])
+  const cached = styledGlyphCache.get(style)
+  if (cached?.key === key) return cached.glyphs
+  const glyphs = Object.fromEntries(Object.entries(plain).map(([name, source]) => {
+    const { image } = expandedEffects(source, effects)
+    const bounds = inkBounds(image, 0)
+    if (!bounds) return [name, source]
+    const [left, top, right, bottom] = bounds
+    const [cx, cy] = [image.width / 2, image.height / 2]
+    const fit = Math.min(1, source.width / (2 * Math.max(cx - left, right - cx)),
+      source.height / (2 * Math.max(cy - top, bottom - cy)))
+    const result = createCanvas(source.width, source.height)
+    result.getContext('2d')!.drawImage(image, (source.width - image.width * fit) / 2,
+      (source.height - image.height * fit) / 2, image.width * fit, image.height * fit)
+    return [name, result]
+  }))
+  styledGlyphCache.set(style, { key, glyphs })
+  return glyphs
+}
+
+export function drawDigital(ctx: CanvasRenderingContext2D, style: DigitalStyle, at: string, effects?: ArtEffects) {
+  const glyphs = digitalGlyphs(style, effects)
   const [hours, minutes] = at.split(':')
   const { x, y, width } = style
   ctx.drawImage(glyphs[`hour-${hours[0]}.png`], x, y)

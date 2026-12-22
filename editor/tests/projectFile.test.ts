@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createDataLayer, defaultTransform, type Layer, type Pair } from '../src/model.ts'
+import { createDataLayer, defaultTransform, markEffects, type Layer, type Pair } from '../src/model.ts'
 import { bytesToBase64, formatProjectSize, projectBlob, readProject } from '../src/projectFile.ts'
 import { applyHourAppearance, numberAppearance } from '../src/numbering.ts'
 
@@ -108,6 +108,24 @@ describe('projectFile validation & serialization', () => {
     assert.equal(numberAppearance({ ...dial, numbering }, numbering.hours?.[4]).outline, 3)
     assert.equal(numberAppearance({ ...dial, numbering }).shadow, 7)
     assert.deepEqual(dial.angles, { 4: 125 })
+  })
+
+  it('preserves artwork effects and keeps a mark override independent of its group', async () => {
+    const layers = base.map(layer => {
+      if (layer.id === 'letters') return { ...layer, libraries: {
+        ...layer.libraries, 'letter-0': { entries: [], active: null, effects: { halo: 5, effectColor: '#ffdd33' } },
+      } }
+      if (layer.id === 'ticks' && layer.dial) return { ...layer, dial: { ...layer.dial, indexes: {
+        groups: { major: { strokePx: 2, halo: 4, effectColor: '#ffdd33' } }, items: { 5: { halo: 0 } },
+      } } }
+      return layer
+    })
+    const saved = readProject(await projectBlob(layers, []).text(), base, CANVAS)
+    assert.deepEqual(saved.layers.find(layer => layer.id === 'letters')?.libraries['letter-0'].effects,
+      { halo: 5, effectColor: '#ffdd33' })
+    const indexes = saved.layers.find(layer => layer.id === 'ticks')?.dial?.indexes
+    assert.deepEqual(markEffects(indexes, 'major', 5), { strokePx: 2, halo: 0, effectColor: '#ffdd33' })
+    assert.deepEqual(markEffects(indexes, 'major', 10), { strokePx: 2, halo: 4, effectColor: '#ffdd33' })
   })
 
   it('rejects unsupported version, duplicate/unknown layers, invalid transform, tint, dial, and fonts', () => {

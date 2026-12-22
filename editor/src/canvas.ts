@@ -1,6 +1,6 @@
 import { renderDataPanelsCanvas, renderDataValuesCanvas } from './data'
 import { layout } from './modules'
-import { addEffects } from './effects'
+import { addEffects, inkBounds } from './effects'
 import { drawDial } from './dial'
 import { colonWidth, drawDigital } from './digital'
 import { activeArt, handAngle, initialTime, isData, isHand, isWidget, type DialPart, type Layer, type LayerPart,
@@ -10,7 +10,7 @@ const guideAccent = '#f2bc6b'
 export type EditTool = 'move' | 'crop' | 'stretch'
 const sprites = new WeakMap<Layer, HTMLCanvasElement>()
 const partSprites = new WeakMap<Layer, { part: DialPart; mask: HTMLCanvasElement }>()
-const halos = new WeakMap<HTMLCanvasElement, { unit: number; image: HTMLCanvasElement; pad: number }>()
+const selectionBounds = new WeakMap<HTMLCanvasElement, Rect | null>()
 
 export function rotatePoint([x, y]: Pair, angle: number): Pair {
   const radians = angle * Math.PI / 180
@@ -62,7 +62,7 @@ function paintSprite(layer: Layer, part?: DialPart): HTMLCanvasElement {
   canvas.height = layer.size[1]
   const context = canvas.getContext('2d', { willReadFrequently: true })!
   if (layer.digital) {
-    drawDigital(context, layer.digital, initialTime)
+    drawDigital(context, layer.digital, initialTime, layer.transform)
     return canvas
   }
   const { contrast, saturation, width, height } = layer.transform
@@ -107,32 +107,12 @@ function selectionMask(layer: Layer, part?: DialPart): HTMLCanvasElement | undef
   return mask
 }
 
-function drawHalo(context: CanvasRenderingContext2D, mask: HTMLCanvasElement, unit: number) {
-  let halo = halos.get(mask)
-  if (halo?.unit !== unit) {
-    const radius = Math.max(1, 4 * unit)
-    const rim = Math.max(1, 1.5 * unit)
-    const pad = Math.ceil(3 * radius)
-    const image = document.createElement('canvas')
-    image.width = mask.width + 2 * pad
-    image.height = mask.height + 2 * pad
-    const glow = image.getContext('2d')!
-    glow.shadowColor = guideAccent
-    glow.shadowBlur = 2 * radius
-    glow.drawImage(mask, pad, pad)
-    glow.shadowColor = 'transparent'
-    glow.globalAlpha = .65
-    for (const [x, y] of [[-rim, 0], [rim, 0], [0, -rim], [0, rim]]) glow.drawImage(mask, pad + x, pad + y)
-    glow.globalAlpha = 1
-    glow.globalCompositeOperation = 'source-in'
-    glow.fillStyle = guideAccent
-    glow.fillRect(0, 0, image.width, image.height)
-    glow.globalCompositeOperation = 'destination-out'
-    glow.drawImage(mask, pad, pad)
-    halo = { unit, image, pad }
-    halos.set(mask, halo)
-  }
-  context.drawImage(halo.image, -halo.pad, -halo.pad)
+function spriteBounds(mask: HTMLCanvasElement): Rect | null {
+  const cached = selectionBounds.get(mask)
+  if (cached !== undefined) return cached
+  const bounds = inkBounds(mask) ?? null
+  selectionBounds.set(mask, bounds)
+  return bounds
 }
 
 function drawHaloFrame(context: CanvasRenderingContext2D, rect: Rect, unit: number, dpr: number) {
@@ -219,7 +199,7 @@ function guides(context: CanvasRenderingContext2D, layer: Layer, center: Pair, a
   const [x, y, w, h] = cropRect(layer, true)
   context.setLineDash([])
   context.strokeStyle = guideAccent
-  context.strokeRect(x, y, w, h)
+  if (tool === 'crop') context.strokeRect(x, y, w, h)
   const points = handlePoints(layer, tool, unit)
   if (tool === 'move') {
     context.beginPath()
@@ -248,7 +228,7 @@ export function drawComposition(
   const drawLayer = (layer: Layer) => {
     if (!layer.visible || isData(layer.id)) return
     if (layer.digital) {
-      drawDigital(context, layer.digital, at)
+      drawDigital(context, layer.digital, at, layer.transform)
       return
     }
     context.save()
@@ -329,10 +309,11 @@ export function render(
       }
     } else {
       const mask = selectionMask(selected, part?.kind === 'module' ? undefined : part)
-      if (mask) {
+      const bounds = mask ? spriteBounds(mask) : null
+      if (bounds) {
         context.save()
         placeLayer(context, selected, at, profile.center)
-        drawHalo(context, mask, unit)
+        drawHaloFrame(context, bounds, unit, dpr)
         context.restore()
       }
       if (!part && !selected.locked) guides(context, selected, profile.center, at, tool, unit)

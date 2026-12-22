@@ -1,6 +1,6 @@
 import { checkModules } from './modules'
 import { decorative, isExtra, layerKind, customSize, decodeImage, fonts as builtInFonts, resizeLayer, type DataStyle, type DialStyle,
-  type FontOption, type Layer, type LayerId, type Library, type Pair, type Profile, type Transform } from './model'
+  type ArtEffects, type FontOption, type Layer, type LayerId, type Library, type Pair, type Profile, type Transform } from './model'
 import { digitalLayer, validDigital, type DigitalStyle } from './digital'
 
 const PROJECT_VERSION = 1
@@ -16,6 +16,7 @@ interface SavedLibrary {
   entries: SavedArt[]
   active: string | null
   placements?: Record<string, { size: Pair; transform: Transform }>
+  effects?: ArtEffects
 }
 
 interface SavedLayer {
@@ -99,6 +100,7 @@ function serializeProject(layers: Layer[], fontOptions: FontOption[], name?: str
       libraries[slot] = {
         active: lib.active,
         placements: lib.placements,
+        effects: lib.effects,
         entries: lib.entries.map(art => art.id === 'sample'
           ? { id: art.id, name: art.name }
           : { id: art.id, name: art.name, png: imageToBase64Png(art.image) }),
@@ -143,12 +145,18 @@ function isSize(value: unknown): value is Pair {
     value.every(part => Number.isInteger(part) && part > 0)
 }
 
+function validArtEffects(value: Record<string, unknown>, maxStroke = 12, maxGlow = 12): boolean {
+  const fits = (effect: unknown, max: number) => effect === undefined ||
+    (typeof effect === 'number' && effect >= 0 && effect <= max)
+  return fits(value.strokePx, maxStroke) && fits(value.halo, maxGlow) &&
+    (value.effectColor === undefined || (typeof value.effectColor === 'string' && /^#[0-9a-f]{6}$/i.test(value.effectColor)))
+}
+
 function isTransform(value: unknown): value is Transform {
   if (!isRecord(value)) return false
   const { x, y, width, height, rotation, contrast, saturation, opacity, crop } = value
   return [x, y, width, height, rotation, contrast, saturation].every(part => Number.isFinite(part)) &&
-    [value.halo, value.strokePx].every(v => v === undefined || typeof v === 'number' && v >= 0 && v <= 12) &&
-    (value.effectColor === undefined || typeof value.effectColor === 'string' && /^#[0-9a-f]{6}$/i.test(value.effectColor)) &&
+    validArtEffects(value) &&
     (value.brightness === undefined || typeof value.brightness === 'number' && value.brightness >= 0 && value.brightness <= 200) &&
     (value.flipX === undefined || typeof value.flipX === 'boolean') &&
     (value.flipY === undefined || typeof value.flipY === 'boolean') &&
@@ -171,11 +179,17 @@ function validDial(value: unknown, fallback: DialStyle): boolean {
     const items = settings[key]
     return items === undefined || (isRecord(items) && Object.values(items).every(isRecord))
   }
+  const validMarkEffects = (settings: unknown, key: string) => {
+    if (settings === undefined) return true
+    if (!isRecord(settings)) return false
+    const entries = settings[key]
+    return entries === undefined || (isRecord(entries) && Object.values(entries).every(item => isRecord(item) && validArtEffects(item)))
+  }
   return Object.entries(fallback).every(([key, defaultValue]) => value[key] === undefined ||
     typeof value[key] === typeof defaultValue) &&
     (value.insetPx === undefined || typeof value.insetPx === 'number' && value.insetPx >= 8 && value.insetPx <= 109) &&
     (angles === undefined || isFiniteRecord(angles)) &&
-    validOverrides(numbering, 'hours') && validOverrides(indexes, 'items')
+    validOverrides(numbering, 'hours') && validMarkEffects(indexes, 'items') && validMarkEffects(indexes, 'groups')
 }
 
 export function readProject(raw: string, baseLayers: Layer[], canvas: Pair): ProjectFile {
@@ -213,10 +227,16 @@ export function readProject(raw: string, baseLayers: Layer[], canvas: Pair): Pro
     if (base.dial && saved.dial !== undefined && !validDial(saved.dial, base.dial)) {
       throw new Error('Ajustes de dial inválidos en ' + base.label + '.')
     }
+    if (base.data && isRecord(saved.data) && !validArtEffects(saved.data, 4, 6)) {
+      throw new Error('Efectos inválidos en la capa Datos.')
+    }
     if (saved.libraries === undefined) continue
     if (!isRecord(saved.libraries)) throw new Error('Biblioteca inválida en ' + base.label + '.')
     for (const [slot, lib] of Object.entries(saved.libraries)) {
       if (!isRecord(lib) || !Array.isArray(lib.entries)) throw new Error('Biblioteca inválida en ' + base.label + '.')
+      if (lib.effects !== undefined && (!isRecord(lib.effects) || !validArtEffects(lib.effects))) {
+        throw new Error('Efectos de imagen inválidos en ' + base.label + '.')
+      }
       const ids = new Set<string>()
       const hasSample = base.libraries[slot]?.entries.some(art => art.id === 'sample')
       for (const art of lib.entries) {
@@ -309,7 +329,7 @@ export async function parseProject(
           entries.push({ id: art.id, name: art.name || 'Imagen', image })
         }
       }
-      libraries[slot] = { entries, active: savedLib.active ?? null, placements: savedLib.placements }
+      libraries[slot] = { entries, active: savedLib.active ?? null, placements: savedLib.placements, effects: savedLib.effects }
     }
 
     const resized = customSize(base.id) && Array.isArray(saved.size) && saved.size.length === 2

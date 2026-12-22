@@ -1,6 +1,7 @@
 import { numberAppearance, numberLabel } from './numbering'
-import { addEffects } from './effects'
-import { activeArt, layerKind, indexCount, isHourIndex, type DialPart, type DialShape, type Layer, type MarkShape, type Pair } from './model'
+import { expandedEffects } from './effects'
+import { activeArt, layerKind, indexCount, isHourIndex, library, markEffects, type ArtEffects, type DialPart,
+  type DialShape, type Layer, type MarkShape, type Pair } from './model'
 
 export function packDialFontSize(sizes: Pair[]): number {
   if (!sizes.length) return 25
@@ -29,23 +30,28 @@ export function point(angle: number, shape: DialShape, radiusX: number, radiusY:
   return [x * distance, y * distance]
 }
 
-function stamp(context: CanvasRenderingContext2D, art: HTMLImageElement, width: number, height: number,
-  outline = 0, outlineColor = '#000000') {
-  const ratio = Math.min(width / art.width, height / art.height)
-  const w = art.width * ratio
-  const h = art.height * ratio
-  const strokePx = Number.isFinite(outline) ? Math.max(0, Math.min(12, outline)) : 0
-  if (!strokePx) {
-    context.drawImage(art, -w / 2, -h / 2, w, h)
+function paintPiece(context: CanvasRenderingContext2D, w: number, h: number,
+  paint: (target: CanvasRenderingContext2D) => void, effects?: ArtEffects) {
+  if (!effects?.strokePx && !effects?.halo) {
+    paint(context)
     return
   }
   const glyph = document.createElement('canvas')
-  const padding = Math.ceil(strokePx) + 1
-  glyph.width = Math.ceil(w) + padding * 2
-  glyph.height = Math.ceil(h) + padding * 2
-  glyph.getContext('2d')!.drawImage(art, (glyph.width - w) / 2, (glyph.height - h) / 2, w, h)
-  const outlined = addEffects(glyph, { strokePx, effectColor: outlineColor })
-  context.drawImage(outlined, -glyph.width / 2, -glyph.height / 2)
+  glyph.width = Math.max(1, Math.ceil(w))
+  glyph.height = Math.max(1, Math.ceil(h))
+  const ink = glyph.getContext('2d')!
+  ink.fillStyle = context.fillStyle
+  ink.translate(glyph.width / 2, glyph.height / 2)
+  paint(ink)
+  const { image } = expandedEffects(glyph, effects)
+  context.drawImage(image, -image.width / 2, -image.height / 2)
+}
+
+function stamp(context: CanvasRenderingContext2D, art: HTMLImageElement, width: number, height: number, effects?: ArtEffects) {
+  const ratio = Math.min(width / art.width, height / art.height)
+  const w = art.width * ratio
+  const h = art.height * ratio
+  paintPiece(context, w, h, target => target.drawImage(art, -w / 2, -h / 2, w, h), effects)
 }
 
 function drawMark(context: CanvasRenderingContext2D, shape: MarkShape, width: number, length: number) {
@@ -88,7 +94,7 @@ export function drawDial(context: CanvasRenderingContext2D, layer: Layer, part?:
 
   if (kind === 'letters' && dial.letters === 'line') {
     const glyphs = labels.map((label, index) => ({
-      label, image: activeArt(layer, 'letter-' + index)?.image,
+      label, image: activeArt(layer, 'letter-' + index)?.image, effects: library(layer, 'letter-' + index).effects,
     }))
     if (!glyphs.some(glyph => glyph.image)) {
       context.fillText(dial.text, 0, 79, layer.size[0])
@@ -99,13 +105,13 @@ export function drawDial(context: CanvasRenderingContext2D, layer: Layer, part?:
     context.translate(0, 79)
     context.scale(Math.min(1, layer.size[0] / width), 1)
     let x = -width / 2
-    glyphs.forEach(({ label, image }, index) => {
+    glyphs.forEach(({ label, image, effects }, index) => {
       const advance = widths[index]
       const center = x + advance / 2
       if (image) {
         context.save()
         context.translate(center, 0)
-        stamp(context, image, advance, dial.fontSize)
+        stamp(context, image, advance, dial.fontSize, effects)
         context.restore()
       } else context.fillText(label, center, 0)
       x += advance
@@ -140,8 +146,10 @@ export function drawDial(context: CanvasRenderingContext2D, layer: Layer, part?:
       context.rotate((angle + (mark?.rotation ?? group?.rotation ?? indexes?.rotation ?? 0)) * Math.PI / 180)
       context.globalAlpha *= (mark?.opacity ?? group?.opacity ?? indexes?.opacity ?? 100) / 100
       context.fillStyle = mark?.color ?? (major ? dial.majorColor : dial.color)
-      if (art) stamp(context, art, width, length)
-      else drawMark(context, mark?.shape ?? group?.shape ?? indexes?.shape ?? 'rectangle', width, length)
+      const effects = markEffects(indexes, markGroup, index)
+      if (art) stamp(context, art, width, length, effects)
+      else paintPiece(context, width, length,
+        target => drawMark(target, mark?.shape ?? group?.shape ?? indexes?.shape ?? 'rectangle', width, length), effects)
     } else if (kind === 'numbers') {
       const style = numberAppearance(dial, hour)
       const art = hour?.mode === 'text' ? undefined : activeArt(layer, 'hour-' + index)?.image
@@ -155,7 +163,7 @@ export function drawDial(context: CanvasRenderingContext2D, layer: Layer, part?:
       }
       if (art) {
         const size = Number.isFinite(style.fontSize) ? Math.min(120, Math.max(6, style.fontSize)) : 25
-        stamp(context, art, size * 1.8, size, style.outline, style.outlineColor)
+        stamp(context, art, size * 1.8, size, { strokePx: style.outline, effectColor: style.outlineColor })
       }
       else if (hour?.mode !== 'image') {
         const label = hour?.text ?? numberLabel(index, dial.numbering?.mode)
@@ -174,7 +182,7 @@ export function drawDial(context: CanvasRenderingContext2D, layer: Layer, part?:
       }
     } else {
       const art = activeArt(layer, 'letter-' + index)?.image
-      if (art) stamp(context, art, dial.fontSize * 1.4, dial.fontSize)
+      if (art) stamp(context, art, dial.fontSize * 1.4, dial.fontSize, library(layer, 'letter-' + index).effects)
       else context.fillText(labels[index], 0, 0)
     }
     context.restore()

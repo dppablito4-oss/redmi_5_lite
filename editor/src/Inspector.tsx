@@ -3,13 +3,14 @@ import { VisualControls } from './VisualControls'
 import { ImagePlus, Trash2, Type } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { EditTool } from './canvas'
-import { MarkControls } from './MarkControls'
-import { NumberingControls } from './NumberingControls'
-import { ColorField, NumberField } from './PropertyFields'
+import { MarkControls, MarkEffectFields } from './MarkControls'
+import { NumberEffectFields, NumberingControls } from './NumberingControls'
+import { ColorField, EffectFields, NumberField } from './PropertyFields'
 import { colonWidth, type DigitalStyle } from './digital'
 import { positions, replaceModule } from './modules'
-import { activeArt, layerKind, customSize, formatSize, isData, library, markGroupLabels, type DataStyle, type DialStyle,
-  type Layer, type MarkGroup, type Pair, type Profile, type Transform } from './model'
+import { activeArt, layerKind, customSize, formatSize, indexCount, isData, isHourIndex, library, markGroupLabels,
+  type ArtEffects, type DataStyle, type DialStyle, type Layer, type MarkGroup, type Pair, type Profile, type Transform } from './model'
+import { numberAppearance } from './numbering'
 
 function DialControls({ layer, onDial, fonts, onFont, onImport, onChoose, working }: {
   layer: Layer; onDial: (changes: Partial<DialStyle>) => void
@@ -113,9 +114,30 @@ function slots(layer: Layer): [string, string][] {
 
 export type InspectorTab = 'art' | 'transform' | 'dial'
 
+function ResourceEffects({ layer, slot, onEdit, onDial, onArtEffects }: {
+  layer: Layer; slot: string; onEdit: (update: Partial<Transform>) => void
+  onDial: (update: Partial<DialStyle>) => void; onArtEffects: (slot: string, change: ArtEffects) => void
+}) {
+  const dial = layer.dial
+  if (!dial || slot === 'main') return <EffectFields value={layer.transform} onChange={onEdit} />
+  if (slot.startsWith('hour-')) {
+    const hour = Number(slot.slice(5))
+    const numbering = dial.numbering ?? {}
+    const individual = numbering.hours?.[hour]
+    return <NumberEffectFields value={numberAppearance(dial, individual)} colors={{ ...numbering, ...individual }} onChange={change =>
+      onDial({ numbering: { ...numbering, hours: { ...numbering.hours, [hour]: { ...individual, ...change } } } })} />
+  }
+  if (slot === 'major' || slot === 'minor' || slot.startsWith('mark-')) {
+    const index = slot.startsWith('mark-') ? Number(slot.slice(5)) : undefined
+    const group = index === undefined ? slot as MarkGroup : isHourIndex(index, indexCount(dial.indexes)) ? 'major' : 'minor'
+    return <MarkEffectFields dial={dial} group={group} index={index} onDial={onDial} />
+  }
+  return <EffectFields value={library(layer, slot).effects ?? {}} onChange={change => onArtEffects(slot, change)} />
+}
+
 export function Inspector({ tab, setTab, layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
   hour, markGroup, markIndex, onMarkIndex, moduleFocus, onModuleFocus, onShowLayer, onDeleteText, onData, onDigital, digitalFace, onToggleVisible,
-  onImport, onChoose, onRemove, fonts, onFont }: {
+  onImport, onChoose, onRemove, onArtEffects, fonts, onFont }: {
   tab: InspectorTab; setTab: (tab: InspectorTab) => void
   layer: Layer; profile: Profile; working: boolean; tool: EditTool; setTool: (tool: EditTool) => void
   onEdit: (update: Partial<Transform>) => void; onSize: (size: Pair) => void; onReset: () => void
@@ -127,6 +149,7 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
   onToggleVisible: () => void; onImport: (slot: string, files: File[]) => void
   onChoose: (slot: string, id: string | null) => void; fonts: { family: string; label: string }[]
   onRemove: (slot: string, id: string) => void
+  onArtEffects: (slot: string, change: ArtEffects) => void
   onFont: (file: File) => void
 }) {
   const [selectedSlot, setSlot] = useState('main')
@@ -166,6 +189,10 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
     return <aside className="inspector panel" aria-label="Propiedades de capa">
       <div className="panel-heading"><div><h2>Hora digital</h2><p>HH:MM · 24 horas</p></div></div>
       <div className="inspector-body">
+        <section className="property-section">
+          <h3>Efectos de las cifras</h3>
+          <EffectFields value={layer.transform} onChange={onEdit} />
+        </section>
         <section className="property-section">
           <h3>Posición y tamaño</h3>
           <label className="wide-field"><span>Estilo de cifras</span>
@@ -261,6 +288,10 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
           <ColorField label="Color de etiquetas" color={data.labelColor} onChange={labelColor => onData({ labelColor })} />
         </section>
         <section className="property-section">
+          <h3>Efectos de los valores</h3>
+          <EffectFields value={data} maxStroke={4} maxGlow={6} onChange={onData} />
+        </section>
+        <section className="property-section">
           <h3>Recuadros</h3>
           <label className="checkbox-field">
             <input name="data-show-panels" type="checkbox" checked={data.showPanels}
@@ -292,6 +323,10 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
       <button type="button" aria-pressed={tab === 'art'} onClick={() => setTab('art')}>Recursos</button>
     </div>
     <div className="inspector-body">
+      {tab !== 'art' && <section className="property-section">
+        <h3>Efectos de la capa</h3>
+        <EffectFields value={layer.transform} onChange={onEdit} />
+      </section>}
       {tab === 'art' && <section className="property-section library-section">
         {options.length > 1 && <label className="wide-field"><span>Destino de la imagen</span><select name="art-slot" value={slot}
           onChange={event => setSlot(event.currentTarget.value)}>
@@ -305,6 +340,10 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
             event.currentTarget.value = ''
             if (files.length) onImport(slot, files)
           }} />
+        <div className="property-section resource-effects">
+          <h3>{slot === 'main' ? 'Efectos de la capa' : 'Efectos de este recurso'}</h3>
+          <ResourceEffects key={slot} layer={layer} slot={slot} onEdit={onEdit} onDial={onDial} onArtEffects={onArtEffects} />
+        </div>
         <div className="assets-grid" aria-label="Variantes de imagen">
           {canGenerate && <button type="button" className="asset-option" aria-pressed={!collection.active}
             onClick={() => onChoose(slot, null)}><span className="asset-generated"><Type size={22} /></span>

@@ -1043,6 +1043,10 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         onImport={(slot, files) => void importImages(slot, files)}
         onChoose={(slot, id) => changeLayer(selected, layer => selectVariant(layer, slot, id, profile))}
         onRemove={removeVariant}
+        onArtEffects={(slot, change) => changeLayer(selected, layer => {
+          const current = library(layer, slot)
+          return { ...layer, libraries: { ...layer.libraries, [slot]: { ...current, effects: { ...current.effects, ...change } } } }
+        }, 'resource-effects:' + activeTab.id + ':' + selected + ':' + slot + ':' + Object.keys(change).join(','))}
         fonts={fontOptions} onFont={file => void importFont(file)} />
     </div>
     {activeConflict && <section className="save-conflict" aria-label="Conflicto de guardado">

@@ -38,7 +38,7 @@ from .complications import (
     WEEKDAY_PREVIEW_INDEX,
     WEEKDAY_SIZE,
 )
-from .digital import DigitalGeometry, write_digital_project
+from .digital import CLOCK_DIGITS, DigitalGeometry, write_digital_project
 from .editor_assets import LAYERS, example_images
 from .editor_workspace import (
     MAX_PROJECT_SAVE,
@@ -496,6 +496,19 @@ def export_digital_artifact(payload: dict, compiler: CompilerConfig) -> tuple[by
     if not isinstance(assets, dict):
         raise ValueError("Faltan los glifos de la hora digital.")
     images = {name: read_image(assets.get(name), size, name) for name, size in geometry.glyph_sizes().items()}
+    if mode != "png":
+        # EasyFace shares one palette across all the digits of each list.
+        for names in (*CLOCK_DIGITS, ("colon.png",)):
+            width, height = images[names[0]].size
+            strip = Image.new("RGBA", (width * len(names), height))
+            for index, name in enumerate(names):
+                strip.paste(images[name], (width * index, 0))
+            if strip.getcolors(256) is None:
+                indexed = quantize_rgba(strip, 255)
+                transparent = strip.getchannel("A").point([255] + [0] * 255)
+                indexed.paste((0, 0, 0, 0), mask=transparent)
+                for index, name in enumerate(names):
+                    images[name] = indexed.crop((width * index, 0, width * (index + 1), height))
     background = Image.new("RGBA", CANVAS, BLACK)
     background.alpha_composite(read_image(payload.get("background"), CANVAS, "background.png"))
     complications = selection_for(payload)

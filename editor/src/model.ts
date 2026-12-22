@@ -7,6 +7,12 @@ export type Fit = 'contain' | 'cover' | 'stretch'
 export type Geometry = 'standard' | 'wide'
 export type DialShape = 'circle' | 'ellipse' | 'square' | 'roundedRect'
 
+export interface ArtEffects {
+  strokePx?: number
+  halo?: number
+  effectColor?: string
+}
+
 export interface LayerDefinition {
   id: LayerId
   label: string
@@ -22,7 +28,7 @@ export interface ComplicationNumberSpec {
   preview: string
 }
 
-export interface ModuleStyleOverride {
+export interface ModuleStyleOverride extends ArtEffects {
   font?: string
   fontSize?: number
   valueColor?: string
@@ -32,9 +38,6 @@ export interface ModuleStyleOverride {
   panelBorder?: string
   bevel?: boolean
   aboveHands?: boolean
-  strokePx?: number
-  halo?: number
-  effectColor?: string
 }
 
 export interface ModulePosition {
@@ -67,7 +70,7 @@ export interface ComplicationsSpec {
   numbers: ComplicationNumberSpec[]
 }
 
-export interface DataStyle {
+export interface DataStyle extends ArtEffects {
   modules?: ModulePosition[]
   bevel?: boolean
   aboveHands: boolean
@@ -90,7 +93,7 @@ export interface Profile {
   layers: LayerDefinition[]
 }
 
-export interface Transform {
+export interface Transform extends ArtEffects {
   x: number
   y: number
   width: number
@@ -100,9 +103,6 @@ export interface Transform {
   contrast: number
   saturation: number
   opacity?: number
-  halo?: number
-  strokePx?: number
-  effectColor?: string
   brightness?: number
   flipX?: boolean
   flipY?: boolean
@@ -119,6 +119,7 @@ export interface Library {
   entries: Art[]
   active: string | null
   placements?: Record<string, { size: Pair; transform: Transform }>
+  effects?: ArtEffects
 }
 
 export type NumberMode = 'arabic' | 'roman' | 'clock-roman' | 'none'
@@ -155,7 +156,7 @@ export type MarkGroup = keyof typeof markGroupLabels
 export type DialPart = { kind: 'hour'; hour: number } | { kind: 'marks'; group: MarkGroup; index?: number }
 export type LayerPart = DialPart | { kind: 'module'; id: string }
 
-export interface MarkOverride {
+export interface MarkOverride extends ArtEffects {
   x?: number
   y?: number
   angle?: number
@@ -174,7 +175,7 @@ export interface MarkSettings {
   opacity?: number
   rotation?: number
   shape?: MarkShape
-  groups?: Partial<Record<MarkGroup, Pick<MarkOverride, 'shape' | 'opacity' | 'rotation'>>>
+  groups?: Partial<Record<MarkGroup, Pick<MarkOverride, 'shape' | 'opacity' | 'rotation'> & ArtEffects>>
   items?: Record<number, MarkOverride>
 }
 
@@ -186,6 +187,16 @@ export function indexCount(settings?: MarkSettings): number {
 export function isHourIndex(index: number, count: number): boolean {
   const hour = Math.round(index * 12 / count)
   return count <= 12 || Math.round(hour * count / 12) === index
+}
+
+export function markEffects(settings: MarkSettings | undefined, group: MarkGroup, index?: number): ArtEffects {
+  const defaults = settings?.groups?.[group]
+  const mark = index === undefined ? undefined : settings?.items?.[index]
+  return {
+    strokePx: mark?.strokePx ?? defaults?.strokePx,
+    halo: mark?.halo ?? defaults?.halo,
+    effectColor: mark?.effectColor ?? defaults?.effectColor,
+  }
 }
 
 export interface DialStyle {

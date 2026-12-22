@@ -1,7 +1,7 @@
 import { ImagePlus } from 'lucide-react'
 import { useRef } from 'react'
-import { activeArt, indexCount, isHourIndex, type DialStyle, type Layer, type MarkOverride, type MarkShape } from './model'
-import { ColorField, NumberField } from './PropertyFields'
+import { activeArt, indexCount, isHourIndex, markEffects, type DialStyle, type Layer, type MarkGroup, type MarkOverride, type MarkShape } from './model'
+import { ColorField, EffectFields, NumberField } from './PropertyFields'
 
 const shapes: [MarkShape, string][] = [
   ['line', 'Línea redondeada'], ['rectangle', 'Rectángulo'], ['circle', 'Círculo'],
@@ -18,6 +18,19 @@ function ShapeField({ label, value, inherit, onChange }: {
       {shapes.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
     </select>
   </label>
+}
+
+export function MarkEffectFields({ dial, group, index, onDial }: {
+  dial: DialStyle; group: MarkGroup; index?: number; onDial: (change: Partial<DialStyle>) => void
+}) {
+  const indexes = dial.indexes ?? {}
+  return <EffectFields value={markEffects(indexes, group, index)} onChange={change => {
+    if (index === undefined) {
+      onDial({ indexes: { ...indexes, groups: { ...indexes.groups, [group]: { ...indexes.groups?.[group], ...change } } } })
+    } else {
+      onDial({ indexes: { ...indexes, items: { ...indexes.items, [index]: { ...indexes.items?.[index], ...change } } } })
+    }
+  }} />
 }
 
 export function MarkControls({ layer, group, selectedIndex, onSelectIndex, onDial, onChoose, onImport, working }: {
@@ -95,6 +108,7 @@ export function MarkControls({ layer, group, selectedIndex, onSelectIndex, onDia
           onClick={() => onChoose(group, null)}>Quitar imagen del grupo</button>}
       </div>
       {groupArt && <p className="property-note">{groupArt.name}</p>}
+      <MarkEffectFields dial={dial} group={group} onDial={onDial} />
       {!groupIndexes.length && <p className="property-note">El número actual de posiciones no deja marcas en este grupo.</p>}
     </section>
     {!!groupIndexes.length && <section className="property-section">
@@ -141,6 +155,7 @@ export function MarkControls({ layer, group, selectedIndex, onSelectIndex, onDia
             event.currentTarget.value = ''
             if (file) onImport(slot, [file])
           }} />
+        <MarkEffectFields dial={dial} group={group} index={index} onDial={onDial} />
         <button type="button" className="secondary-button" disabled={!item} onClick={() => {
           const items = { ...indexes.items }
           delete items[index]

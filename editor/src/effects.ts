@@ -1,12 +1,14 @@
-import type { Transform } from './model'
+import type { ArtEffects, Rect } from './model'
 
 const clipped = new WeakSet<HTMLCanvasElement>()
 export const clippedEffect = (image: HTMLCanvasElement) => clipped.has(image)
 
-// Work on a padded mask so we can detect clipping before exporting a native sprite.
-export function addEffects(source: HTMLCanvasElement, transform: Pick<Transform, 'strokePx' | 'halo' | 'effectColor'>): HTMLCanvasElement {
-  const { strokePx = 0, halo = 0, effectColor = '#000000' } = transform
-  if (!strokePx && !halo) return source
+export function expandedEffects(source: HTMLCanvasElement, style: ArtEffects) {
+  const amount = (value?: number) => value !== undefined && Number.isFinite(value) ? Math.max(0, Math.min(24, value)) : 0
+  const strokePx = amount(style.strokePx)
+  const halo = amount(style.halo)
+  const { effectColor = '#000000' } = style
+  if (!strokePx && !halo) return { image: source, pad: 0 }
   const pad = Math.ceil(strokePx + 3 * halo) + 1
   const mask = document.createElement('canvas')
   mask.width = source.width + 2 * pad
@@ -46,18 +48,34 @@ export function addEffects(source: HTMLCanvasElement, transform: Pick<Transform,
   ctx.fillRect(0, 0, mask.width, mask.height)
   ctx.globalCompositeOperation = 'source-over'
   ctx.drawImage(source, pad, pad)
+  return { image: mask, pad }
+}
+
+export function inkBounds(image: HTMLCanvasElement, threshold = 16): Rect | undefined {
+  const { width, height } = image
+  const pixels = image.getContext('2d')!.getImageData(0, 0, width, height).data
+  let left = width, top = height, right = 0, bottom = 0
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (pixels[(y * width + x) * 4 + 3] <= threshold) continue
+      left = Math.min(left, x)
+      top = Math.min(top, y)
+      right = Math.max(right, x + 1)
+      bottom = Math.max(bottom, y + 1)
+    }
+  }
+  return right > left ? [left, top, right, bottom] : undefined
+}
+
+// Keep the native resource dimensions and flag effects cut by those dimensions.
+export function addEffects(source: HTMLCanvasElement, style: ArtEffects): HTMLCanvasElement {
+  const { image, pad } = expandedEffects(source, style)
+  if (!pad) return source
   const result = document.createElement('canvas')
   result.width = source.width
   result.height = source.height
-  result.getContext('2d')!.drawImage(mask, -pad, -pad)
-  const pixels = ctx.getImageData(0, 0, mask.width, mask.height).data
-  for (let i = 0; i < pixels.length; i += 4) {
-    if (pixels[i + 3] <= 16) continue
-    const x = i / 4 % mask.width - pad, y = Math.floor(i / 4 / mask.width) - pad
-    if (x < 0 || y < 0 || x >= source.width || y >= source.height) {
-      clipped.add(result)
-      break
-    }
-  }
+  result.getContext('2d')!.drawImage(image, -pad, -pad)
+  const bounds = inkBounds(image)
+  if (bounds && (bounds[0] < pad || bounds[1] < pad || bounds[2] > pad + source.width || bounds[3] > pad + source.height)) clipped.add(result)
   return result
 }

@@ -46,7 +46,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
     try {
       if (effectiveMode !== 'png') {
         const cut = layers.find(l => l.visible && customSize(l.id) && clippedEffect(sprite(l)))
-        if (cut) throw new Error(cut.label + ' recorta el efecto. Reduce el aura o aumenta el área del recurso.')
+        if (cut) throw new Error(cut.label + ' recorta el efecto. Reduce el contorno o el resplandor, o aumenta el área del recurso.')
         const unsupported = enabled.find(m => m.previewOnly)
         if (unsupported) throw new Error(unsupported.title + ' solo admite vista previa. ' + unsupported.previewOnly + '.')
       }
@@ -65,7 +65,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
         }
         Object.assign(body, {
           faceType: 'digital', clock: clock.digital, clockVisible: clock.visible, background: png(merged),
-          clockGlyphs: Object.fromEntries(Object.entries(digitalGlyphs(clock.digital)).map(([name, canvas]) => [name, png(canvas)])),
+          clockGlyphs: Object.fromEntries(Object.entries(digitalGlyphs(clock.digital, clock.transform)).map(([name, canvas]) => [name, png(canvas)])),
         })
       } else if (flattenDecorations) {
         const merged = document.createElement('canvas')

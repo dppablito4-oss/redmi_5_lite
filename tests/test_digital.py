@@ -77,6 +77,28 @@ def test_hidden_clock_allows_png_only(payload):
         assert set(archive.namelist()) == {"capas/background.png", *("capas/" + name for name in payload["clockGlyphs"])}
 
 
+def test_digital_project_uses_a_shared_palette_for_effects(payload):
+    for digit in range(10):
+        image = Image.new("RGBA", (64, 110))
+        for value in range(32):
+            image.putpixel((value, 10), (value * 7, digit * 24, 230, 120 + value * 4))
+        payload["clockGlyphs"][f"hour-{digit}.png"] = encoded(image)
+
+    for mode, prefix, expected in (("project", "images", 256), ("png", "capas", 321)):
+        body, _, _ = export_artifact({**payload, "mode": mode})
+        colors = set()
+        with zipfile.ZipFile(io.BytesIO(body)) as archive:
+            for digit in range(10):
+                with Image.open(archive.open(f"{prefix}/hour-{digit}.png")) as image:
+                    assert image.getpixel((0, 0)) == (0, 0, 0, 0)
+                    assert image.getchannel("A").getextrema()[1] > 0
+                    colors.update(image.get_flattened_data())
+        if mode == "png":
+            assert len(colors) == expected
+        else:
+            assert len(colors) <= expected
+
+
 @pytest.mark.parametrize("update", [{"x": 131}, {"y": -1}, {"height": 133}, {"width": True}, {"width": 23}])
 def test_reject_invalid_geometry(payload, update):
     payload["clock"].update(update)

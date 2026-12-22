@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { inside, positions, rectFor, replaceModule, resolvedStyle } from './modules'
-import { ColorField, NumberField } from './PropertyFields'
+import { ColorField, EffectFields, NumberField } from './PropertyFields'
 import type { ComplicationsSpec, DataStyle, FontOption, ModulePosition, ModuleStyleOverride } from './model'
 
 export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, digitalFace }: {
@@ -66,21 +66,12 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
           {fonts.map(font => <option value={font.family} key={font.family}>{font.label}</option>)}
         </select>
       </label>
-      <div className="field-grid">
-        <NumberField label="Tamaño" value={effective.fontSize} min={12} max={32}
-          onChange={fontSize => changeStyle({ fontSize: Math.round(fontSize) })} />
-        <NumberField label="Contorno" value={effective.strokePx} min={0} max={4}
-          onChange={strokePx => changeStyle({ strokePx: Math.round(strokePx) })} />
-      </div>
-      <div className="field-grid">
-        <NumberField label="Aura" value={effective.halo} min={0} max={6}
-          onChange={halo => changeStyle({ halo: Math.round(halo) })} />
-      </div>
+      <NumberField label="Tamaño" value={effective.fontSize} min={12} max={32}
+        onChange={fontSize => changeStyle({ fontSize: Math.round(fontSize) })} />
+      <EffectFields value={{ ...effective, effectColor: selected.style?.effectColor ?? data.effectColor }}
+        maxStroke={4} maxGlow={6} onChange={changeStyle} />
       <ColorField label="Valor" color={effective.valueColor} onChange={valueColor => changeStyle({ valueColor })} />
       <ColorField label="Etiqueta" color={effective.labelColor} onChange={labelColor => changeStyle({ labelColor })} />
-      {(effective.strokePx > 0 || effective.halo > 0) && (
-        <ColorField label="Efecto" color={effective.effectColor} onChange={effectColor => changeStyle({ effectColor })} />
-      )}
       <label className="checkbox-field">
         <input name="module-show-panel" type="checkbox" checked={effective.showPanels}
           onChange={e => changeStyle({ showPanels: e.currentTarget.checked })} />

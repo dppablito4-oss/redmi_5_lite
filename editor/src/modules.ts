@@ -122,9 +122,9 @@ export function resolvedStyle(data: DataStyle, item: ModulePosition): ResolvedMo
     panelBorder: override?.panelBorder ?? data.panelBorder,
     bevel: override?.bevel ?? data.bevel ?? false,
     aboveHands: override?.aboveHands ?? data.aboveHands,
-    strokePx: override?.strokePx ?? 0,
-    halo: override?.halo ?? 0,
-    effectColor: override?.effectColor ?? '#000000',
+    strokePx: override?.strokePx ?? data.strokePx ?? 0,
+    halo: override?.halo ?? data.halo ?? 0,
+    effectColor: override?.effectColor ?? data.effectColor ?? '#000000',
   }
 }
 
