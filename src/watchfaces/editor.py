@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from . import exchange
 from .asset_pack import import_pack
 from .assets import BLACK, CANVAS, CENTER, NATIVE_GEOMETRY, WIDE_GEOMETRY, face_geometry, quantize_rgba
 from .binary import TOOLKIT_SHA256, load_toolkit
@@ -567,7 +568,12 @@ class EditorServer(ThreadingHTTPServer):
         dist: Path,
         compiler: CompilerConfig | None = None,
         projects_dir: Path | None = None,
+        mi_create: Path | None = None,
     ):
+        self.mi_create = mi_create.resolve() if mi_create else None
+        if self.mi_create:
+            exchange.command(self.mi_create)
+        self.catalog = exchange.catalog(self.mi_create)
         super().__init__(("127.0.0.1", port), EditorHandler)
         self.dist = dist.resolve()
         self.host = f"127.0.0.1:{self.server_port}"
@@ -612,6 +618,8 @@ class EditorHandler(BaseHTTPRequestHandler):
         if not self.from_local_editor():
             return self.error(403, "Abre el editor desde la dirección local que indica Python.")
         url = urlsplit(self.path).path
+        if url == "/api/mi-create":
+            return self.respond(json.dumps(self.server.catalog).encode(), "application/json")
         if url == "/api/editor":
             return self.respond(bootstrap(self.server.compiler), "application/json")
         if url == "/api/projects":
@@ -706,6 +714,7 @@ class EditorHandler(BaseHTTPRequestHandler):
             "/api/import-pack": ("application/octet-stream", MAX_UPLOAD),
             "/api/import": ("application/octet-stream", MAX_UPLOAD),
             "/api/export": ("application/json", MAX_PROJECT_SAVE),
+            "/api/mi-create": ("application/json", MAX_PROJECT_SAVE),
         }
         if url not in routes:
             return self.error(404, "Operación no encontrada.")
@@ -715,7 +724,18 @@ class EditorHandler(BaseHTTPRequestHandler):
             return
         try:
             if url == "/api/import-pack":
-                return self.respond(json.dumps(import_pack(data)).encode(), "application/json")
+                bundle = exchange.read_bundle(data)
+                pack = {"bundle": bundle} if bundle is not None else import_pack(data)
+                return self.respond(json.dumps(pack).encode(), "application/json")
+            if url == "/api/mi-create":
+                if not self.server.mi_create or self.headers.get("Origin") != f"http://{self.server.host}":
+                    return self.error(403, "Mi Create no está vinculado a esta sesión local.")
+                payload = json.loads(data)
+                if not isinstance(payload, dict) or payload.get("mode") != "project":
+                    raise ValueError("Solo se pueden enviar proyectos FPRJ generados por el editor.")
+                generated, _, _ = export_artifact(payload)
+                result = exchange.send_project(self.server.mi_create, self.server.projects_dir, generated)
+                return self.respond(json.dumps(result).encode(), "application/json")
             if url == "/api/import":
                 return self.respond(png_bytes(prepare_import(data)), "image/png")
             result, media_type, headers = export_artifact(json.loads(data), self.server.compiler)
@@ -740,6 +760,7 @@ def main():
     parser.add_argument("--toolkit", type=Path, default=Path("external/xiaomi-watchface-toolkit"))
     parser.add_argument("--builds-dir", type=Path, default=Path("out/editor-builds"))
     parser.add_argument("--projects-dir", type=Path, default=Path("out/editor-projects"))
+    parser.add_argument("--mi-create", type=Path, help="Aplicación de confianza o carpeta preparada de Mi Create")
     parser.add_argument("--wine", type=Path)
     parser.add_argument("--wine-launcher", type=Path)
     args = parser.parse_args()
@@ -752,7 +773,7 @@ def main():
         wine=args.wine,
         wine_launcher=args.wine_launcher,
     )
-    with EditorServer(args.port, args.dist, compiler, args.projects_dir) as server:
+    with EditorServer(args.port, args.dist, compiler, args.projects_dir, args.mi_create) as server:
         print(f"Esfera Studio: http://{server.host}/", flush=True)
         try:
             server.serve_forever()

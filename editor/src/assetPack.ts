@@ -1,3 +1,4 @@
+import type { Files } from './exchange/project'
 import { checkedResponse, clamp, createBlankLayers, decodeImage, type FontOption, type LayerId, type ModulePosition, type NumberMode, type Profile } from './model'
 import { packDialFontSize } from './dial'
 import { checkModules } from './modules'
@@ -31,7 +32,9 @@ export async function unpack(file: File, profile: Profile, existingTabs: { name:
   const response = await checkedResponse(await fetch('/api/import-pack', {
     method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
   }))
-  const { assets, fonts: packFonts = [], manifest, warnings }: Pack = await response.json()
+  const result: Pack | { bundle: Files } = await response.json()
+  if ('bundle' in result) return result
+  const { assets, fonts: packFonts = [], manifest, warnings } = result
   const loadedFonts: FontOption[] = []
   const familyByName = new Map<string, string>()
   for (const font of packFonts) {

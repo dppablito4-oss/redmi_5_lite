@@ -23,6 +23,8 @@ Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj
 
 ## Editor visual: Esfera Studio
 
+[Intercambio con Mi Create de ooflet y colaboradores](docs/mi-create.md) · [Créditos y licencias](THIRD_PARTY_NOTICES.md)
+
 La [edición experimental de escritorio para Windows](docs/editor-desktop.md) conserva el editor analógico y digital. Permite generar un instalador por usuario con Inno Setup y una edición portable en ZIP. Las dos usan Python, pywebview y WebView2.
 
 [Esfera Studio](editor/README.md) es el editor visual local (`127.0.0.1`) incluido en el repositorio junto al flujo CLI. Ofrece pestañas con autoguardado local en `out/editor-projects/`, nombres limpios (`Esfera 1`, `Esfera 2`…) con botón directo de renombrado, importación por paquete **ZIP** (PNG + `esfera.json` + hasta 4 fuentes `.ttf`/`.otf`/`.woff`/`.woff2`), hasta **20 indicadores** editables (incluida fecha desagrupable `day`/`month`/`weekday`, estilos independientes por módulo y orden sobre/bajo las agujas), dial y marco unificados al radio real de **110 px** del Redmi Watch 5 Lite, generador de dial, efectos sólidos de contorno y aura, zoom con `Ctrl + rueda`, **Deshacer / Rehacer**, medidor de **Negro puro** (AMOLED), ID automático desde el nombre y exportación a capas PNG, FPRJ (`PROJECT_OK`) o `.bin` compilado localmente (`VALIDATION_OK` vía `build_native`).

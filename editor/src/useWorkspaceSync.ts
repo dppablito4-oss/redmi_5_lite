@@ -172,6 +172,11 @@ export function useWorkspaceSync({
 
   useEffect(() => {
     window.esferaClose = async () => {
+      const exchange = document.querySelector<HTMLDialogElement>('dialog.exchange[open]')
+      if (exchange) {
+        exchange.requestClose()
+        return 'busy'
+      }
       if (busyRef.current || exportDialogRef.current?.querySelector('fieldset:disabled') ||
           document.querySelector('.desktop-settings[aria-busy="true"]')) {
         setNotice({ text: 'Espera a que termine la operación antes de cerrar.', error: true })

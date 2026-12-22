@@ -3,6 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { measurePureBlack, sprite, type EditTool } from './canvas'
 import { dataPreviewSprite } from './data'
 import { createDigitalLayers, validDigital, type DigitalStyle } from './digital'
+import { ExchangeDialog } from './exchange/ExchangeDialog'
+import { descriptorNames, readFiles, sheet, type Catalog, type Files } from './exchange/project'
 import { ExportDialog } from './ExportDialog'
 import { DesktopSettings } from './DesktopSettings'
 import { Inspector, type InspectorTab } from './Inspector'
@@ -109,6 +111,21 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
 
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  const [exchange, setExchange] = useState<Files>()
+  const [catalog, setCatalog] = useState<Catalog>()
+  useEffect(() => {
+    fetch('/api/mi-create').then(checkedResponse).then(r => r.json()).then(setCatalog)
+      .catch(() => setNotice({ text: 'No se pudo cargar el catálogo de Mi Create.', error: true }))
+  }, [])
+  function showExchange(bundle: Files) {
+    if (!catalog) throw Error('Espera a que se cargue el catálogo de Mi Create.')
+    const names = descriptorNames(bundle)
+    if (!names.length) throw Error('No se encontró un FPRJ o wfDef.json.')
+    for (const name of names) sheet(bundle, name)
+    setNotice({ text: '', error: false })
+    setExchange(bundle)
+  }
+  const folderInput = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLInputElement>(null)
   const tabList = useRef<HTMLDivElement>(null)
   const busy = useRef(false)
@@ -685,16 +702,26 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     }
   }
 
-  async function openProject(file: File) {
+  function openSelection(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? [])
+    event.currentTarget.value = ''
+    if (files.length) void openProject(files[0], files)
+  }
+
+  async function openProject(file: File, selection: File[] = [file]) {
     if (busy.current) return
     busy.current = true
     setUploading(true)
     try {
+      if (selection.length > 1 || /\.fprj$|^wfDef\.json$/i.test(file.name))
+        file = await readFiles(selection, profile.maxUpload)
       if (file.size > profile.maxProjectBytes) throw new Error('El archivo supera el límite de ' + formatProjectSize(profile.maxProjectBytes) + '.')
       if (isPack(file)) {
         setNotice({ text: 'Validando recursos del ZIP…', error: false })
         const allTabs = [...tabsRef.current, ...closedTabsRef.current]
-        const { name, layers, warnings, count, fonts: packFonts } = await unpack(file, profile, allTabs)
+        const result = await unpack(file, profile, allTabs)
+        if ('bundle' in result) return showExchange(result.bundle)
+        const { name, layers, warnings, count, fonts: packFonts } = result
         const mergedFonts = [...fontsRef.current]
         for (const font of packFonts) {
           if (font.data && !mergedFonts.some(item => item.family === font.family)) mergedFonts.push(font)
@@ -944,6 +971,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
               menu.open = false
               menu.querySelector('summary')?.focus()
             }}>
+              <button type="button" disabled={uploading} onClick={() => folderInput.current?.click()}><FolderOpen /> Carpeta Mi Create</button>
               <button type="button" disabled={uploading} onClick={() => void addTab('blank')}><FilePlus2 /> En blanco</button>
               <button type="button" disabled={uploading} onClick={() => void addTab('template')}><Sparkles /> Plantilla Órbita</button>
               <button type="button" disabled={uploading} onClick={() => void addTab('reactor')}><Watch /> Reactor</button>
@@ -966,7 +994,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
           <DesktopSettings onCompiler={setCompiler} />
         </div>
         <div className="header-group header-files" role="group" aria-label="Archivos del proyecto">
-          <button className="secondary-button" type="button" disabled={uploading} onClick={() => projectInput.current?.click()}>
+          <button className="secondary-button" type="button" disabled={uploading} title="Abrir JSON, ZIP o FPRJ con sus PNG. Para una carpeta, usa Nuevo." onClick={() => projectInput.current?.click()}>
             <FolderOpen size={15} /> Abrir
           </button>
           <button className="secondary-button" type="button" disabled={uploading} onClick={saveProject}>
@@ -974,11 +1002,9 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
           </button>
         </div>
         <input ref={projectInput} name="project-file" type="file" hidden aria-label="Abrir proyecto o ZIP"
-          accept=".json,.esfera.json,.zip" onChange={event => {
-            const file = event.currentTarget.files?.[0]
-            event.currentTarget.value = ''
-            if (file) void openProject(file)
-          }} />
+          accept=".json,.esfera.json,.fprj,.zip,.png" multiple onChange={openSelection} />
+        <input ref={folderInput} type="file" hidden multiple aria-label="Carpeta Mi Create"
+          {...{ webkitdirectory: '' }} onChange={openSelection} />
         <button className="primary-button" type="button" disabled={uploading} onClick={() => dialog.current?.showModal()}>
           <ArrowDownToLine size={17} /> Exportar
         </button>
@@ -1086,7 +1112,15 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       </span>
     </footer>
     <Shortcuts dialog={shortcuts} />
-    <ExportDialog key={activeTab.id} profile={{ ...profile, compiler }} layers={layers} dialog={dialog} blocked={uploading}
+    {exchange && catalog && <ExchangeDialog files={exchange} catalog={catalog} profile={profile}
+      close={() => setExchange(undefined)} transfer={async (title, snapshot) => {
+        const name = uniqueTabName(title, [...tabsRef.current, ...closedTabsRef.current])
+        const blob = projectBlob(snapshot, fontsRef.current, name, profile.maxProjectBytes)
+        await parseProject(await blob.text(), sampleLayersRef.current, profile)
+        const saved = await appendTab(name, snapshot)
+        setNotice({ text: saved ? 'Copia adaptada a Esfera: ' + name : 'Copia abierta. Guardado pendiente.', error: !saved })
+      }} />}
+    <ExportDialog catalog={catalog} onExchange={showExchange} key={activeTab.id} profile={{ ...profile, compiler }} layers={layers} dialog={dialog} blocked={uploading}
       pureBlack={pureBlack} defaultTitle={asciiTitle(activeTab.name)}
       onSuccess={text => setNotice({ text, error: false })} />
   </div>
