@@ -20,3 +20,4 @@ __pycache__/
 *.pem
 /editor/node_modules/
 /editor/dist/
+/editor/test-results/

@@ -11,6 +11,7 @@ import {
   packProjectName,
   pushLayerHistory,
   redoTab,
+  reloadTabState,
   removeVariantFromLayer,
   reorderDecorativeLayers,
   undoTab,
@@ -57,6 +58,20 @@ function makeTab(id: string, name: string, layers: Layer[] = [makeLayer('backgro
 }
 
 describe('tabs and pure state helpers', () => {
+  it('reloads only the conflicted original and leaves the saved copy intact', () => {
+    const local = [makeLayer('background'), makeLayer('letters')]
+    const original = makeTab('a', 'Local', local)
+    original.selected = 'letters'
+    original.past = original.future = [local]
+    const copy = makeTab('b', 'Local · copia 1', local)
+    const remote = [makeLayer('background')]
+    const result = reloadTabState([original, copy], 'a', 'Remoto', remote)
+    assert.deepEqual(result[0], makeTab('a', 'Remoto', remote))
+    assert.equal(result[1], copy)
+    assert.equal(copy.present, local)
+    assert.equal(original.present, local)
+  })
+
   it('normalizeRotation always returns [-180, 180)', () => {
     assert.equal(normalizeRotation(0), 0)
     assert.equal(normalizeRotation(180), -180)

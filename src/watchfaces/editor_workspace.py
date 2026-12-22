@@ -1,5 +1,6 @@
 """Local storage for editable Esfera Studio documents and tab metadata."""
 
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 import os
@@ -16,6 +17,26 @@ _WORKSPACE_LOCK = threading.Lock()
 
 class RevisionConflict(ValueError):
     """Another editor has changed the stored document since it was read."""
+
+
+@contextmanager
+def _workspace_write(projects_dir: Path):
+    """Serialize revision checks and replacements across local editor servers."""
+    with _WORKSPACE_LOCK:
+        projects_dir.mkdir(parents=True, exist_ok=True)
+        # Lock a stable file, since os.replace changes the target's inode.
+        # Closing the handle also releases the lock if the process exits.
+        with (projects_dir / ".workspace.lock").open("a+b") as lock:
+            if os.name == "nt":
+                import msvcrt
+
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
 
 
 def _revision(data: bytes | None) -> str:
@@ -131,11 +152,10 @@ def save_workspace(projects_dir: Path, payload: dict, expected_revision: str) ->
     active_id = raw_active if raw_active in open_ids else next(iter(open_ids), None)
     data = {"activeId": active_id, "tabs": tabs}
     raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
-    with _WORKSPACE_LOCK:
+    with _workspace_write(projects_dir):
         index_path = projects_dir / "workspace.json"
         if expected_revision != _revision(_read_optional(index_path)):
             raise RevisionConflict("Otra ventana modificó las pestañas del espacio de trabajo.")
-        projects_dir.mkdir(parents=True, exist_ok=True)
         _write_atomic(index_path, raw)
     return data, _revision(raw)
 
@@ -161,7 +181,7 @@ def write_saved_project(projects_dir: Path, project_id: str, raw: bytes, expecte
         raise ValueError("El proyecto no contiene un JSON válido.") from error
     if not (isinstance(doc, dict) and type(doc.get("version")) is int and doc["version"] == PROJECT_VERSION and isinstance(doc.get("layers"), list)):
         raise ValueError("Formato de proyecto no compatible.")
-    with _WORKSPACE_LOCK:
+    with _workspace_write(projects_dir):
         base = projects_dir.resolve()
         path = (base / f"{project_id}.esfera.json").resolve()
         if not path.is_relative_to(base):
@@ -172,6 +192,5 @@ def write_saved_project(projects_dir: Path, project_id: str, raw: bytes, expecte
                 raise RevisionConflict("Ya existe un proyecto con ese identificador.")
         elif current is None or expected_revision != _revision(current):
             raise RevisionConflict("Otra ventana guardó una versión diferente de este proyecto.")
-        projects_dir.mkdir(parents=True, exist_ok=True)
         _write_atomic(path, raw)
     return {"ok": True, "id": project_id}, _revision(raw)

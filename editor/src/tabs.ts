@@ -154,6 +154,14 @@ export function appendTabState(tabs: TabDoc[], added: TabDoc): TabDoc[] {
   return [...tabs, added]
 }
 
+export function reloadTabState(tabs: TabDoc[], id: string, name: string, layers: Layer[]): TabDoc[] {
+  return tabs.map(tab => {
+    if (tab.id !== id) return tab
+    const selected = layers.some(layer => layer.id === tab.selected) ? tab.selected : 'background'
+    return { ...tab, name, selected, present: layers, past: [], future: [] }
+  })
+}
+
 export function closeTabState(
   tabs: TabDoc[],
   id: string,

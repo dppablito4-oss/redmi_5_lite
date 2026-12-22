@@ -57,7 +57,7 @@ export function useWorkspaceSync({
   const dirtyTabsRef = useRef(new Map<string, symbol>(restored ? [] : [[initialActiveId, Symbol()]]))
   const saveTimerRef = useRef<number | undefined>(undefined)
 
-  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error' | 'conflict'>('saved')
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error' | 'conflict'>(restored ? 'saved' : 'saving')
   const [saveError, setSaveError] = useState('')
   const [projectBytes, setProjectBytes] = useState<number>()
 

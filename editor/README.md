@@ -92,6 +92,28 @@ Para compilar un FPRJ descargado por separado, extrae el ZIP y pasa la carpeta `
 
 Las pestañas, bibliotecas, fuentes utilizadas y ajustes se autoguardan localmente en `out/editor-projects/` (fuera de Git). El pie del editor muestra cuánto ocupa el archivo editable. El límite de **32 MiB** se aplica al archivo completo, incluidas las variantes y las fuentes utilizadas. Desde **Recursos** puedes eliminar una variante importada y deshacer la eliminación.
 
-Si otra ventana guarda cambios en el mismo proyecto, el editor conserva tus cambios en la pestaña. **Guardar como copia** crea una pestaña nueva con esos cambios. **Recargar versión guardada** carga los cambios que están en disco y descarta los pendientes de esa pestaña.
+El archivo local `.workspace.lock` coordina las escrituras de los servidores que comparten la misma carpeta. Se mantiene en disco aunque cierres la aplicación.
+
+Si otra ventana guarda cambios en el mismo proyecto, el editor conserva tus cambios en la pestaña. **Guardar como copia** guarda esos cambios en otra pestaña y, solo si se guardan correctamente, vuelve a cargar el original desde el disco. **Recargar versión guardada** carga los cambios que están en disco y descarta los pendientes de esa pestaña.
 
 Cada exportación BIN tiene su propia carpeta bajo `out/editor-builds/` con el binario, los logs y `validation.json`. Los ZIP y BIN exportados contienen los recursos renderizados.
+
+## Pruebas del editor
+
+Usa Python 3.12 con el entorno virtual activado y Node.js 24. Desde la raíz del repositorio ejecuta los siguientes comandos.
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pip install --no-deps -e .
+python -m pytest -q -rs
+cd editor
+npm ci --ignore-scripts
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+Si ya tienes Chromium, puedes definir `CHROMIUM_PATH` con la ruta del ejecutable y omitir la descarga. Playwright inicia el servidor local en un puerto libre para cada prueba y aísla los proyectos en `editor/test-results/`. Comprueba la reapertura, los conflictos entre ventanas y la exportación FPRJ sin compilador.
+
+GitHub Actions ejecuta estas comprobaciones al subir cambios o abrir una solicitud de integración. Las pruebas de compilación BIN se omiten sin las [herramientas locales fijadas](../docs/toolchain-lock.md). En Linux, configura también `WATCHFACES_WINE` y `WATCHFACES_LAUNCHER` con las rutas de Wine y de `InvokeCompiler.exe`.

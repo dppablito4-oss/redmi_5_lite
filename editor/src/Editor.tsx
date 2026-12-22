@@ -19,7 +19,7 @@ import { isPack, unpack } from './assetPack'
 import { hourImageSlot } from './numbering'
 import { bytesToBase64, formatProjectSize, parseProject, projectBlob, rememberProjectImage } from './projectFile'
 import { appendTabState, applyDialUpdate, closeTabState, nextTabName, pushLayerHistory, redoTab,
-  removeVariantFromLayer, reorderDecorativeLayers, selectVariant, undoTab, uniqueTabName,
+  reloadTabState, removeVariantFromLayer, reorderDecorativeLayers, selectVariant, undoTab, uniqueTabName,
   type CoalesceState, type InitialTab, type TabDoc } from './tabs'
 import { useWorkspaceSync } from './useWorkspaceSync'
 import { readProject, type WorkspaceVersion } from './workspace'
@@ -150,14 +150,24 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     setNotice,
   })
   const activeConflict = conflicts.current.has(activeTab.id)
+  const pendingConflict = tabs.find(tab => conflicts.current.has(tab.id))
 
   useLayoutEffect(() => {
     const rail = tabList.current
     const tab = rail?.querySelector<HTMLElement>('.active')
     if (!tab || !rail) return
-    const box = tab.getBoundingClientRect()
-    const bounds = rail.getBoundingClientRect()
-    if (box.left < bounds.left || box.right > bounds.right) rail.scrollLeft += box.left - bounds.left
+    const reveal = () => {
+      const box = tab.getBoundingClientRect()
+      const bounds = rail.getBoundingClientRect()
+      if (box.left < bounds.left) rail.scrollLeft += box.left - bounds.left
+      else if (box.right > bounds.right) rail.scrollLeft += box.right - bounds.right
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(rail)
+    // A rename in another window can move this tab without changing its width.
+    for (const item of rail.children) observer.observe(item)
+    return () => observer.disconnect()
   }, [activeTab.id, tabs.length])
 
   useEffect(() => {
@@ -386,16 +396,16 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     if (busy.current || !tab || !conflicts.current.has(tab.id)) return
     busy.current = true
     setUploading(true)
+    const localRevision = dirtyTabsRef.current.get(tab.id)
+    let savedCopy = ''
     try {
       if (asCopy) {
-        const name = nextTabName(tab.name.slice(0, 46) + ' · copia', tabsRef.current)
+        const name = nextTabName(tab.name.slice(0, 46) + ' · copia', [...tabsRef.current, ...closedTabsRef.current])
         projectBlob(tab.present, fontsRef.current, name, profile.maxProjectBytes)
-        if (await appendTab(name, tab.present, tab.selected)) {
-          setNotice({ text: 'Copia guardada: ' + name, error: false })
-        }
-        return
+        // Leave the original dirty unless its local snapshot is safely on disk.
+        if (!(await appendTab(name, tab.present, tab.selected))) return
+        savedCopy = name
       }
-      const localRevision = dirtyTabsRef.current.get(tab.id)
       const { raw, etag } = await readProject(tab.id)
       const loaded = await parseProject(raw, sampleLayersRef.current, profile)
       if (dirtyTabsRef.current.get(tab.id) !== localRevision) {
@@ -415,17 +425,14 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         ...workspaceBaseline.current,
         tabs: workspaceBaseline.current.tabs.map(item => item.id === tab.id ? { ...item, name } : item),
       }
-      setTabs(prev => {
-        const nextTabs = prev.map(item => item.id === tab.id
-          ? { ...item, name, present: loaded.layers, past: [], future: [] }
-          : item)
-        tabsRef.current = nextTabs
-        return nextTabs
-      })
+      const nextTabs = reloadTabState(tabsRef.current, tab.id, name, loaded.layers)
+      tabsRef.current = nextTabs
+      setTabs(nextTabs)
       await flushDirty()
-      setNotice({ text: 'Versión guardada cargada: ' + name, error: false })
+      setNotice({ text: savedCopy ? 'Copia guardada: ' + savedCopy : 'Versión guardada cargada: ' + name, error: false })
     } catch (reason) {
-      setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo resolver el conflicto.', error: true })
+      const message = reason instanceof Error ? reason.message : 'No se pudo resolver el conflicto.'
+      setNotice({ text: savedCopy ? 'Copia guardada. El original sigue en conflicto. ' + message : message, error: true })
     } finally {
       busy.current = false
       setUploading(false)
@@ -512,13 +519,12 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       const name = parsed.name || closed.name
       closedTabsRef.current = closedTabsRef.current.filter(tab => tab.id !== id)
       setClosedTabs(closedTabsRef.current)
-      setTabs(prev => {
-        if (prev.some(tab => tab.id === id)) return prev
-        const nextTabs: TabDoc[] = [...prev, { id, name, present: parsed.layers,
-          selected: 'background', past: [], future: [] }]
-        tabsRef.current = nextTabs
-        return nextTabs
+      // switchTab flushes immediately, before React commits the render.
+      const nextTabs = appendTabState(tabsRef.current, {
+        id, name, present: parsed.layers, selected: 'background', past: [], future: [],
       })
+      tabsRef.current = nextTabs
+      setTabs(nextTabs)
       switchTab(id)
     } catch (reason) {
       setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo reabrir la pestaña.', error: true })
@@ -537,11 +543,9 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     const trimmed = renameDraft.trim().slice(0, 60)
     setRenamingId(null)
     if (!trimmed) return
-    setTabs(prev => {
-      const nextTabs = prev.map(tab => tab.id === id ? { ...tab, name: trimmed } : tab)
-      tabsRef.current = nextTabs
-      return nextTabs
-    })
+    const nextTabs = tabsRef.current.map(tab => tab.id === id ? { ...tab, name: trimmed } : tab)
+    tabsRef.current = nextTabs
+    setTabs(nextTabs)
     scheduleSave(id)
     void flushDirty()
     setNotice({ text: 'Renombrado a: ' + trimmed, error: false })
@@ -869,6 +873,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
               {renamingId === tab.id ? (
                 <input
                   name="tab-rename"
+                  aria-label="Nombre de la esfera"
                   className="tab-rename"
                   autoFocus
                   maxLength={60}
@@ -1049,18 +1054,26 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         }, 'resource-effects:' + activeTab.id + ':' + selected + ':' + slot + ':' + Object.keys(change).join(','))}
         fonts={fontOptions} onFont={file => void importFont(file)} />
     </div>
-    {activeConflict && <section className="save-conflict" aria-label="Conflicto de guardado">
-      <div role="alert">Otra ventana cambió este proyecto. Guarda una copia para conservar tus cambios o recarga la versión guardada.</div>
-      <div className="button-row">
-        <button type="button" className="secondary-button" disabled={uploading}
-          onClick={() => void resolveConflict(true)}>Guardar como copia</button>
-        <button type="button" className="secondary-button" disabled={uploading}
-          onClick={() => void resolveConflict(false)}>Recargar versión guardada</button>
-      </div>
-    </section>}
-    {saveError && <p className="save-error error-text" role="alert">{saveError}</p>}
+    {(pendingConflict || saveError) && <div className="save-alerts">
+      {pendingConflict && <section className="save-conflict" aria-label="Conflicto de guardado">
+        {activeConflict ? <>
+          <div role="alert">Otra ventana cambió esta esfera. Guarda tus cambios como copia o descártalos al recargar.</div>
+          <div className="button-row">
+            <button type="button" className="secondary-button" disabled={uploading}
+              onClick={() => void resolveConflict(true)}>Guardar como copia</button>
+            <button type="button" className="secondary-button" disabled={uploading}
+              onClick={() => void resolveConflict(false)}>Recargar versión guardada</button>
+          </div>
+        </> : <>
+          <div role="alert">Hay cambios sin guardar en «{pendingConflict.name}».</div>
+          <button type="button" className="secondary-button" disabled={uploading}
+            onClick={() => switchTab(pendingConflict.id)}>Revisar conflicto</button>
+        </>}
+      </section>}
+      {saveError && <p className="save-error error-text" role="alert">{saveError}</p>}
+    </div>}
     <footer className="app-footer">
-      <span className={notice.error ? 'error-text' : 'save-message'} role="status">{notice.text || saveLabel}</span>
+      <span className={notice.error || pendingConflict || saveError ? 'error-text' : 'save-message'} role="status">{notice.text || saveLabel}</span>
       {!notice.text && <span className="status-hint">Arrastra para mover · Shift fija ángulos · Doble clic para recortar · Alt+Clic capa inferior</span>}
       <span className="footer-meta">
         {notice.text && <span>{saveLabel}</span>}
