@@ -117,7 +117,7 @@ def validate_digital_project(path: Path, root: ET.Element, *, previews: bool = F
     images = path.parent / "images"
     glyphs = geometry.glyph_sizes()
     if complications:
-        glyphs.update((name, size) for size, names in layout_for(complications).lists for name in names)
+        glyphs.update((name, size) for size, names in layout_for(complications).lists_for(False) for name in names)
     for name, size in glyphs.items():
         image = read_png(images / name)
         alpha = image.getchannel("A").getextrema()

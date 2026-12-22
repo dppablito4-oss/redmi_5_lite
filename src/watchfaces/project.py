@@ -55,8 +55,8 @@ def project_xml(face_id: str, *, native: bool = False, title: str | None = None,
     screen = ET.SubElement(root, "Screen", Title=title, Bitmap="thumbnail.png")
     ET.SubElement(screen, "Widget", shape("30", "Background", (0, 0), CANVAS),
                   Bitmap="background.png")
-    if complications and not data_above_hands:
-        write_widgets(screen, complications)
+    if complications:
+        write_widgets(screen, complications, phase="below", default_above=data_above_hands)
     # Mi Create places the handset axis at the center of the widget rectangle.
     analog = ET.SubElement(screen, "Widget", shape("27", "Analog", (0, 0), CANVAS),
                            HourHandCorrection_En="1", MinuteHandCorrection_En="1",
@@ -65,8 +65,8 @@ def project_xml(face_id: str, *, native: bool = False, title: str | None = None,
         analog.set(image_field, hand.filename)
         analog.set(f"{pivot_prefix}_rotate_xc", str(hand.pivot[0]))
         analog.set(f"{pivot_prefix}_rotate_yc", str(hand.pivot[1]))
-    if data_above_hands:
-        write_widgets(screen, complications)
+    if complications:
+        write_widgets(screen, complications, phase="above", default_above=data_above_hands)
     cap = geometry.cap_size
     cap_position = (CENTER[0] - cap[0] // 2, CENTER[1] - cap[1] // 2)
     ET.SubElement(screen, "Widget", shape("30", "Center", cap_position, cap),

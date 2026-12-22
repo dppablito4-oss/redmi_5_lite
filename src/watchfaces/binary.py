@@ -11,7 +11,7 @@ from PIL import Image
 
 from .assets import CENTER, LEGACY_GEOMETRY, THUMBNAIL, face_geometry, read_png
 from .build import sha256
-from .complications import Selection, layout_for
+from .complications import Number, Selection, _anchor_for, _list_for_widget, layout_for
 from .digital import is_digital_project
 from .project import TITLE
 from .validate import validate_project
@@ -55,8 +55,10 @@ def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_
     if any(not 0 <= span.start < span.end <= len(data) for span in desc.spans):
         raise ValueError("Bloque fuera de los límites del BIN")
     layout = layout_for(complications) if complications else None
-    extra = len(layout.sources) if layout else 0
-    list_count = len(layout.lists) if layout else 0
+    below, above = layout.ordered_widgets(data_above_hands) if layout else ([], [])
+    lists = layout.lists_for(data_above_hands) if layout else ()
+    extra = len(below) + len(above)
+    list_count = len(lists)
     expected = [0] * (5 + extra) + [2] * 5 + [3] * list_count + [7] * (3 + extra)
     if [r.section_idx for r in desc.records] != expected:
         raise ValueError("El BIN no tiene la estructura emitida para esta esfera")
@@ -71,7 +73,7 @@ def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_
     # The reference probe changed the pivots and observed the local and layer
     # coordinates below move by the expected amounts. See docs/toolchain-lock.md.
     hand_layout = geometry.hands
-    hand_offset = 0 if data_above_hands else extra
+    hand_offset = len(below)
     for index, (hand, source) in enumerate(zip(hand_layout, ("0811", "1011", "1811"), strict=True)):
         image, pointer, layer = images[index + 1], pointers[hand_offset + index], layers[hand_offset + index + 1]
         if pointer.dsz != 32 or layer.dsz != 16:
@@ -92,18 +94,24 @@ def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_
             raise ValueError("Capa estática incorrecta")
     if layout:
         image_lists = [record for record in desc.records if record.section_idx == 3]
-        data_offset = len(hand_layout) if data_above_hands else 0
-        for index, (source, position) in enumerate(zip(layout.sources, layout.anchors, strict=True)):
-            pointer, layer = pointers[data_offset + index], layers[1 + data_offset + index]
-            is_number = index < len(layout.numbers)
-            image_list = image_lists[0 if is_number else 1]
+        list_index = {spec: idx for idx, spec in enumerate(lists)}
+        scheduled = [
+            (idx, widget) for idx, widget in enumerate(below)
+        ] + [
+            (len(hand_layout) + len(below) + idx, widget) for idx, widget in enumerate(above)
+        ]
+        for slot_index, widget in scheduled:
+            pointer, layer = pointers[slot_index], layers[1 + slot_index]
+            is_number = isinstance(widget, Number)
+            image_list = image_lists[list_index[_list_for_widget(widget)]]
+            position = _anchor_for(widget)
             if (pointer.dsz != (20 if is_number else 44) or layer.dsz != 16
-                    or data[pointer.doff:pointer.doff + 2] != bytes.fromhex(source.zfill(4))
+                    or data[pointer.doff:pointer.doff + 2] != bytes.fromhex(widget.source.zfill(4))
                     or struct.unpack_from("<I", data, pointer.doff + 8)[0] != image_list.rid
                     or struct.unpack_from("<IHH", data, layer.doff) != (pointer.rid, *position)):
-                raise ValueError(f"Fuente, lista o posición incorrecta del indicador {source}")
-            if is_number and data[pointer.doff + 2] != layout.numbers[index].count:
-                raise ValueError(f"Cantidad de cifras incorrecta del indicador {source}")
+                raise ValueError(f"Fuente, lista o posición incorrecta del indicador {widget.source}")
+            if is_number and data[pointer.doff + 2] != widget.count:
+                raise ValueError(f"Cantidad de cifras incorrecta del indicador {widget.source}")
     return desc
 
 

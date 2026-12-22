@@ -14,6 +14,9 @@ from .assets import CANVAS, CENTER, NATIVE_GEOMETRY, WIDE_GEOMETRY
 from .complications import read_modules
 
 MAX_TOTAL = 32 * 1024**2
+MAX_FONT_BYTES = 2 * 1024**2
+MAX_FONTS = 4
+MAX_ENTRIES = 24
 BASE = {
     "background": "background", "fondo": "background",
     "hour_hand": "hour", "horario": "hour",
@@ -24,6 +27,13 @@ BASE = {
 MARKS = {"marca_gruesa": "major", "marca_fina": "minor", "major": "major", "minor": "minor"}
 NAME = re.compile(r"(" + "|".join((*BASE, *MARKS)) +
                   r"|0?[1-9]|1[0-2])(?:_[a-z0-9]+(?:[-_][a-z0-9]+)*)?\.png", re.ASCII | re.I)
+FONT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*\.(ttf|otf|woff2?)", re.ASCII | re.I)
+FONT_MAGIC = {
+    "ttf": (b"\x00\x01\x00\x00", b"true", b"ttcf"),
+    "otf": (b"OTTO", b"\x00\x01\x00\x00"),
+    "woff": (b"wOFF",),
+    "woff2": (b"wOF2",),
+}
 
 
 def destination(name: str) -> tuple[str, str]:
@@ -47,17 +57,36 @@ def _unique(pairs):
     return result
 
 
+def _validate_font(raw: bytes, name: str) -> dict:
+    ext = name.rsplit(".", 1)[1].lower()
+    if len(raw) < 12 or not any(raw.startswith(sig) for sig in FONT_MAGIC[ext]):
+        raise ValueError(f"{name}: archivo de fuente inválido o dañado.")
+    slug = re.sub(r"[^a-z0-9]+", "-", name.rsplit(".", 1)[0].lower()).strip("-") or "font"
+    return {
+        "name": name,
+        "family": f"esfera-pack-{slug}",
+        "label": name,
+        "data": base64.b64encode(raw).decode("ascii"),
+    }
+
+
 def _manifest(raw: bytes) -> dict:
     try:
         data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique)
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise ValueError("esfera.json no es JSON válido.") from error
-    if (not isinstance(data, dict) or set(data) - {"version", "name", "modules", "numbers", "insetPx"}
+    allowed = {"version", "name", "modules", "numbers", "insetPx", "fonts"}
+    if (not isinstance(data, dict) or set(data) - allowed
             or type(data.get("version")) is not int or data["version"] != 1
             or not isinstance(data.get("name", ""), str) or len(data.get("name", "")) > 60
             or data.get("numbers", "none") not in ("none", "arabic", "roman", "clock-roman")
             or type(data.get("insetPx", 18)) is not int or not 8 <= data.get("insetPx", 18) <= 80):
         raise ValueError("Manifiesto esfera.json incompatible. Revisa versión, campos y margen.")
+    fonts_map = data.get("fonts")
+    if fonts_map is not None:
+        if (not isinstance(fonts_map, dict) or set(fonts_map) - {"numbers", "data"}
+                or not all(isinstance(v, str) and FONT_NAME.fullmatch(v) for v in fonts_map.values())):
+            raise ValueError("Campo fonts inválido en esfera.json. Usa numbers y/o data con nombres de archivo válidos.")
     read_modules(data.get("modules", []), preview=True)
     return data
 
@@ -103,21 +132,24 @@ def _png(raw: bytes, name: str, layer: str, warnings: list[str]) -> str:
 def import_pack(data: bytes) -> dict:
     if len(data) > MAX_TOTAL:
         raise ValueError("El paquete excede 32 MiB.")
-    assets, warnings, manifest = [], [], None
+    assets, fonts, warnings, manifest = [], [], [], None
     seen = {}
+    seen_fonts: set[str] = set()
     total = pixels = 0
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             entries = archive.infolist()
-            if len(entries) > 20:
-                raise ValueError("Máximo 19 PNG y un esfera.json.")
+            if len(entries) > MAX_ENTRIES:
+                raise ValueError(f"Máximo 19 PNG, {MAX_FONTS} fuentes y un esfera.json.")
             for entry in entries:
                 name = entry.orig_filename
                 if (len(name) > 128 or name != entry.filename or "/" in name or "\\" in name or
                         stat.S_IFMT(entry.external_attr >> 16) not in (0, stat.S_IFREG)
                         or entry.flag_bits & 1 or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)):
                     raise ValueError("Usa archivos normales sin carpetas, enlaces ni cifrado.")
-                limit = min(MAX_TOTAL - total, 16384 if name == "esfera.json" else 5 * 1024**2)
+                is_font = bool(FONT_NAME.fullmatch(name))
+                entry_limit = 16384 if name == "esfera.json" else (MAX_FONT_BYTES if is_font else 5 * 1024**2)
+                limit = min(MAX_TOTAL - total, entry_limit)
                 if entry.file_size > limit:
                     raise ValueError("Contenido descomprimido excesivo.")
                 with archive.open(entry) as stream:
@@ -129,6 +161,15 @@ def import_pack(data: bytes) -> dict:
                     if manifest is not None:
                         raise ValueError("Manifiesto repetido.")
                     manifest = _manifest(raw)
+                    continue
+                if is_font:
+                    folded = name.lower()
+                    if folded in seen_fonts:
+                        raise ValueError(f"Fuente duplicada en el ZIP: {name}.")
+                    if len(fonts) >= MAX_FONTS:
+                        raise ValueError(f"Máximo {MAX_FONTS} tipografías por paquete.")
+                    seen_fonts.add(folded)
+                    fonts.append(_validate_font(raw, name))
                     continue
                 key = destination(name)
                 if key in seen:
@@ -145,7 +186,11 @@ def import_pack(data: bytes) -> dict:
         raise ValueError("ZIP o PNG dañado o incompatible.") from error
     if not assets:
         raise ValueError("El paquete no contiene recursos PNG.")
+    if manifest and manifest.get("fonts"):
+        for target, font_file in manifest["fonts"].items():
+            if font_file.lower() not in seen_fonts:
+                raise ValueError(f"esfera.json referencia la fuente ausente {font_file} ({target}).")
     missing = [k for k in dict.fromkeys(BASE.values()) if (k, "main") not in seen]
     if missing:
         warnings.append("Paquete parcial. Faltan " + ", ".join(missing) + ".")
-    return dict(assets=assets, manifest=manifest or {}, warnings=warnings)
+    return dict(assets=assets, fonts=fonts, manifest=manifest or {}, warnings=warnings)

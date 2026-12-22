@@ -217,7 +217,7 @@ def verify_native(data: bytes, project: Path, face_id: str, toolkit):
     start, end = desc.preview_span
     verify_pixels(data[start + IMAGE_HEADER.size:end], read_png(images / "thumbnail.png"), toolkit)
     if complications:
-        verify_image_lists(data, desc, images, toolkit, layout_for(complications).lists)
+        verify_image_lists(data, desc, images, toolkit, layout_for(complications).lists_for(data_over_hands(root)))
     return desc
 
 
@@ -263,7 +263,7 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
     if complications:
         if source_images is None:
             raise ValueError("Los indicadores requieren --images con sus glifos")
-        names.extend(dict.fromkeys(name for _, glyphs in layout_for(complications).lists for name in glyphs))
+        names.extend(dict.fromkeys(name for _, glyphs in layout_for(complications).lists_for(data_above_hands) for name in glyphs))
     if source_images is not None:
         for name in names:
             if not (source_images / name).is_file():
@@ -308,7 +308,7 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
                                      else encode_palette_strips(image, toolkit))
     if complications:
         records = [record for record in before.records if record.section_idx == 3]
-        for record, (size, glyphs) in zip(records, layout_for(complications).lists, strict=True):
+        for record, (size, glyphs) in zip(records, layout_for(complications).lists_for(data_above_hands), strict=True):
             replacements[record.doff] = encode_image_list(images, size, glyphs, toolkit)
     thumb = read_png(images / "thumbnail.png")
     preview = toolkit._pad4_block(toolkit.encode_4c18_block(thumb))
@@ -333,8 +333,9 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
         "device_tested": False,
     }
     if complications:
-        validation["complication_sources"] = list(layout_for(complications).sources)
-        validation["data_above_hands"] = data_above_hands
+        below, above = layout_for(complications).ordered_widgets(data_above_hands)
+        validation["complication_sources"] = [widget.source for widget in (*below, *above)]
+        validation["data_above_hands"] = bool(above) and not below
     (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n", encoding="utf-8")
     return path
 

@@ -18,8 +18,8 @@ def render(directory: Path, at: time, *, native: bool = False, complications: Se
            data_above_hands: bool = False, wide_hands: bool = False) -> Image.Image:
     geometry = face_geometry(native, wide_hands)
     canvas = read_png(directory / "background.png")
-    if complications and not data_above_hands:
-        render_data(canvas, directory, complications)
+    if complications:
+        render_data(canvas, directory, complications, phase="below", default_above=data_above_hands)
     for hand, angle in zip(geometry.hands, angles(at), strict=True):
         layer = Image.new("RGBA", CANVAS)
         layer.alpha_composite(
@@ -29,8 +29,8 @@ def render(directory: Path, at: time, *, native: bool = False, complications: Se
         canvas.alpha_composite(
             layer.rotate(-angle, Image.Resampling.BICUBIC, center=CENTER)
         )
-    if complications and data_above_hands:
-        render_data(canvas, directory, complications)
+    if complications:
+        render_data(canvas, directory, complications, phase="above", default_above=data_above_hands)
     cap = read_png(directory / "center.png")
     cap_size = geometry.cap_size
     canvas.alpha_composite(cap, (CENTER[0] - cap_size[0] // 2, CENTER[1] - cap_size[1] // 2))

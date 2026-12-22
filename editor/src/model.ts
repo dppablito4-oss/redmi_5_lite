@@ -22,7 +22,29 @@ export interface ComplicationNumberSpec {
   preview: string
 }
 
-export interface ModulePosition { id: string; visible: boolean; x: number; y: number }
+export interface ModuleStyleOverride {
+  font?: string
+  fontSize?: number
+  valueColor?: string
+  labelColor?: string
+  showPanels?: boolean
+  panelFill?: string
+  panelBorder?: string
+  bevel?: boolean
+  aboveHands?: boolean
+  strokePx?: number
+  halo?: number
+  effectColor?: string
+}
+
+export interface ModulePosition {
+  id: string
+  visible: boolean
+  x: number
+  y: number
+  style?: ModuleStyleOverride
+}
+
 export interface ModuleSpec {
   id: string
   title: string
@@ -30,6 +52,7 @@ export interface ModuleSpec {
   label: [string, number, number]
   numbers: ComplicationNumberSpec[]
   previewOnly: string
+  weekdayOffset?: Pair | null
 }
 
 export interface ComplicationsSpec {

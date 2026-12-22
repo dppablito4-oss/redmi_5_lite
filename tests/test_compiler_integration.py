@@ -178,7 +178,7 @@ def test_real_compiler_editor_digital(tmp_path, with_data):
     verify_digital(bin_path, build_dir / "project" / "digital.fprj", toolkit)
 
 
-@pytest.mark.parametrize("keys", [("steps",), ("stress",), tuple(m.id for m in MODULES if not m.preview_only)])
+@pytest.mark.parametrize("keys", [("steps",), ("stress",), tuple(m.id for m in MODULES if not m.preview_only and m.id not in ("day", "month", "weekday"))])
 def test_real_module_layout(tmp_path, keys):
     compiler = CompilerConfig(COMPILER_DIR, TOOLKIT_DIR, tmp_path, WINE, LAUNCHER)
     chosen = [m for m in MODULES if m.id in keys]
@@ -199,3 +199,84 @@ def test_real_module_layout(tmp_path, keys):
         n.source for m in chosen for n in m.numbers
     ] + (["2012"] if "date" in keys else [])
     verify_native(data, build / "project" / "analog-smoke.fprj", "746990112", load_toolkit(TOOLKIT_DIR))
+
+
+def test_real_compiler_stress_vs_battery_single_byte_diff(tmp_path):
+    compiler = CompilerConfig(COMPILER_DIR, TOOLKIT_DIR, tmp_path, WINE, LAUNCHER)
+    base_layers = {key: _encoded(image) for key, image in example_images().items()}
+    glyphs = _sample_glyphs()
+    bat_data, _, _ = export_artifact({
+        "mode": "bin", "faceId": "746990211", "title": "DiffBat",
+        "layers": base_layers, "complications": True,
+        "dataModules": [dict(id="battery", x=161, y=55)], "glyphs": glyphs,
+    }, compiler)
+    str_data, _, _ = export_artifact({
+        "mode": "bin", "faceId": "746990211", "title": "DiffBat",
+        "layers": base_layers, "complications": True, "experimentalStress": True,
+        "dataModules": [dict(id="stress", x=161, y=55)], "glyphs": glyphs,
+    }, compiler)
+    assert len(bat_data) == len(str_data)
+    diffs = [(i, bat_data[i], str_data[i]) for i in range(len(bat_data)) if bat_data[i] != str_data[i]]
+    # Only the source ID byte inside section 7 differs between 0841 (battery) and 0826 (stress).
+    assert len(diffs) == 1 and diffs[0][1] == 0x41 and diffs[0][2] == 0x26
+
+
+def test_real_compiler_weekday_only_and_multi_style_mixed_z(tmp_path):
+    toolkit = load_toolkit(TOOLKIT_DIR)
+    compiler = CompilerConfig(COMPILER_DIR, TOOLKIT_DIR, tmp_path, WINE, LAUNCHER)
+    base_layers = {key: _encoded(image) for key, image in example_images().items()}
+
+    # Weekday only (zero numeric widgets)
+    week_glyphs = {k: v for k, v in _sample_glyphs().items() if k.startswith("weekday-")}
+    wd_data, _, wd_headers = export_artifact({
+        "mode": "bin", "faceId": "746990212", "title": "WeekOnly",
+        "layers": base_layers, "complications": True,
+        "dataModules": [dict(id="weekday", x=161, y=164)], "glyphs": week_glyphs,
+    }, compiler)
+    assert wd_headers["X-Watchface-Status"] == "VALIDATION_OK"
+    wd_build = next(p for p in tmp_path.iterdir() if p.name.startswith("weekonly")) / "build"
+    verify_native(wd_data, wd_build / "project" / "analog-smoke.fprj", "746990212", toolkit)
+
+    # Two independent digit lists with different sizes and mixed z-order
+    multi_glyphs = _sample_glyphs()
+    for i in range(10):
+        img = Image.new("RGBA", (18, 30), (0, 0, 0, 0))
+        ImageDraw.Draw(img).rectangle((2, 3, 15, 26), fill=(120, 240, 140, 255))
+        multi_glyphs[f"s1-data-{i}.png"] = _encoded(img)
+    ms_data, _, ms_headers = export_artifact({
+        "mode": "bin", "faceId": "746990213", "title": "MultiStyle",
+        "layers": base_layers, "complications": True, "dataAboveHands": False,
+        "dataModules": [
+            dict(id="battery", x=161, y=55, digitSize=[14, 24], listKey="", aboveHands=False),
+            dict(id="steps", x=108, y=359, digitSize=[18, 30], listKey="s1", aboveHands=True),
+        ],
+        "glyphs": multi_glyphs,
+    }, compiler)
+    assert ms_headers["X-Watchface-Status"] == "VALIDATION_OK"
+    ms_build = next(p for p in tmp_path.iterdir() if p.name.startswith("multistyle")) / "build"
+    verify_native(ms_data, ms_build / "project" / "analog-smoke.fprj", "746990213", toolkit)
+
+
+@pytest.mark.parametrize("face_id,modules", [
+    ("746990214", [dict(id="battery", x=161, y=55)]),
+    ("746990215", [dict(id="battery", x=140, y=60), dict(id="steps", x=128, y=340)]),
+])
+def test_real_compiler_digital_custom_modules(tmp_path, face_id, modules):
+    toolkit = load_toolkit(TOOLKIT_DIR)
+    compiler = CompilerConfig(COMPILER_DIR, TOOLKIT_DIR, tmp_path, WINE, LAUNCHER)
+    clock = DigitalGeometry(65, 190, 64, 110)
+    clock_glyphs = {}
+    for name, size in clock.glyph_sizes().items():
+        img = Image.new("RGBA", size, (0, 0, 0, 0))
+        ImageDraw.Draw(img).rectangle((4, 8, size[0] - 5, size[1] - 9), fill=(255, 220, 120, 255))
+        clock_glyphs[name] = _encoded(img)
+    export_artifact({
+        "faceType": "digital", "mode": "bin", "title": "DigCustom", "faceId": face_id,
+        "clock": asdict(clock), "clockVisible": True,
+        "background": _encoded(example_images()["background"]),
+        "clockGlyphs": clock_glyphs,
+        "complications": True, "dataModules": modules, "glyphs": _sample_glyphs(),
+    }, compiler)
+    build_dir = next(tmp_path.iterdir()) / "build"
+    verify_digital(build_dir / "digital.bin", build_dir / "project" / "digital.fprj", toolkit)
+

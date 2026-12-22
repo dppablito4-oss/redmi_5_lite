@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { point } from '../src/dial.ts'
+import { packDialFontSize, point } from '../src/dial.ts'
 import { hourImageSlot } from '../src/numbering.ts'
-import { checkModules, layout } from '../src/modules.ts'
+import { checkModules, clampModulePosition, inside, layout, rectFor } from '../src/modules.ts'
 import { createDataLayer, type ComplicationsSpec } from '../src/model.ts'
 
 it('accepts suffixes only after a valid hour', () => {
@@ -38,3 +38,72 @@ it('moves the panel, caption and live number together and preserves legacy visib
   assert.throws(() => checkModules([steps,steps], spec))
   assert.throws(() => checkModules([{ ...steps, x:0, y:0 }], spec))
 })
+
+it('clamps dragged module positions smoothly to the rounded border', () => {
+  const template = {
+    id: 'steps', title: 'Pasos', previewOnly: '', panel: [108, 359, 196, 406] as [number, number, number, number],
+    label: ['PASOS', 152, 374] as [string, number, number],
+    numbers: [{ name: 'DataSteps', preview: '6421', count: 5, position: [117, 382] as [number, number] }],
+  }
+  const origin = { id: 'steps', x: 128, y: 319, visible: true }
+  assert.deepEqual(clampModulePosition(origin, 140, 300, template), [140, 300])
+  const [cx, cy] = clampModulePosition(origin, 0, 0, template)
+  assert.ok(inside(rectFor({ ...origin, x: cx, y: cy }, template)))
+  assert.ok(Math.hypot(cx, cy) < Math.hypot(origin.x, origin.y))
+})
+
+it('rejects point (26,26) outside the 110 px rounded screen radius', () => {
+  assert.equal(inside([26, 26, 114, 73]), false)
+})
+
+it('supports split date, mutual exclusion, and independent module glyph plans', () => {
+  const spec: ComplicationsSpec = {
+    modules: [
+      { id: 'date', title: 'Fecha y día', previewOnly: '', panel: [149, 111, 261, 176], label: ['/', 205, 131],
+        weekdayOffset: [21, 36], numbers: [{ name: 'DataDay', preview: '18', count: 2, position: [168, 119] }] },
+      { id: 'weekday', title: 'Día semanal', previewOnly: '', panel: [161, 164, 249, 211], label: ['SEMANA', 205, 176],
+        weekdayOffset: [9, 21], numbers: [] },
+      { id: 'battery', title: 'Batería (%)', previewOnly: '', panel: [161, 55, 249, 102], label: ['BAT %', 205, 70],
+        numbers: [{ name: 'DataBattery', preview: '87', count: 3, position: [184, 78] }] },
+      { id: 'steps', title: 'Pasos', previewOnly: '', panel: [108, 359, 196, 406], label: ['PASOS', 152, 374],
+        numbers: [{ name: 'DataSteps', preview: '6421', count: 5, position: [117, 382] }] },
+    ],
+    panels: [], labels: [], numbers: [], digitSize: [14, 24], weekdaySize: [70, 24],
+    weekdayPosition: [170, 147], weekdays: [], weekdayPreview: 'VIE',
+  }
+  const base = createDataLayer([410, 502]).data!
+
+  // Mutual exclusion between grouped date and split weekday
+  assert.throws(() => checkModules([
+    { id: 'date', x: 149, y: 111, visible: true },
+    { id: 'weekday', x: 161, y: 164, visible: true },
+  ], spec))
+
+  // Weekday-only emits only weekday glyph list
+  const wdOnly = layout({ ...base, modules: [{ id: 'weekday', x: 161, y: 164, visible: true }] }, spec)
+  assert.equal(wdOnly.numbers.length, 0)
+  assert.ok(wdOnly.weekday)
+  assert.equal(wdOnly.glyphPlan.length, 1)
+  assert.equal(wdOnly.glyphPlan[0].kind, 'weekday')
+
+  // Independent styles create deduplicated glyph lists
+  const styled = layout({
+    ...base,
+    modules: [
+      { id: 'battery', x: 161, y: 55, visible: true, style: { valueColor: '#22c55e', fontSize: 22 } },
+      { id: 'steps', x: 108, y: 359, visible: true, style: { valueColor: '#ffffff', fontSize: 15, aboveHands: true } },
+    ],
+  }, spec)
+  assert.equal(styled.glyphPlan.length, 2)
+  assert.equal(styled.numbers[0].listKey, '')
+  assert.equal(styled.numbers[1].listKey, 's1')
+  assert.equal(styled.numbers[0].style.valueColor, '#22c55e')
+  assert.equal(styled.numbers[1].style.valueColor, '#ffffff')
+  assert.equal(styled.numbers[1].aboveHands, true)
+})
+
+it('preserves OPTIMUS numeral PNG scale when computing dial fontSize', () => {
+  assert.equal(packDialFontSize([[68, 48], [41, 38], [48, 45], [42, 38]]), 42)
+  assert.equal(packDialFontSize([]), 25)
+})
+

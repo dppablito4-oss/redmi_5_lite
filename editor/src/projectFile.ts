@@ -64,7 +64,7 @@ export function bytesToBase64(buffer: ArrayBuffer): string {
   return btoa(binary)
 }
 
-function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
+export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64)
   const buffer = new ArrayBuffer(binary.length)
   const bytes = new Uint8Array(buffer)
@@ -75,7 +75,12 @@ function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
 function serializeProject(layers: Layer[], fontOptions: FontOption[], name?: string): string {
   const usedFamilies = new Set<string>()
   for (const layer of layers) {
-    if (layer.data) usedFamilies.add(layer.data.font)
+    if (layer.data) {
+      usedFamilies.add(layer.data.font)
+      for (const module of layer.data.modules ?? []) {
+        if (module.style?.font) usedFamilies.add(module.style.font)
+      }
+    }
     if (!layer.dial) continue
     usedFamilies.add(layer.dial.font)
     const numbering = layer.dial.numbering

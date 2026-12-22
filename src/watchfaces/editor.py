@@ -8,6 +8,7 @@ from datetime import datetime
 import io
 import json
 import mimetypes
+import os
 import re
 import struct
 import subprocess
@@ -215,7 +216,14 @@ def selection_for(payload: dict) -> Selection:
         raise ValueError("Las opciones de indicadores no son válidas.")
     if "dataModules" not in payload:
         return enabled
-    selected = read_modules(payload["dataModules"], preview=payload.get("mode") == "png")
+    default_above = payload.get("dataAboveHands", False)
+    if not isinstance(default_above, bool):
+        raise ValueError("Las opciones de indicadores no son válidas.")
+    selected = read_modules(
+        payload["dataModules"],
+        preview=payload.get("mode") == "png",
+        default_above=default_above,
+    )
     if (selected and "826" in layout_for(selected).sources and payload.get("mode") != "png"
             and payload.get("experimentalStress") is not True):
         raise ValueError("El estrés requiere confirmar el formato experimental de EasyFace.")
@@ -224,11 +232,15 @@ def selection_for(payload: dict) -> Selection:
     return selected
 
 
-def read_glyphs(payload: dict, selection: Selection = True) -> dict[str, Image.Image]:
+def read_glyphs(payload: dict, selection: Selection = True, *, default_above: bool = False) -> dict[str, Image.Image]:
     encoded = payload.get("glyphs")
     if not isinstance(encoded, dict):
         raise ValueError("Faltan los glifos PNG de fecha, pasos y calorías.")
-    expected = [(name, size) for size, names in layout_for(selection).lists for name in dict.fromkeys(names)]
+    expected = [
+        (name, size)
+        for size, names in layout_for(selection).lists_for(default_above)
+        for name in dict.fromkeys(names)
+    ]
     glyphs: dict[str, Image.Image] = {}
     try:
         for name, size in expected:
@@ -307,7 +319,7 @@ def prepare_native_project(
         panels = read_panels(payload)
         if panels is not None:
             background.alpha_composite(panels)
-        glyphs = read_glyphs(payload, complications)
+        glyphs = read_glyphs(payload, complications, default_above=data_above_hands)
     background = quantize_rgba(background, 255)
 
     native_images: dict[str, Image.Image] = {"background.png": background}
@@ -432,7 +444,7 @@ def export(payload: dict) -> bytes:
             panels = read_panels(payload)
             if panels is not None:
                 archive.writestr("capas/data-panels.png", png_bytes(panels))
-            for name, glyph in read_glyphs(payload, complications).items():
+            for name, glyph in read_glyphs(payload, complications, default_above=payload.get("dataAboveHands", False)).items():
                 archive.writestr(f"capas/glyphs/{name}", png_bytes(glyph))
     return data.getvalue()
 
@@ -523,6 +535,7 @@ def export_digital_artifact(payload: dict, compiler: CompilerConfig) -> tuple[by
 
 
 class EditorServer(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"
     daemon_threads = True
     block_on_close = False
 

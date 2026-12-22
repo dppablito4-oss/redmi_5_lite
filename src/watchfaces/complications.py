@@ -1,5 +1,6 @@
 from dataclasses import dataclass, replace
 from pathlib import Path
+import re
 from xml.etree import ElementTree as ET
 
 from PIL import Image, ImageDraw, ImageFont
@@ -11,6 +12,7 @@ DIGIT_SIZE = (14, 24)
 WEEKDAY_SIZE = (70, 24)
 DIGITS = tuple(f"data-{i}.png" for i in range(10))
 WEEKDAYS = tuple(f"weekday-{i}.png" for i in range(7))
+LIST_KEY_RE = re.compile(r"^(?:[a-z0-9]{1,8})?$")
 
 
 @dataclass(frozen=True)
@@ -21,11 +23,37 @@ class Number:
     count: int
     blanking: bool
     preview: str
+    digit_size: tuple[int, int] = DIGIT_SIZE
+    prefix: str = ""
+    above_hands: bool | None = None
 
     @property
     def size(self) -> tuple[int, int]:
-        return self.count * DIGIT_SIZE[0], DIGIT_SIZE[1]
+        return self.count * self.digit_size[0], self.digit_size[1]
 
+    @property
+    def names(self) -> tuple[str, ...]:
+        base = (*DIGITS, DIGITS[0])
+        return tuple(f"{self.prefix}-{name}" for name in base) if self.prefix else base
+
+
+@dataclass(frozen=True)
+class WeekdaySlot:
+    position: tuple[int, int]
+    size: tuple[int, int] = WEEKDAY_SIZE
+    prefix: str = ""
+    above_hands: bool | None = None
+
+    @property
+    def source(self) -> str:
+        return "2012"
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(f"{self.prefix}-{name}" for name in WEEKDAYS) if self.prefix else WEEKDAYS
+
+
+WidgetSlot = Number | WeekdaySlot
 
 NUMBERS = (
     Number("DataDay", "1812", (168, 119), 2, False, "18"),
@@ -53,6 +81,7 @@ class Module:
     label: tuple[str, int, int]
     numbers: tuple[Number, ...]
     preview_only: str = ""
+    weekday_offset: tuple[int, int] | None = None
 
 
 def metric(key: str, title: str, label: str, source: str, count: int, sample: str,
@@ -64,7 +93,14 @@ def metric(key: str, title: str, label: str, source: str, count: int, sample: st
 
 # DeviceInfo.db 4.51 / Type 3652. The client never supplies source codes.
 MODULES = (
-    Module("date", "Fecha y día", PANELS[0], PANEL_LABELS[0], NUMBERS[:2]),
+    Module("date", "Fecha y día", PANELS[0], PANEL_LABELS[0], NUMBERS[:2],
+           weekday_offset=(WEEKDAY_POSITION[0] - PANELS[0][0], WEEKDAY_POSITION[1] - PANELS[0][1])),
+    Module("day", "Día del mes", (108, 111, 196, 158), ("DÍA", 152, 126),
+           (Number("DataDay", "1812", (138, 134), 2, False, "18"),)),
+    Module("month", "Mes", (214, 111, 302, 158), ("MES", 258, 126),
+           (Number("DataMonth", "1012", (244, 134), 2, False, "12"),)),
+    Module("weekday", "Día semanal", (161, 164, 249, 211), ("SEMANA", 205, 176),
+           (), weekday_offset=(9, 21)),
     Module("steps", "Pasos", PANELS[1], PANEL_LABELS[1], (NUMBERS[2],)),
     Module("calories", "Calorías activas", PANELS[2], PANEL_LABELS[2], (NUMBERS[3],)),
     metric("battery", "Batería (%)", "BAT %", "841", 3, "87", 161, 55),
@@ -84,29 +120,79 @@ MODULES = (
            "Falta validar el signo negativo"),
 )
 BY_ID = {m.id: m for m in MODULES}
+SPLIT_DATE_IDS = ("day", "month", "weekday")
+
+
+def _in_screen_rect(rect: tuple[int, int, int, int]) -> bool:
+    left, top, right, bottom = rect
+    return all(
+        max(0, abs(px - 205) - 95) ** 2 + max(0, abs(py - 251) - 141) ** 2 <= 110 ** 2
+        for px in (left, right) for py in (top, bottom)
+    )
+
+
+def _anchor_for(widget: WidgetSlot) -> tuple[int, int]:
+    if isinstance(widget, Number):
+        return widget.position[0] + widget.size[0] // 2, widget.position[1]
+    return widget.position
+
+
+def _list_for_widget(widget: WidgetSlot) -> tuple[tuple[int, int], tuple[str, ...]]:
+    return (widget.digit_size if isinstance(widget, Number) else widget.size), widget.names
 
 
 @dataclass(frozen=True)
 class Layout:
     numbers: tuple[Number, ...]
-    weekday: tuple[int, int] | None
+    weekday_slot: WeekdaySlot | tuple[int, int] | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.weekday_slot, tuple):
+            object.__setattr__(self, "weekday_slot", WeekdaySlot(self.weekday_slot))
 
     @property
-    def sources(self):
-        return tuple(n.source for n in self.numbers) + (("2012",) if self.weekday else ())
+    def weekday(self) -> tuple[int, int] | None:
+        return self.weekday_slot.position if isinstance(self.weekday_slot, WeekdaySlot) else None
+
+    def ordered_widgets(self, default_above: bool = False) -> tuple[list[WidgetSlot], list[WidgetSlot]]:
+        below: list[WidgetSlot] = []
+        above: list[WidgetSlot] = []
+        items: list[WidgetSlot] = [*self.numbers]
+        if isinstance(self.weekday_slot, WeekdaySlot):
+            items.append(self.weekday_slot)
+        for widget in items:
+            target = above if (default_above if widget.above_hands is None else widget.above_hands) else below
+            target.append(widget)
+        return below, above
+
+    def lists_for(self, default_above: bool = False) -> tuple[tuple[tuple[int, int], tuple[str, ...]], ...]:
+        below, above = self.ordered_widgets(default_above)
+        seen: dict[tuple[tuple[int, int], tuple[str, ...]], None] = {}
+        for widget in (*below, *above):
+            seen[_list_for_widget(widget)] = None
+        return tuple(seen)
+
+    def has_mixed_order(self, default_above: bool = False) -> bool:
+        below, above = self.ordered_widgets(default_above)
+        return bool(below and above)
 
     @property
-    def anchors(self):
-        return tuple((n.position[0] + n.size[0] // 2, n.position[1]) for n in self.numbers) + (
-            (self.weekday,) if self.weekday else ())
+    def sources(self) -> tuple[str, ...]:
+        below, above = self.ordered_widgets(False)
+        return tuple(widget.source for widget in (*below, *above))
 
     @property
-    def lists(self):
-        return LISTS if self.weekday else LISTS[:1]
+    def anchors(self) -> tuple[tuple[int, int], ...]:
+        below, above = self.ordered_widgets(False)
+        return tuple(_anchor_for(widget) for widget in (*below, *above))
+
+    @property
+    def lists(self) -> tuple[tuple[tuple[int, int], tuple[str, ...]], ...]:
+        return self.lists_for(False)
 
 
 Selection = bool | Layout
-CLASSIC = Layout(NUMBERS, WEEKDAY_POSITION)
+CLASSIC = Layout(NUMBERS, WeekdaySlot(WEEKDAY_POSITION))
 
 
 def layout_for(selection: Selection) -> Layout:
@@ -116,56 +202,209 @@ def layout_for(selection: Selection) -> Layout:
 
 
 def module_catalog() -> list[dict]:
-    return [dict(id=m.id, title=m.title, panel=m.panel, label=m.label, previewOnly=m.preview_only,
-                 numbers=[dict(name=n.name, position=n.position, count=n.count, preview=n.preview)
-                          for n in m.numbers]) for m in MODULES]
+    return [
+        dict(
+            id=m.id,
+            title=m.title,
+            panel=m.panel,
+            label=m.label,
+            previewOnly=m.preview_only,
+            weekdayOffset=list(m.weekday_offset) if m.weekday_offset is not None else None,
+            numbers=[
+                dict(name=n.name, position=n.position, count=n.count, preview=n.preview)
+                for n in m.numbers
+            ],
+        )
+        for m in MODULES
+    ]
 
 
-def read_modules(items: list, *, preview: bool = False) -> Selection:
+def _read_size(value, label: str, w_bounds: tuple[int, int], h_bounds: tuple[int, int]) -> tuple[int, int]:
+    if (not isinstance(value, (list, tuple)) or len(value) != 2
+            or any(type(part) is not int for part in value)):
+        raise ValueError(f"Tamaño de glifo inválido en {label}.")
+    w, h = value
+    if not (w_bounds[0] <= w <= w_bounds[1] and h_bounds[0] <= h <= h_bounds[1]):
+        raise ValueError(f"Tamaño de glifo fuera de rango en {label}.")
+    return w, h
+
+
+def read_modules(items: list, *, preview: bool = False, default_above: bool = False) -> Selection:
     if not isinstance(items, list) or len(items) > len(MODULES):
         raise ValueError("Lista de indicadores inválida.")
-    offsets = {}
+    parsed: dict[str, dict] = {}
+    allowed_keys = {"id", "x", "y", "digitSize", "weekdaySize", "listKey", "aboveHands"}
     for item in items:
-        if (not isinstance(item, dict) or set(item) != {"id", "x", "y"}
+        if (not isinstance(item, dict) or not {"id", "x", "y"}.issubset(item)
+                or set(item) - allowed_keys
                 or not isinstance(item["id"], str) or item["id"] not in BY_ID
-                or item["id"] in offsets or any(type(item[k]) is not int for k in ("x", "y"))):
+                or item["id"] in parsed or any(type(item[k]) is not int for k in ("x", "y"))):
             raise ValueError("Indicador desconocido, repetido o con coordenadas inválidas.")
         m = BY_ID[item["id"]]
         if m.preview_only and not preview:
             raise ValueError(f"{m.title} solo admite vista previa. {m.preview_only}.")
+        prefix = item.get("listKey", "")
+        if not isinstance(prefix, str) or not LIST_KEY_RE.fullmatch(prefix):
+            raise ValueError(f"Identificador de lista inválido en {m.title}.")
+        above_hands = item.get("aboveHands")
+        if above_hands is not None and not isinstance(above_hands, bool):
+            raise ValueError(f"Orden inválido en {m.title}.")
+        digit_size = (_read_size(item["digitSize"], m.title, (8, 36), (12, 48))
+                      if "digitSize" in item else DIGIT_SIZE)
+        weekday_size = (_read_size(item["weekdaySize"], m.title, (36, 140), (12, 48))
+                        if "weekdaySize" in item else WEEKDAY_SIZE)
         left, top, right, bottom = m.panel
         x, y = item["x"], item["y"]
-        # Test all four corners against the 410 x 502 rounded rectangle (radius 110).
-        if any(max(0, abs(px - 205) - 95)**2 + max(0, abs(py - 251) - 141)**2 > 110**2
-               for px in (x, x + right - left) for py in (y, y + bottom - top)):
+        if not _in_screen_rect((x, y, x + right - left, y + bottom - top)):
             raise ValueError(f"{m.title} sale del borde del reloj.")
-        offsets[m.id] = x - left, y - top
-    numbers = []
-    weekday = None
+        parsed[m.id] = {
+            "dx": x - left,
+            "dy": y - top,
+            "digit_size": digit_size,
+            "weekday_size": weekday_size,
+            "prefix": prefix,
+            "above_hands": above_hands,
+        }
+    if "date" in parsed and any(key in parsed for key in SPLIT_DATE_IDS):
+        raise ValueError("No combines Fecha y día con los indicadores separados de día, mes o día semanal.")
+
+    numbers: list[Number] = []
+    weekday_slot: WeekdaySlot | None = None
     for m in MODULES:
-        if m.id in offsets:
-            dx, dy = offsets[m.id]
-            for n in m.numbers:
-                numbers.append(replace(n, position=(n.position[0] + dx, n.position[1] + dy)))
-            if m.id == "date":
-                weekday = WEEKDAY_POSITION[0] + dx, WEEKDAY_POSITION[1] + dy
-    return Layout(tuple(numbers), weekday) if numbers else False
+        if m.id not in parsed:
+            continue
+        meta = parsed[m.id]
+        dx, dy = meta["dx"], meta["dy"]
+        d_size: tuple[int, int] = meta["digit_size"]
+        w_size: tuple[int, int] = meta["weekday_size"]
+        prefix: str = meta["prefix"]
+        above_hands: bool | None = meta["above_hands"]
+        for n in m.numbers:
+            if d_size == DIGIT_SIZE:
+                px, py = n.position[0] + dx, n.position[1] + dy
+            else:
+                cx = n.position[0] + n.size[0] // 2 + dx
+                cy = n.position[1] + n.size[1] // 2 + dy
+                px = cx - (n.count * d_size[0]) // 2
+                py = cy - d_size[1] // 2
+            if not _in_screen_rect((px, py, px + n.count * d_size[0], py + d_size[1])):
+                raise ValueError(f"{m.title} sale del borde del reloj.")
+            numbers.append(replace(
+                n,
+                position=(px, py),
+                digit_size=d_size,
+                prefix=prefix,
+                above_hands=above_hands,
+            ))
+        if m.weekday_offset is not None:
+            base_x = m.panel[0] + m.weekday_offset[0] + dx
+            base_y = m.panel[1] + m.weekday_offset[1] + dy
+            if w_size == WEEKDAY_SIZE:
+                wx, wy = base_x, base_y
+            else:
+                cx = base_x + WEEKDAY_SIZE[0] // 2
+                cy = base_y + WEEKDAY_SIZE[1] // 2
+                wx = cx - w_size[0] // 2
+                wy = cy - w_size[1] // 2
+            if not _in_screen_rect((wx, wy, wx + w_size[0], wy + w_size[1])):
+                raise ValueError(f"{m.title} sale del borde del reloj.")
+            weekday_slot = WeekdaySlot((wx, wy), size=w_size, prefix=prefix, above_hands=above_hands)
+    return Layout(tuple(numbers), weekday_slot) if (numbers or weekday_slot) else False
+
+
+def _prefix_from_bitmap_list(bitmap_list: str, base_name: str) -> str:
+    first = bitmap_list.split("|", 1)[0].rsplit(":", 1)[-1]
+    if first == base_name:
+        return ""
+    suffix = "-" + base_name
+    if first.endswith(suffix):
+        prefix = first.removesuffix(suffix)
+        if LIST_KEY_RE.fullmatch(prefix):
+            return prefix
+    raise ValueError(f"Lista de glifos no reconocida: {first}")
 
 
 def selection_from_xml(root: ET.Element) -> Selection:
-    # Rebuild only known shapes from their first anchor. validate_project compares
-    # the full canonical XML afterwards, including all dependent positions.
-    items = []
-    for m in MODULES:
-        n = m.numbers[0]
-        widget = root.find(f"Screen/Widget[@Name='{n.name}']")
-        if widget is not None:
-            try:
-                items.append(dict(id=m.id, x=int(widget.attrib["X"]) - n.position[0] + m.panel[0],
-                                  y=int(widget.attrib["Y"]) - n.position[1] + m.panel[1]))
-            except (KeyError, ValueError) as error:
-                raise ValueError("Posición de indicador inválida") from error
-    return read_modules(items)
+    screen = root.find("Screen")
+    if screen is None:
+        return False
+    children = list(screen)
+    analog = screen.find("Widget[@Shape='27']")
+    analog_index = children.index(analog) if analog is not None else len(children)
+
+    widget_positions: dict[str, tuple[int, ET.Element]] = {}
+    for index, widget in enumerate(children):
+        if widget.get("Shape") in ("31", "32") and widget.get("Name"):
+            name = widget.attrib["Name"]
+            if name in widget_positions:
+                raise ValueError(f"Indicador duplicado en el FPRJ: {name}")
+            widget_positions[name] = (index, widget)
+
+    if not widget_positions:
+        return False
+
+    numbers: list[Number] = []
+    weekday_slot: WeekdaySlot | None = None
+    grouped_date = (
+        "DataDay" in widget_positions
+        and "DataMonth" in widget_positions
+        and "DataWeekday" in widget_positions
+    )
+    if grouped_date:
+        day_w = widget_positions["DataDay"][1]
+        month_w = widget_positions["DataMonth"][1]
+        wd_w = widget_positions["DataWeekday"][1]
+        day_dx = int(day_w.attrib["X"]) + int(day_w.attrib["Width"]) // 2 - (NUMBERS[0].position[0] + NUMBERS[0].size[0] // 2)
+        day_dy = int(day_w.attrib["Y"]) + int(day_w.attrib["Height"]) // 2 - (NUMBERS[0].position[1] + NUMBERS[0].size[1] // 2)
+        month_dx = int(month_w.attrib["X"]) + int(month_w.attrib["Width"]) // 2 - (NUMBERS[1].position[0] + NUMBERS[1].size[0] // 2)
+        month_dy = int(month_w.attrib["Y"]) + int(month_w.attrib["Height"]) // 2 - (NUMBERS[1].position[1] + NUMBERS[1].size[1] // 2)
+        wd_dx = int(wd_w.attrib["X"]) + int(wd_w.attrib["Width"]) // 2 - (WEEKDAY_POSITION[0] + WEEKDAY_SIZE[0] // 2)
+        wd_dy = int(wd_w.attrib["Y"]) + int(wd_w.attrib["Height"]) // 2 - (WEEKDAY_POSITION[1] + WEEKDAY_SIZE[1] // 2)
+        grouped_date = (day_dx == month_dx == wd_dx and day_dy == month_dy == wd_dy)
+
+    all_above = all(index > analog_index for index, _ in widget_positions.values()) if analog is not None else False
+    all_below = all(index < analog_index for index, _ in widget_positions.values()) if analog is not None else True
+    mixed_order = analog is not None and not all_above and not all_below
+
+    try:
+        for m in MODULES:
+            if m.id == "date" and not grouped_date:
+                continue
+            if m.id in SPLIT_DATE_IDS and grouped_date:
+                continue
+            for n in m.numbers:
+                if n.name not in widget_positions:
+                    continue
+                index, widget = widget_positions[n.name]
+                count = int(widget.attrib["Digits"])
+                width, height = int(widget.attrib["Width"]), int(widget.attrib["Height"])
+                if count != n.count or width % count != 0:
+                    raise ValueError(f"Dimensiones inválidas en {n.name}")
+                d_size = (width // count, height)
+                prefix = _prefix_from_bitmap_list(widget.attrib["BitmapList"], DIGITS[0])
+                above = (index > analog_index) if mixed_order else None
+                numbers.append(replace(
+                    n,
+                    position=(int(widget.attrib["X"]), int(widget.attrib["Y"])),
+                    digit_size=d_size,
+                    prefix=prefix,
+                    above_hands=above,
+                ))
+            if m.weekday_offset is not None and "DataWeekday" in widget_positions:
+                index, widget = widget_positions["DataWeekday"]
+                w_size = (int(widget.attrib["Width"]), int(widget.attrib["Height"]))
+                prefix = _prefix_from_bitmap_list(widget.attrib["BitmapList"], WEEKDAYS[0])
+                above = (index > analog_index) if mixed_order else None
+                weekday_slot = WeekdaySlot(
+                    (int(widget.attrib["X"]), int(widget.attrib["Y"])),
+                    size=w_size,
+                    prefix=prefix,
+                    above_hands=above,
+                )
+    except (KeyError, ValueError) as error:
+        raise ValueError("Posición o configuración de indicador inválida") from error
+
+    return Layout(tuple(numbers), weekday_slot) if (numbers or weekday_slot) else False
 
 
 def has_complications(root: ET.Element) -> bool:
@@ -173,27 +412,48 @@ def has_complications(root: ET.Element) -> bool:
 
 
 def data_over_hands(root: ET.Element) -> bool:
-    return has_complications(root) and root.find("Screen/Widget[2][@Shape='27']") is not None
+    screen = root.find("Screen")
+    if screen is None:
+        return False
+    children = list(screen)
+    analog = screen.find("Widget[@Shape='27']")
+    if analog is None:
+        return False
+    analog_index = children.index(analog)
+    data_indices = [i for i, w in enumerate(children) if w.get("Shape") in ("31", "32")]
+    return bool(data_indices) and all(i > analog_index for i in data_indices)
 
 
-def write_widgets(screen: ET.Element, selection: Selection = True) -> None:
+def write_widgets(screen: ET.Element, selection: Selection = True, *,
+                  phase: str | None = None, default_above: bool = False) -> None:
     layout = layout_for(selection)
-    for number in layout.numbers:
-        x, y = number.position
-        w, h = number.size
-        ET.SubElement(screen, "Widget", Shape="32", Name=number.name, X=str(x), Y=str(y),
-                      Width=str(w), Height=str(h), Alpha="255", Visible_Src="0",
-                      Digits=str(number.count), Alignment="1", Spacing="0",
-                      Blanking=str(int(number.blanking)), Value_Src=number.source,
-                      BitmapList="|".join(LISTS[0][1]))
-    if not layout.weekday:
-        return
-    x, y = layout.weekday
-    w, h = WEEKDAY_SIZE
-    ET.SubElement(screen, "Widget", Shape="31", Name="DataWeekday", X=str(x), Y=str(y),
-                  Width=str(w), Height=str(h), Alpha="255", Visible_Src="0",
-                  Index_Src=SOURCES[-1], DefaultIndex="0",
-                  BitmapList="|".join(f"({i}):{name}" for i, name in enumerate(WEEKDAYS)))
+    below, above = layout.ordered_widgets(default_above)
+    if phase == "below":
+        widgets = below
+    elif phase == "above":
+        widgets = above
+    else:
+        widgets = [*below, *above]
+    for widget in widgets:
+        if isinstance(widget, Number):
+            x, y = widget.position
+            w, h = widget.size
+            ET.SubElement(
+                screen, "Widget", Shape="32", Name=widget.name, X=str(x), Y=str(y),
+                Width=str(w), Height=str(h), Alpha="255", Visible_Src="0",
+                Digits=str(widget.count), Alignment="1", Spacing="0",
+                Blanking=str(int(widget.blanking)), Value_Src=widget.source,
+                BitmapList="|".join(widget.names),
+            )
+        else:
+            x, y = widget.position
+            w, h = widget.size
+            ET.SubElement(
+                screen, "Widget", Shape="31", Name="DataWeekday", X=str(x), Y=str(y),
+                Width=str(w), Height=str(h), Alpha="255", Visible_Src="0",
+                Index_Src=widget.source, DefaultIndex="0",
+                BitmapList="|".join(f"({i}):{name}" for i, name in enumerate(widget.names)),
+            )
 
 
 def draw_panels(draw, scale: int, font_path: Path, fill: str, border: str, ink: str) -> None:
@@ -221,14 +481,29 @@ def write_glyphs(directory: Path, font_path: Path, ink: str) -> None:
             quantize_rgba(glyph.resize(size, Image.Resampling.LANCZOS), 32).save(directory / name)
 
 
-def render_data(canvas: Image.Image, directory: Path, selection: Selection = True) -> None:
+def render_data(canvas: Image.Image, directory: Path, selection: Selection = True, *,
+                phase: str | None = None, default_above: bool = False) -> None:
     # Example values are only used in the four desktop previews and the thumbnail.
     layout = layout_for(selection)
-    for number in layout.numbers:
-        x, y = number.position
-        step = DIGIT_SIZE[0]
-        left = x + (number.count - len(number.preview)) * step // 2
-        for index, digit in enumerate(number.preview):
-            canvas.alpha_composite(read_png(directory / DIGITS[int(digit)]), (left + index * step, y))
-    if layout.weekday:
-        canvas.alpha_composite(read_png(directory / WEEKDAYS[WEEKDAY_PREVIEW_INDEX]), layout.weekday)
+    below, above = layout.ordered_widgets(default_above)
+    if phase == "below":
+        widgets = below
+    elif phase == "above":
+        widgets = above
+    else:
+        widgets = [*below, *above]
+    for widget in widgets:
+        if isinstance(widget, Number):
+            x, y = widget.position
+            step = widget.digit_size[0]
+            left = x + (widget.count - len(widget.preview)) * step // 2
+            for index, digit in enumerate(widget.preview):
+                canvas.alpha_composite(
+                    read_png(directory / widget.names[int(digit)]),
+                    (left + index * step, y),
+                )
+        else:
+            canvas.alpha_composite(
+                read_png(directory / widget.names[WEEKDAY_PREVIEW_INDEX]),
+                widget.position,
+            )

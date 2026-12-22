@@ -1,6 +1,13 @@
 import { numberAppearance, numberLabel } from './numbering'
 import { activeArt, layerKind, indexCount, isHourIndex, type DialShape, type Layer, type MarkShape, type Pair } from './model'
 
+export function packDialFontSize(sizes: Pair[]): number {
+  if (!sizes.length) return 25
+  const avgH = sizes.reduce((sum, [, h]) => sum + h, 0) / sizes.length
+  const maxW = Math.max(...sizes.map(([w]) => w))
+  return Math.min(120, Math.max(6, Math.max(Math.round(avgH), Math.ceil(maxW / 1.8))))
+}
+
 export function point(angle: number, shape: DialShape, radiusX: number, radiusY: number, inset = 18): Pair {
   const theta = angle * Math.PI / 180
   const x = Math.sin(theta)

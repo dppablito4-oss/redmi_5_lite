@@ -78,3 +78,12 @@ npm --prefix editor run build
 ```
 
 Se probaron las ocho combinaciones clásicas, posiciones alteradas, ZIP inválidos, compatibilidad con la skill anterior, el contorno de pantalla y compilaciones reales. En Chromium se importaron 19 PNG más manifiesto, se arrastró un contador, se aplicaron efectos al segundero, se guardó, se recargó y se exportaron FPRJ y BIN. Se comprobó el rechazo de un ZIP dañado sin reemplazar el documento activo. No se probó la aplicación empaquetada en Windows ni el dispositivo físico.
+
+## Ampliaciones implementadas sobre 3c25edd
+
+- **Radio unificado a 110 px**: el marco visible (`watch-outline`) y el recorte de vista previa coinciden con `DeviceInfo.db` (`Radius="110"`), `dial.ts` y `modules.ts`.
+- **Fecha desagrupable**: además del grupo clásico `date`, se admiten `day` (`1812`), `month` (`1012`) y `weekday` (`2012`) por separado (incluyendo «solo día semanal» sin widgets numéricos). El editor y el backend impiden mezclar `date` con los módulos separados.
+- **Estilos independientes por módulo y z-order mixto**: cada indicador puede heredar el estilo global o sobrescribir fuente, tamaño (`12–32 px`), color de valor/etiqueta, recuadro propio, contorno (`0–4 px`), aura (`0–6 px`), color de efecto y orden sobre/bajo las agujas. EasyFace 4.51 emite las listas de glifos en orden y el pipeline deduplica listas idénticas.
+- **Tipografías dentro del ZIP**: `import_pack()` acepta hasta 24 entradas (19 PNG + 1 `esfera.json` + hasta 4 fuentes `.ttf`/`.otf`/`.woff`/`.woff2` de hasta 2 MiB, validando magic bytes) y vincula `esfera.json["fonts"]` (`numbers`, `data`) al proyecto.
+- **Evidencia binaria de estrés (`0826`) vs batería (`0841`)**: dos compilaciones reales idénticas con EasyFace 4.51 (14 556 B) difieren en **1 único byte** (`0x261: 0x41 -> 0x26`, el ID de fuente en la sección 7), con cabecera y versión v0 idénticas. Se mantiene la confirmación expresa porque la lectura física en el reloj sigue pendiente (`DEVICE_TESTED`).
+- **Pendiente exclusivamente de hardware/investigación externa**: lecturas reales en el reloj físico de estrés (`0826`), temperatura (`2031`, signo/ausencia en lista de 12 imágenes), distancia (`1821`, escala decimal), indicadores de validez `1–6`, iconos del clima (`3031`), AM/PM (`0813`), °F (`40009031`), `5031` y SpO₂.

@@ -58,7 +58,9 @@ export function sprite(layer: Layer): HTMLCanvasElement {
     return canvas
   }
   const { contrast, saturation, width, height } = layer.transform
-  context.globalAlpha = (layer.transform.opacity ?? 100) / 100
+  const opacity = layer.transform.opacity ?? 100
+  const hasEffects = Boolean(layer.transform.strokePx || layer.transform.halo)
+  context.globalAlpha = hasEffects ? 1 : opacity / 100
   context.imageSmoothingQuality = 'high'
   context.filter = 'contrast(' + contrast + '%) saturate(' + saturation + '%) brightness(' + (layer.transform.brightness ?? 100) + '%)'
   withArt(context, layer)
@@ -77,6 +79,13 @@ export function sprite(layer: Layer): HTMLCanvasElement {
     context.fillRect(0, 0, canvas.width, canvas.height)
   }
   const result = addEffects(canvas, layer.transform)
+  if (hasEffects && opacity < 100) {
+    const out = result.getContext('2d')!
+    out.globalCompositeOperation = 'destination-in'
+    out.fillStyle = `rgba(0, 0, 0, ${opacity / 100})`
+    out.fillRect(0, 0, result.width, result.height)
+    out.globalCompositeOperation = 'source-over'
+  }
   sprites.set(layer, result)
   return result
 }
@@ -193,14 +202,14 @@ export function drawComposition(
   }
   const clock = layers.find(layer => layer.digital)
   if (clock) drawLayer(clock)
-  if (dataLayer?.visible && !dataLayer.data?.aboveHands) {
-    context.drawImage(renderDataValuesCanvas(dataLayer, profile.complications), 0, 0)
+  if (dataLayer?.visible) {
+    context.drawImage(renderDataValuesCanvas(dataLayer, profile.complications, 'below'), 0, 0)
   }
   for (const layer of layers) {
     if (isHand(layer.id)) drawLayer(layer)
   }
-  if (dataLayer?.visible && dataLayer.data?.aboveHands) {
-    context.drawImage(renderDataValuesCanvas(dataLayer, profile.complications), 0, 0)
+  if (dataLayer?.visible) {
+    context.drawImage(renderDataValuesCanvas(dataLayer, profile.complications, 'above'), 0, 0)
   }
   for (const layer of layers) {
     if (layer.id === 'center') drawLayer(layer)
@@ -242,7 +251,7 @@ export function render(
   context.scale(ratio, ratio)
   context.save()
   context.beginPath()
-  context.roundRect(0, 0, width, height, frame ? 78 : 0)
+  context.roundRect(0, 0, width, height, frame ? 110 : 0)
   context.clip()
   drawComposition(context, profile, layers, at)
   context.restore()

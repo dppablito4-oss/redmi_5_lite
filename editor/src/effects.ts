@@ -18,12 +18,28 @@ export function addEffects(source: HTMLCanvasElement, transform: Transform): HTM
     ctx.filter = 'none'
   }
   if (strokePx) {
-    const steps = Math.ceil(Math.PI * 2 * strokePx)
-    for (let i = 0; i < steps; i++) {
-      const angle = i * Math.PI * 2 / steps
-      ctx.drawImage(source, pad + Math.round(Math.sin(angle) * strokePx), pad + Math.round(Math.cos(angle) * strokePx))
+    // Progressive circular dilation keeps the stroke completely solid for thin hands.
+    let cur = document.createElement('canvas')
+    cur.width = mask.width
+    cur.height = mask.height
+    cur.getContext('2d')!.drawImage(source, pad, pad)
+    let curR = 0
+    while (curR < strokePx) {
+      const d = Math.min(strokePx - curR, curR === 0 ? 1 : 2 * curR)
+      const next = document.createElement('canvas')
+      next.width = mask.width
+      next.height = mask.height
+      const nextCtx = next.getContext('2d')!
+      nextCtx.drawImage(cur, 0, 0)
+      const steps = Math.max(8, Math.ceil(Math.PI * 2 * d))
+      for (let i = 0; i < steps; i++) {
+        const angle = i * Math.PI * 2 / steps
+        nextCtx.drawImage(cur, Math.round(Math.sin(angle) * d), Math.round(Math.cos(angle) * d))
+      }
+      cur = next
+      curR += d
     }
-    ctx.drawImage(source, pad, pad)
+    ctx.drawImage(cur, 0, 0)
   }
   ctx.globalCompositeOperation = 'source-in'
   ctx.fillStyle = effectColor

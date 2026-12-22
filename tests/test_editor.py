@@ -825,3 +825,16 @@ def test_choose_thumbnail_colors_steps_below_16_and_raises_when_too_large(tmp_pa
     monkeypatch.setattr(editor_module, "load_toolkit", lambda _dir: AlwaysTooBigToolkit())
     with pytest.raises(ValueError, match="miniatura"):
         editor_module.choose_thumbnail_colors(source, tmp_path)
+
+
+def test_editor_server_disables_reuse_address_on_windows(tmp_path):
+    import os
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("ok", encoding="utf-8")
+    assert EditorServer.allow_reuse_address == (os.name != "nt")
+    if os.name == "nt":
+        with EditorServer(0, dist, projects_dir=tmp_path / "projects") as first:
+            with pytest.raises(OSError):
+                EditorServer(first.server_port, dist, projects_dir=tmp_path / "projects")

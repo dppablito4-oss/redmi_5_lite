@@ -1,10 +1,10 @@
 import { Clock3, Download, Minus, Pause, Play, Plus } from 'lucide-react'
-import { inside, positions, rectFor } from './modules'
+import { clampModulePosition, inside, positions, rectFor } from './modules'
 import { Rulers } from './Rulers'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent } from 'react'
 import { drawComposition, handlePoints, hitLayer, render, rotatePoint, toArt, type EditTool } from './canvas'
 import { colonWidth, type DigitalStyle } from './digital'
-import { activeArt, clamp, handAngle, initialTime, isWidget, nextSecond, referenceTimes, slugForTitle,
+import { activeArt, clamp, handAngle, initialTime, isHand, isWidget, nextSecond, referenceTimes, slugForTitle,
   type ModulePosition, type Layer, type LayerId, type Pair, type Profile, type Rect, type Transform } from './model'
 import { normalizeRotation } from './tabs'
 
@@ -102,28 +102,35 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
   function start(event: PointerEvent<HTMLCanvasElement>) {
     if (blocked || pan || preview || event.button !== 0 || drag.current) return
     const point = position(event.currentTarget, event, origin, unit)
+    const canTransformSelected = selected.visible && !selected.locked && !isWidget(selected.id)
+    const artPoint = toArt(point, profile.center, selected, at)
+    const handle = canTransformSelected ? handlePoints(selected, mode, unit).findIndex(([x, y]) =>
+      Math.hypot(artPoint[0] - x, artPoint[1] - y) <= 10 * unit) : -1
     const data = layers.find(l => l.id === 'data' && l.visible && !l.locked)
-    if (data?.data && !event.altKey && mode === 'move') {
+    if (handle < 0 && data?.data && !event.altKey && mode === 'move') {
       const spec = profile.complications
       const hit = positions(data.data, spec).reverse().find(item => {
         const [x, y, r, b] = rectFor(item, spec.modules.find(m => m.id === item.id)!)
         return item.visible && point[0] >= x && point[0] <= r && point[1] >= y && point[1] <= b
       })
       if (hit) {
-        onGestureStart()
-        onSelect('data')
-        onModuleFocus(hit.id)
-        setPlaying(false)
-        drag.current = { layer: data, moduleId: hit.id, start: point, at, pointer: event.pointerId, handle: -1, kind: 'move' }
-        event.currentTarget.setPointerCapture(event.pointerId)
-        setMoving(true)
-        return
+        const upperLayers = layers.filter(l =>
+          l.id === 'center' || (!data.data!.aboveHands && isHand(l.id)) || Boolean(l.digital))
+        const blockedByUpper = selected.id !== 'data' &&
+          Boolean(hitLayer(point, profile.center, upperLayers, at, undefined))
+        if (!blockedByUpper) {
+          onGestureStart()
+          onSelect('data')
+          onModuleFocus(hit.id)
+          setPlaying(false)
+          drag.current = { layer: data, moduleId: hit.id, start: point, at, pointer: event.pointerId, handle: -1, kind: 'move' }
+          event.currentTarget.focus({ preventScroll: true })
+          event.currentTarget.setPointerCapture(event.pointerId)
+          setMoving(true)
+          return
+        }
       }
     }
-    const canTransformSelected = selected.visible && !selected.locked && !isWidget(selected.id)
-    const artPoint = toArt(point, profile.center, selected, at)
-    const handle = canTransformSelected ? handlePoints(selected, mode, unit).findIndex(([x, y]) =>
-      Math.hypot(artPoint[0] - x, artPoint[1] - y) <= 10 * unit) : -1
     const candidates = event.altKey ? layers.filter(item => item.id !== selected.id) : layers
     const layer = handle >= 0 ? selected : hitLayer(point, profile.center, candidates, at, event.altKey ? undefined : selected)
     if (!layer || layer.id === 'data') return
@@ -153,10 +160,22 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
       const items = positions(layer.data, spec)
       const i = items.findIndex(m => m.id === drag.current?.moduleId)
       const item = items[i]
-      const [l, t, r, b] = rectFor(item, spec.modules.find(m => m.id === item.id)!)
-      const [x, y] = snapped(l + point[0] - start[0], t + point[1] - start[1], r - l, b - t, event.altKey)
-      items[i] = { ...item, x: Math.round(x), y: Math.round(y) }
-      if (inside(rectFor(items[i], spec.modules[i]))) onModules(items)
+      const template = spec.modules[i]
+      const [l, t, r, b] = rectFor(item, template)
+      const rawX = l + point[0] - start[0]
+      const rawY = t + point[1] - start[1]
+      const [sx, sy] = snapped(rawX, rawY, r - l, b - t, event.altKey)
+      const nextX = Math.round(sx)
+      const nextY = Math.round(sy)
+      if (inside(rectFor({ ...item, x: nextX, y: nextY }, template))) {
+        items[i] = { ...item, x: nextX, y: nextY }
+        onModules(items)
+      } else {
+        setSnap([null, null])
+        const [cx, cy] = clampModulePosition(item, rawX, rawY, template)
+        items[i] = { ...item, x: cx, y: cy }
+        onModules(items)
+      }
       return
     }
     if (layer.digital) {
@@ -290,7 +309,7 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
         if (!preview) onDrop(Array.from(event.dataTransfer.files))
       }}>
       {frame && <div className="watch-outline" style={{ left: origin[0], top: origin[1],
-        width: width / unit, height: height / unit, borderRadius: 78 / unit, boxShadow:
+        width: width / unit, height: height / unit, borderRadius: 110 / unit, boxShadow:
           '0 0 0 ' + 11 / unit + 'px #1d2027, 0 0 0 ' + 14 / unit + 'px #30343e, 0 16px 48px #000b' }} />}
       <canvas width={Math.max(1, Math.round(viewport[0] * dpr))} height={Math.max(1, Math.round(viewport[1] * dpr))} ref={canvas} aria-label="Composición de la esfera" tabIndex={0}
         className={'stage-canvas ' + (preview ? 'preview' : moving ? 'moving' : mode === 'crop' ? 'cropping' : 'editable')}

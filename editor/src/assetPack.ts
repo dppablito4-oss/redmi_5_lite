@@ -1,11 +1,27 @@
-import { checkedResponse, createBlankLayers, decodeImage, type LayerId, type ModulePosition, type NumberMode, type Profile } from './model'
+import { checkedResponse, clamp, createBlankLayers, decodeImage, type FontOption, type LayerId, type ModulePosition, type NumberMode, type Profile } from './model'
+import { packDialFontSize } from './dial'
 import { checkModules } from './modules'
+import { base64ToBytes } from './projectFile'
 import { selectVariant } from './tabs'
+
+interface PackFont {
+  name: string
+  family: string
+  label: string
+  data: string
+}
 
 interface Pack {
   assets: { layer: LayerId; slot: string; name: string; png: string }[]
+  fonts?: PackFont[]
   warnings: string[]
-  manifest: { name?: string; modules?: Omit<ModulePosition, 'visible'>[]; numbers?: NumberMode; insetPx?: number }
+  manifest: {
+    name?: string
+    modules?: Omit<ModulePosition, 'visible'>[]
+    numbers?: NumberMode
+    insetPx?: number
+    fonts?: { numbers?: string; data?: string }
+  }
 }
 
 export const isPack = (file: File) => /\.zip$/i.test(file.name) || file.type === 'application/zip'
@@ -15,7 +31,20 @@ export async function unpack(file: File, profile: Profile) {
   const response = await checkedResponse(await fetch('/api/import-pack', {
     method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
   }))
-  const { assets, manifest, warnings }: Pack = await response.json()
+  const { assets, fonts: packFonts = [], manifest, warnings }: Pack = await response.json()
+  const loadedFonts: FontOption[] = []
+  const familyByName = new Map<string, string>()
+  for (const font of packFonts) {
+    const family = font.family + '-' + crypto.randomUUID().slice(0, 8)
+    const face = await new FontFace(family, base64ToBytes(font.data), { weight: '100 900' }).load().catch(() => {
+      throw new Error('No se pudo cargar la fuente del ZIP: ' + font.name)
+    })
+    document.fonts.add(face)
+    familyByName.set(font.name.toLowerCase(), family)
+    loadedFonts.push({ family, label: font.label, data: font.data })
+  }
+  const numbersFont = manifest.fonts?.numbers ? familyByName.get(manifest.fonts.numbers.toLowerCase()) : undefined
+  const dataFont = manifest.fonts?.data ? familyByName.get(manifest.fonts.data.toLowerCase()) : undefined
   const layers = await createBlankLayers(profile)
   const modules = manifest.modules?.map(item => ({ ...item, visible: true }))
   if (modules) checkModules(modules, profile.complications)
@@ -23,11 +52,14 @@ export async function unpack(file: File, profile: Profile) {
     // A partial extraction must never present the blank template hands as imported artwork.
     layer.visible = false
     // Missing pieces stay empty even in the ZIP of individual layers.
-    layer.libraries = { main: { entries: [], active: null } }
+    layer.libraries = layer.data || layer.dial ? {} : { main: { entries: [], active: null } }
     layer.locked = false
-    if (layer.data && modules?.length) {
-      layer.visible = true
-      layer.data.modules = modules
+    if (layer.data) {
+      if (dataFont) layer.data.font = dataFont
+      if (modules) {
+        layer.visible = modules.length > 0
+        layer.data.modules = modules
+      }
     }
     const pieces = assets.filter(asset => asset.layer === layer.id)
     if (layer.dial && (layer.id === 'numbers' || layer.id === 'ticks')) {
@@ -35,6 +67,7 @@ export async function unpack(file: File, profile: Profile) {
       layer.dial.shape = 'roundedRect'
       layer.dial.insetPx = layer.id === 'ticks' ? inset : Math.min(109, inset + 31)
       if (layer.id === 'numbers') {
+        if (numbersFont) layer.dial.font = numbersFont
         const mode = manifest.numbers ?? 'none'
         layer.visible = mode !== 'none'
         layer.dial.numbering = {
@@ -52,8 +85,43 @@ export async function unpack(file: File, profile: Profile) {
       const next = { ...layers[index], visible: true, libraries: { ...layers[index].libraries,
         [slot]: { active: null, entries: [art] } } }
       layers[index] = selectVariant(next, slot, art.id, profile)
+      const dial = layers[index].dial
+      if (dial && layers[index].id === 'ticks') {
+        if (slot === 'major') {
+          layers[index] = {
+            ...layers[index],
+            dial: {
+              ...dial,
+              majorWidth: clamp(image.width, 1, 70),
+              majorLength: clamp(image.height, 1, 100),
+            },
+          }
+        } else if (slot === 'minor') {
+          layers[index] = {
+            ...layers[index],
+            dial: {
+              ...dial,
+              markWidth: clamp(image.width, 1, 50),
+              markLength: clamp(image.height, 1, 80),
+            },
+          }
+        }
+      }
+    }
+    if (layers[index].id === 'numbers' && layers[index].dial) {
+      const hourSizes = Object.entries(layers[index].libraries)
+        .filter(([slot, lib]) => slot.startsWith('hour-') && lib.active)
+        .map(([, lib]) => lib.entries.find(art => art.id === lib.active)?.image)
+        .filter((img): img is HTMLImageElement => Boolean(img))
+        .map(img => [img.width, img.height] as [number, number])
+      if (hourSizes.length) {
+        layers[index] = {
+          ...layers[index],
+          dial: { ...layers[index].dial!, fontSize: packDialFontSize(hourSizes) },
+        }
+      }
     }
   }
   const name = (manifest.name?.trim() || file.name.replace(/\.zip$/i, '').replaceAll('_', ' ').trim() || 'Esfera').slice(0, 60)
-  return { name, layers, warnings, count: assets.length }
+  return { name, layers, warnings, count: assets.length, fonts: loadedFonts }
 }

@@ -1,6 +1,6 @@
 import { ArrowDownToLine, X } from 'lucide-react'
 import { useState, type FormEvent, type RefObject } from 'react'
-import { positions } from './modules'
+import { moduleExportPayload, positions } from './modules'
 import { clippedEffect } from './effects'
 import { sprite } from './canvas'
 import { renderComplicationGlyphs, renderDataPanelsCanvas } from './data'
@@ -95,7 +95,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
       if (complications && dataLayer?.data) {
         body.complications = true
         if (needsStress) body.experimentalStress = experimentalStress
-        body.dataModules = modules.map(({ id, x, y }) => ({ id, x, y }))
+        body.dataModules = moduleExportPayload(dataLayer.data, profile.complications)
         body.dataAboveHands = dataLayer.data.aboveHands
         body.dataPanels = renderDataPanelsCanvas(dataLayer, profile.complications).toDataURL('image/png').split(',')[1]
         body.glyphs = renderComplicationGlyphs(dataLayer, profile.complications)
@@ -175,7 +175,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
             <p className="export-advice">Indicadores incluidos: {enabled.map(m => m.title).join(', ')}{!clock && (dataLayer.data.aboveHands ? ' (sobre las agujas)' : ' (bajo las agujas)')}.</p>
           )}
           {needsStress && <label className="checkbox-field">
-            <input type="checkbox" required checked={experimentalStress} onChange={e => setStress(e.target.checked)} />
+            <input name="experimental-stress" type="checkbox" required checked={experimentalStress} onChange={e => setStress(e.target.checked)} />
             <span>Exportar estrés solo para ensayos. El perfil indica formato 102. Compatibilidad física sin verificar.</span>
           </label>}
           <div className="export-fields">

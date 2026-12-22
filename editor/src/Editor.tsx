@@ -678,8 +678,14 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       if (file.size > profile.maxProjectBytes) throw new Error('El archivo supera el límite de ' + formatProjectSize(profile.maxProjectBytes) + '.')
       if (isPack(file)) {
         setNotice({ text: 'Validando recursos del ZIP…', error: false })
-        const { name, layers, warnings, count } = await unpack(file, profile)
-        projectBlob(layers, fontsRef.current, name, profile.maxProjectBytes)
+        const { name, layers, warnings, count, fonts: packFonts } = await unpack(file, profile)
+        const mergedFonts = [...fontsRef.current]
+        for (const font of packFonts) {
+          if (font.data && !mergedFonts.some(item => item.family === font.family)) mergedFonts.push(font)
+        }
+        projectBlob(layers, mergedFonts, name, profile.maxProjectBytes)
+        setFonts(mergedFonts)
+        fontsRef.current = mergedFonts
         setPreview(false)
         setPan(false)
         setTool('move')

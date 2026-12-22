@@ -195,7 +195,7 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
             <input name="data-enabled" type="checkbox" checked={layer.visible} onChange={onToggleVisible} />
             <span>Mostrar capa de datos</span>
           </label>
-          <ModuleControls key={moduleFocus} focus={moduleFocus} setId={onModuleFocus} data={data} spec={profile.complications} edit={onData} />
+          <ModuleControls key={moduleFocus} focus={moduleFocus} setId={onModuleFocus} data={data} spec={profile.complications} edit={onData} fonts={fonts} digitalFace={digitalFace} />
           {!digitalFace && <label className="checkbox-field">
             <input name="data-above-hands" type="checkbox" checked={data.aboveHands}
               onChange={event => onData({ aboveHands: event.currentTarget.checked })} />

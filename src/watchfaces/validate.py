@@ -21,7 +21,7 @@ def check_png(path: Path, size: tuple[int, int], transparent: bool = False) -> I
 
 
 def validate_assets(directory: Path, *, native: bool = False, complications: Selection = False,
-                    wide_hands: bool = False) -> None:
+                    data_above_hands: bool = False, wide_hands: bool = False) -> None:
     geometry = face_geometry(native, wide_hands)
     background = check_png(directory / "background.png", CANVAS)
     if native and background.getcolors(maxcolors=256) is None:
@@ -35,7 +35,7 @@ def validate_assets(directory: Path, *, native: bool = False, complications: Sel
     if native and center.getcolors(maxcolors=256) is None:
         raise ValueError("center.png: los recursos nativos admiten hasta 256 colores RGBA")
     if complications:
-        for size, names in layout_for(complications).lists:
+        for size, names in layout_for(complications).lists_for(data_above_hands):
             for name in dict.fromkeys(names):
                 if check_png(directory / name, size, transparent=True).getcolors(maxcolors=256) is None:
                     raise ValueError(f"{name}: los recursos nativos admiten hasta 256 colores RGBA")
@@ -68,7 +68,8 @@ def validate_assets(directory: Path, *, native: bool = False, complications: Sel
 def validate_previews(directory: Path, *, native: bool = False, complications: Selection = False,
                       data_above_hands: bool = False, wide_hands: bool = False) -> None:
     images = directory / "images"
-    validate_assets(images, native=native, complications=complications, wide_hands=wide_hands)
+    validate_assets(images, native=native, complications=complications,
+                    data_above_hands=data_above_hands, wide_hands=wide_hands)
     for at in PREVIEW_TIMES:
         preview = check_png(directory / "previews" / f"{at:%H%M%S}.png", CANVAS)
         expected = render(images, at, native=native, complications=complications,
@@ -88,14 +89,16 @@ def validate_project(path: Path) -> str:
     wide_hands = uses_wide_hands(root)
     complications = selection_from_xml(root)
     title = root.find("Screen").get("Title") if native else None
+    above = data_over_hands(root)
     expected = project_xml(face_id, native=native, title=title, complications=complications,
-                           data_above_hands=data_over_hands(root), wide_hands=wide_hands)
+                           data_above_hands=above, wide_hands=wide_hands)
     actual_elements = [(element.tag, element.attrib, len(element)) for element in root.iter()]
     expected_elements = [(element.tag, element.attrib, len(element)) for element in expected.iter()]
     if actual_elements != expected_elements:
         raise ValueError("El FPRJ no coincide con la esfera analógica de prueba")
     images = path.parent / "images"
-    validate_assets(images, native=native, complications=complications, wide_hands=wide_hands)
+    validate_assets(images, native=native, complications=complications,
+                    data_above_hands=above, wide_hands=wide_hands)
     thumbnail = check_png(images / "thumbnail.png", THUMBNAIL)
     if thumbnail.getcolors(maxcolors=256) is None:
         raise ValueError("EasyFace admite hasta 256 colores en la miniatura")

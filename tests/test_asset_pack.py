@@ -86,3 +86,42 @@ def test_symlink_and_corrupt_zip():
     for data in (bundle({link: mark()}), b"PK", bundle({"1.png": mark()})[:-30]):
         with pytest.raises(ValueError):
             import_pack(data)
+
+
+def test_pack_accepts_valid_fonts_and_rejects_bad_or_missing():
+    fake_ttf = b"\x00\x01\x00\x00" + b"\x00" * 32
+    fake_woff2 = b"wOF2" + b"\x00" * 32
+    manifest = json.dumps({
+        "version": 1,
+        "name": "ConFuente",
+        "numbers": "roman",
+        "fonts": {"numbers": "Display.ttf", "data": "mono.woff2"},
+    })
+    pack = import_pack(bundle({
+        "1.png": mark(),
+        "Display.ttf": fake_ttf,
+        "mono.woff2": fake_woff2,
+        "esfera.json": manifest,
+    }))
+    assert [f["name"] for f in pack["fonts"]] == ["Display.ttf", "mono.woff2"]
+    assert pack["manifest"]["fonts"] == {"numbers": "Display.ttf", "data": "mono.woff2"}
+
+    # Missing referenced font
+    with pytest.raises(ValueError, match="ausente"):
+        import_pack(bundle({
+            "1.png": mark(),
+            "esfera.json": json.dumps({"version": 1, "fonts": {"data": "missing.ttf"}}),
+        }))
+    # Corrupt font magic bytes
+    with pytest.raises(ValueError, match="inválido"):
+        import_pack(bundle({"1.png": mark(), "bad.woff2": b"NOTAFONT123456"}))
+    # Duplicate font name (case-insensitive)
+    with pytest.raises(ValueError, match="duplicada"):
+        import_pack(bundle({"1.png": mark(), "a.ttf": fake_ttf, "A.ttf": fake_ttf}))
+    # Too many fonts (>4)
+    with pytest.raises(ValueError, match="Máximo 4"):
+        import_pack(bundle({"1.png": mark(), **{f"f{i}.ttf": fake_ttf for i in range(5)}}))
+    # Oversized font (>2 MiB)
+    with pytest.raises(ValueError, match="excesivo"):
+        import_pack(bundle({"1.png": mark(), "big.ttf": b"\x00\x01\x00\x00" + b"\x00" * (2 * 1024**2)}))
+

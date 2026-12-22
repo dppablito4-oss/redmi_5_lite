@@ -31,7 +31,7 @@ El importador elimina únicamente márgenes transparentes simétricos de agujas 
 
 - **Marcas**. Aísla una sola marca gruesa y una fina. Nómbralas `marca_gruesa.png` y `marca_fina.png`. Orienta su extremo exterior hacia arriba. Cada PNG lleva un pequeño margen transparente. El editor coloca 12 gruesas y 48 finas mediante rayos de 6° y el borde redondeado del modelo. Si solo proporcionas un tipo, se mostrará ese grupo.
 - **Números ilustrados**. Un PNG por hora con el dibujo vertical, margen transparente y escala consistente. Usa `1_nombre.png` hasta `12_nombre.png`, también para romanos. Por ejemplo, el dibujo XII corresponde a `12_oro.png`. No uses `0.png`, `XII.png` ni una lámina conjunta. Una imagen por hora tiene preferencia sobre su texto.
-- **Números de texto**. Si no se necesitan dibujos, elige `arabic`, `roman` (IV) o `clock-roman` (IIII) en el manifiesto. Una fuente TTF, OTF, WOFF o WOFF2 autorizada se carga en el editor por separado. No adjuntes fuentes al ZIP.
+- **Números de texto**. Si no se necesitan dibujos, elige `arabic`, `roman` (IV) o `clock-roman` (IIII) en el manifiesto. También puedes incluir hasta 4 fuentes TTF, OTF, WOFF o WOFF2 (máx. 2 MiB cada una) en la raíz del ZIP y vincularlas desde `esfera.json` con `"fonts": {"numbers": "Display.ttf", "data": "mono.woff2"}`.
 - Los cinco nombres ingleses de la versión 1.2 siguen funcionando. También se aceptan `fondo`, `horario`, `minutero`, `segundero` y `eje`. El sufijo opcional empieza por guion bajo y usa letras ASCII, cifras, guion o guion bajo entre segmentos. Ejemplo válido, `segundero_auto_rojo.png`. Usa un solo archivo por destino. No dupliques una pieza con el nombre inglés y el español.
 
 ## Manifiesto opcional para distribuir datos
@@ -54,7 +54,7 @@ Si el usuario pide datos, posiciones o numeración de texto, añade `esfera.json
 
 - `name` admite hasta 60 caracteres. `insetPx` es un entero entre 8 y 80. Predeterminado 18. `numbers` admite también `none`, predeterminado para horas sin PNG.
 - Cada módulo recibe únicamente `id`, `x` e `y`. Las coordenadas son enteros desde la esquina superior izquierda del lienzo hasta la esquina superior izquierda del recuadro. Reserva 112 × 65 px para `date` y 88 × 47 px para los demás. Respeta el contorno con esquinas de radio 110 px. Evita solapamientos entre módulos, tapa y números. Usa cada ID una sola vez.
-- Calendario y actividad disponibles · `date` (día, mes y día de la semana), `year`, `steps`, `calories`, `stepGoal`, `calorieGoal`, `standing`.
+- Calendario y actividad disponibles · `date` (día, mes y día de la semana agrupados) o por separado `day`, `month` y `weekday` (sin mezclar `date` con los separados); además `year`, `steps`, `calories`, `stepGoal`, `calorieGoal`, `standing`.
 - Salud y estado · `battery`, `heart`, `heartZone`, `sleepScore`, `bluetooth`, `lock`, `sleep`. Los tres últimos usan 0 y 1. `stress` es experimental y requiere confirmación al exportar. No intentes incluir esa confirmación en el manifiesto.
 - `distance` y `temperature` sirven para vista previa y PNG. Si el objetivo es un BIN, explica esta limitación antes de incluirlos. No inventes códigos para otros sensores.
 - Sin manifiesto, el editor interpreta los archivos por nombre. Sin módulos declarados, la capa de datos permanece oculta.
@@ -62,7 +62,7 @@ Si el usuario pide datos, posiciones o numeración de texto, añade `esfera.json
 ## Validación y entrega
 
 1. Vuelve a abrir cada PNG. Comprueba formato, dimensiones, orientación, alfa, escala y registro. Los recursos auxiliares pueden ir recortados con transparencia hasta 1024 × 1024. Evita PNG animados. Comprueba una composición con las agujas en varias horas cuando sea posible.
-2. Genera `watchface_assets.zip` con los archivos directamente en la raíz. Usa ZIP almacenado o Deflate, sin cifrado, directorios, enlaces, miniaturas, referencias ni archivos del sistema. Límites de entrada de Esfera Studio: 19 PNG más un manifiesto de hasta 16 KiB, 5 MiB por PNG, cinco millones de píxeles en total y 32 MiB tanto comprimido como descomprimido.
+2. Genera `watchface_assets.zip` con los archivos directamente en la raíz. Usa ZIP almacenado o Deflate, sin cifrado, directorios, enlaces, miniaturas, referencias ni archivos del sistema. Límites de entrada de Esfera Studio: hasta 24 archivos (19 PNG, hasta 4 fuentes de 2 MiB cada una y un manifiesto de hasta 16 KiB), 5 MiB por PNG, cinco millones de píxeles en total y 32 MiB tanto comprimido como descomprimido.
 3. Verifica que el ZIP abre, que cada archivo pasa su CRC y que no hay destinos duplicados. Si dispones del repositorio, ejecuta desde su raíz el siguiente control con Python y las dependencias instaladas.
 
 ```bash
