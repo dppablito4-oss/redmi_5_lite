@@ -8,11 +8,13 @@ import {
   MAX_HISTORY,
   nextTabName,
   normalizeRotation,
+  packProjectName,
   pushLayerHistory,
   redoTab,
   removeVariantFromLayer,
   reorderDecorativeLayers,
   undoTab,
+  uniqueTabName,
   type TabDoc,
 } from '../src/tabs.ts'
 
@@ -86,8 +88,13 @@ describe('tabs and pure state helpers', () => {
     assert.equal(closeTabState([t1], 'missing', '1'), null)
   })
 
-  it('nextTabName avoids colliding names', () => {
-    assert.equal(nextTabName('Lienzo', [makeTab('1', 'Lienzo 1'), makeTab('2', 'Lienzo 3')]), 'Lienzo 2')
+  it('nextTabName, uniqueTabName, and packProjectName avoid collisions cleanly', () => {
+    assert.equal(nextTabName('Esfera', [makeTab('1', 'Esfera 1'), makeTab('2', 'Esfera 3')]), 'Esfera 2')
+    assert.equal(uniqueTabName('Mecha Prime AMOLED', []), 'Mecha Prime AMOLED')
+    assert.equal(uniqueTabName('Mecha Prime AMOLED', [makeTab('1', 'Mecha Prime AMOLED')]), 'Mecha Prime AMOLED 2')
+    assert.equal(packProjectName('Mecha Prime AMOLED', 'watchface_assets OPTIMUS.zip', []), 'Mecha Prime AMOLED')
+    assert.equal(packProjectName(undefined, 'watchface_assets_skydive.zip', []), 'skydive')
+    assert.equal(packProjectName(undefined, 'watchface_assets.zip', [makeTab('1', 'Esfera 1')]), 'Esfera 2')
   })
 
   it('pushLayerHistory coalesces within window, enforces MAX_HISTORY, and supports undo/redo', () => {

@@ -2,7 +2,7 @@ import { checkedResponse, clamp, createBlankLayers, decodeImage, type FontOption
 import { packDialFontSize } from './dial'
 import { checkModules } from './modules'
 import { base64ToBytes } from './projectFile'
-import { selectVariant } from './tabs'
+import { packProjectName, selectVariant } from './tabs'
 
 interface PackFont {
   name: string
@@ -26,7 +26,7 @@ interface Pack {
 
 export const isPack = (file: File) => /\.zip$/i.test(file.name) || file.type === 'application/zip'
 
-export async function unpack(file: File, profile: Profile) {
+export async function unpack(file: File, profile: Profile, existingTabs: { name: string }[] = []) {
   if (file.size > profile.maxUpload) throw new Error('El ZIP supera el límite de carga.')
   const response = await checkedResponse(await fetch('/api/import-pack', {
     method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
@@ -122,6 +122,6 @@ export async function unpack(file: File, profile: Profile) {
       }
     }
   }
-  const name = (manifest.name?.trim() || file.name.replace(/\.zip$/i, '').replaceAll('_', ' ').trim() || 'Esfera').slice(0, 60)
+  const name = packProjectName(manifest.name, file.name, existingTabs)
   return { name, layers, warnings, count: assets.length, fonts: loadedFonts }
 }

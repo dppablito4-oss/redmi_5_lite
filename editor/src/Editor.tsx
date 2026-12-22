@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Eye, EyeOff, FilePlus2, FolderOpen, Upload, LockKeyhole, LockKeyholeOpen, Plus, RectangleVertical, CircleHelp, Redo2, Save, Sparkles, Undo2, Watch, X } from 'lucide-react'
+import { ArrowDownToLine, Eye, EyeOff, FilePlus2, FolderOpen, Upload, LockKeyhole, LockKeyholeOpen, Pencil, Plus, RectangleVertical, CircleHelp, Redo2, Save, Sparkles, Undo2, Watch, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { measurePureBlack, sprite, type EditTool } from './canvas'
 import { dataPreviewSprite } from './data'
@@ -18,7 +18,7 @@ import { isPack, unpack } from './assetPack'
 import { hourImageSlot } from './numbering'
 import { bytesToBase64, formatProjectSize, parseProject, projectBlob, rememberProjectImage } from './projectFile'
 import { appendTabState, applyDialUpdate, closeTabState, nextTabName, pushLayerHistory, redoTab,
-  removeVariantFromLayer, reorderDecorativeLayers, selectVariant, undoTab,
+  removeVariantFromLayer, reorderDecorativeLayers, selectVariant, undoTab, uniqueTabName,
   type CoalesceState, type InitialTab, type TabDoc } from './tabs'
 import { useWorkspaceSync } from './useWorkspaceSync'
 import { readProject, type WorkspaceVersion } from './workspace'
@@ -434,12 +434,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       const nextLayers = kind === 'digital' ? await createDigitalLayers(profile)
         : kind === 'reactor' ? await reactor(sampleLayers, profile)
         : kind === 'blank' ? await createBlankLayers(profile) : sampleLayersRef.current
-      const name = nextTabName(kind === 'digital' ? 'Núcleo' : kind === 'reactor' ? 'Reactor' : kind === 'blank' ? 'Lienzo' : 'Orbita', tabsRef.current)
+      const allTabs = [...tabsRef.current, ...closedTabsRef.current]
+      const name = nextTabName(kind === 'digital' ? 'Núcleo' : kind === 'reactor' ? 'Reactor' : kind === 'blank' ? 'Esfera' : 'Orbita', allTabs)
       chooseMode('move')
       setInspectorTab('transform')
       setResources(false)
       if (await appendTab(name, nextLayers, kind === 'digital' ? 'digital' : 'background')) {
-        setNotice({ text: (kind === 'blank' ? 'Nuevo lienzo en blanco: ' : 'Nueva plantilla: ') + name, error: false })
+        setNotice({ text: (kind === 'blank' ? 'Nueva esfera en blanco: ' : 'Nueva plantilla: ') + name, error: false })
       }
     } catch (reason) {
       setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo crear la pestaña.', error: true })
@@ -455,7 +456,9 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     setUploading(true)
     try {
       const replacement = tabsRef.current.length === 1 ? {
-        id: makeTabId(), name: 'Lienzo 1', selected: 'background' as const, past: [], future: [],
+        id: makeTabId(),
+        name: nextTabName('Esfera', [...tabsRef.current, ...closedTabsRef.current]),
+        selected: 'background' as const, past: [], future: [],
         present: await createBlankLayers(profile),
       } : undefined
       await flushDirty()
@@ -534,6 +537,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       return nextTabs
     })
     scheduleSave(id)
+    void flushDirty()
+    setNotice({ text: 'Renombrado a: ' + trimmed, error: false })
   }
 
   async function importImages(slot: string, files: File[]) {
@@ -678,7 +683,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       if (file.size > profile.maxProjectBytes) throw new Error('El archivo supera el límite de ' + formatProjectSize(profile.maxProjectBytes) + '.')
       if (isPack(file)) {
         setNotice({ text: 'Validando recursos del ZIP…', error: false })
-        const { name, layers, warnings, count, fonts: packFonts } = await unpack(file, profile)
+        const allTabs = [...tabsRef.current, ...closedTabsRef.current]
+        const { name, layers, warnings, count, fonts: packFonts } = await unpack(file, profile, allTabs)
         const mergedFonts = [...fontsRef.current]
         for (const font of packFonts) {
           if (font.data && !mergedFonts.some(item => item.family === font.family)) mergedFonts.push(font)
@@ -703,8 +709,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       }
       setFonts(mergedFonts)
       fontsRef.current = mergedFonts
-      const baseName = loaded.name || file.name.replace(/(\.esfera)?\.json$/i, '').trim() || 'Proyecto'
-      const name = baseName.slice(0, 60)
+      const baseName = loaded.name || file.name.replace(/(\.esfera)?\.json$/i, '').trim() || 'Esfera'
+      const name = uniqueTabName(baseName, [...tabsRef.current, ...closedTabsRef.current])
       const saved = await appendTab(name, loaded.layers)
       setNotice({ text: saved ? 'Proyecto abierto en nueva pestaña: ' + name
         : 'Proyecto abierto. El guardado local está pendiente.', error: !saved })
@@ -876,6 +882,18 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
                   onDoubleClick={() => startRename(tab)}
                 >
                   {tab.name}
+                </button>
+              )}
+              {isActive && renamingId !== tab.id && (
+                <button
+                  type="button"
+                  className="tab-close"
+                  aria-label={'Renombrar ' + tab.name}
+                  title="Renombrar esfera"
+                  disabled={uploading}
+                  onClick={() => startRename(tab)}
+                >
+                  <Pencil size={12} />
                 </button>
               )}
               <button

@@ -47,6 +47,31 @@ export function nextTabName(prefix: string, tabs: Pick<TabDoc, 'name'>[]): strin
   return prefix + ' ' + index
 }
 
+export function uniqueTabName(base: string, existing: Pick<TabDoc, 'name'>[]): string {
+  const clean = base.trim().slice(0, 60) || 'Esfera'
+  const used = new Set(existing.map(tab => tab.name))
+  if (!used.has(clean)) return clean
+  let index = 2
+  while (used.has(clean.slice(0, 56).trimEnd() + ' ' + index)) index++
+  return clean.slice(0, 56).trimEnd() + ' ' + index
+}
+
+export function packProjectName(
+  manifestName: string | undefined,
+  filename: string,
+  existing: Pick<TabDoc, 'name'>[],
+): string {
+  const fromJson = manifestName?.trim()
+  if (fromJson) return uniqueTabName(fromJson, existing)
+  const cleaned = filename
+    .replace(/\.zip$/i, '')
+    .replace(/^watchface[_ -]?assets[_ -]?/i, '')
+    .replaceAll('_', ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return cleaned ? uniqueTabName(cleaned, existing) : nextTabName('Esfera', existing)
+}
+
 export function selectVariant(layer: Layer, slot: string, id: string | null, profile: Profile): Layer {
   const current = library(layer, slot)
   if (current.active === id) return layer
