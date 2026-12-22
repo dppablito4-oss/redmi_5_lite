@@ -42,11 +42,12 @@ small { font-size: 11px; }
   width: 140px; margin: 2px 4px; padding: 3px 6px; font-size: 12px;
   border: 1px solid var(--accent); border-radius: 4px; background: var(--control); color: inherit;
 }
-.tab-close {
+.tab-control {
   display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 3px;
   padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted);
 }
-.tab-close:hover:not(:disabled) { color: var(--accent); background: var(--accent-soft); }
+.tab-control:hover:not(:disabled) { color: var(--accent); background: var(--accent-soft); }
+.tab-edit { color: inherit; }
 .tab-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .tab-actions select { max-width: 108px; min-height: 29px; padding: 0 6px; border: 1px solid var(--line);
   border-radius: 6px; color: inherit; background: var(--control); font-size: 11px; }
@@ -102,7 +103,6 @@ small { font-size: 11px; }
 .inspector-tabs { display: flex; align-items: center; gap: 3px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
 .inspector-tabs button { flex: 1; min-width: 0; padding-inline: 3px; font-weight: 630; color: var(--muted); }
 .inspector-tabs button:hover { background: var(--hover); }
-.inspector-tabs button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
 .inspector-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
 .property-section { display: grid; gap: 10px; padding: 13px 12px; }
 .property-section + .property-section { border-top: 1px solid var(--line); }
@@ -190,6 +190,7 @@ small { font-size: 11px; }
   border-radius: 6px; margin-bottom: 6px; cursor: pointer;
 }
 .export-choice:has(:checked) { border-color: var(--accent-line); background: var(--accent-soft); }
+.export-choice:has(:checked) strong { color: var(--accent); }
 .export-choice:has(:disabled) { opacity: .55; cursor: not-allowed; }
 .export-choice input { accent-color: var(--accent); }
 .export-choice strong, .export-choice small { display: block; font-size: 13px; }
@@ -206,4 +207,6 @@ small { font-size: 11px; }
 }
 .export-advice, .export-dialog .error-text { margin-top: 7px; font-size: 11px; line-height: 1.4; }
 .export-advice { color: var(--muted); }
+.export-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: stretch; gap: 8px; margin-top: 14px; }
+.export-actions .primary-button { flex: 1 1 auto; }
 .full { width: 100%; margin-top: 10px; }

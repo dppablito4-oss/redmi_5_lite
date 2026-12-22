@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createDataLayer, defaultTransform, type Layer, type Pair } from '../src/model.ts'
 import { bytesToBase64, formatProjectSize, projectBlob, readProject } from '../src/projectFile.ts'
+import { applyHourAppearance, numberAppearance } from '../src/numbering.ts'
 
 const CANVAS: Pair = [410, 502]
 
@@ -84,12 +85,29 @@ describe('projectFile validation & serialization', () => {
     assert.throws(() => readProject(mixed, base, CANVAS), /perfil experimental/)
   })
 
-  it('allows up to 32 extra-* decorative layers and rejects 33', () => {
-    const makeExtras = (count: number) => Array.from({ length: count }, (_, i) => ({
-      id: `extra-letters-${i.toString(16).padStart(12, '0')}`,
+  it('keeps the decorative layer limit independent of the number of texts', () => {
+    const makeExtras = (kind: string, count: number) => Array.from({ length: count }, (_, i) => ({
+      id: `extra-${kind}-${i.toString(16).padStart(12, '0')}`,
     }))
-    assert.equal(readProject(JSON.stringify({ version: 1, layers: makeExtras(32) }), base, CANVAS).layers.length, 32)
-    assert.throws(() => readProject(JSON.stringify({ version: 1, layers: makeExtras(33) }), base, CANVAS), /32 capas/)
+    const texts = makeExtras('letters', 40)
+    const layers = [...texts, ...makeExtras('background', 32)]
+    assert.equal(readProject(JSON.stringify({ version: 1, layers }), base, CANVAS).layers.length, 72)
+    assert.throws(() => readProject(JSON.stringify({ version: 1, layers: [...texts, ...makeExtras('background', 33)] }), base, CANVAS), /32 capas/)
+  })
+
+  it('copies the appearance to all numbers while preserving individual placement and content', () => {
+    const dial = { ...base.find(layer => layer.id === 'numbers')!.dial!, angles: { 4: 125 }, numbering: {
+      mode: 'roman' as const, hours: {
+        1: { outline: 3, shadow: 7, x: 11, text: 'UNO' },
+        4: { outline: 1, y: 5, mode: 'image' as const },
+      },
+    } }
+    const numbering = applyHourAppearance(dial, 1)
+    assert.equal(numbering.mode, 'roman')
+    assert.deepEqual(numbering.hours, { 1: { x: 11, text: 'UNO' }, 4: { y: 5, mode: 'image' } })
+    assert.equal(numberAppearance({ ...dial, numbering }, numbering.hours?.[4]).outline, 3)
+    assert.equal(numberAppearance({ ...dial, numbering }).shadow, 7)
+    assert.deepEqual(dial.angles, { 4: 125 })
   })
 
   it('rejects unsupported version, duplicate/unknown layers, invalid transform, tint, dial, and fonts', () => {

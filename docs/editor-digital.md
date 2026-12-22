@@ -10,11 +10,11 @@ Las imágenes corresponden a la vista previa de las 10:08:35. El reloj muestra h
 
 ## Cómo editar
 
-1. [Arranca Esfera Studio](../editor/README.md#arranque-en-windows) y pulsa **Digital**. Se crea una pestaña independiente con **Fondo**, **Hora digital** y **Datos**. Puedes seguir editando una esfera analógica en otra pestaña.
+1. [Arranca Esfera Studio](../editor/README.md#arranque-en-windows) y pulsa **Nuevo → Digital**. Se crea una pestaña independiente con **Fondo**, **Hora digital** y **Datos**. Puedes seguir editando una esfera analógica en otra pestaña.
 2. Selecciona **Hora digital** y arrástrala. Con el lienzo enfocado, las flechas mueven 1 px y Mayús + flecha mueve 10 px. El inspector permite introducir X e Y, ancho por cifra y alto. El ancho total es cuatro veces el de una cifra más 24 px del separador. Cada cifra admite 24–64 px de ancho y 40–132 px de alto. El editor limita el conjunto al lienzo. Comprueba que tu posición no tape los indicadores.
 3. Elige **Deportivo**, **Recto** o **Siete segmentos**. Ajusta por separado los colores de horas, minutos y separador. Usa el control de hora para comprobar, por ejemplo, 00:00, 10:24 y 23:59.
 4. En **Datos**, activa o apaga el conjunto de fecha, día de la semana, pasos y kcal. Puedes elegir fuente, colores, recuadros y bisel. Las posiciones se conservan respecto del perfil de indicadores existente. El fondo admite imágenes alternativas mediante el selector de recursos.
-5. **Guardar** descarga el JSON editable con el fondo incluido. **Abrir** recupera ese archivo. El autoguardado usa el espacio local de pestañas. El formato sigue en versión 1 y el lector distingue el perfil por la capa `digital`. Reabre proyectos digitales en una versión del editor que incluya este módulo.
+5. **Guardar copia** descarga el JSON editable con el fondo incluido. **Abrir** recupera ese archivo. El autoguardado usa el espacio local de pestañas. El formato sigue en versión 1 y el lector distingue el perfil por la capa `digital`. Reabre proyectos digitales en una versión del editor que incluya este módulo.
 6. **Exportar** ofrece PNG, FPRJ y BIN. El ZIP de PNG incluye el fondo, los 20 glifos de hora y minuto y el separador, incluso si ocultas la hora. Si los indicadores están activos, incluye sus glifos y paneles separados. FPRJ y BIN requieren la hora y el fondo visibles. Asigna un ID de nueve dígitos distinto por variante que quieras conservar en el reloj.
 
 ## Implementación y evidencia

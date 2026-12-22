@@ -1,4 +1,5 @@
 import { numberAppearance, numberLabel } from './numbering'
+import { addEffects } from './effects'
 import { activeArt, layerKind, indexCount, isHourIndex, type DialShape, type Layer, type MarkShape, type Pair } from './model'
 
 export function packDialFontSize(sizes: Pair[]): number {
@@ -28,11 +29,23 @@ export function point(angle: number, shape: DialShape, radiusX: number, radiusY:
   return [x * distance, y * distance]
 }
 
-function stamp(context: CanvasRenderingContext2D, art: HTMLImageElement, width: number, height: number) {
+function stamp(context: CanvasRenderingContext2D, art: HTMLImageElement, width: number, height: number,
+  outline = 0, outlineColor = '#000000') {
   const ratio = Math.min(width / art.width, height / art.height)
   const w = art.width * ratio
   const h = art.height * ratio
-  context.drawImage(art, -w / 2, -h / 2, w, h)
+  const strokePx = Number.isFinite(outline) ? Math.max(0, Math.min(12, outline)) : 0
+  if (!strokePx) {
+    context.drawImage(art, -w / 2, -h / 2, w, h)
+    return
+  }
+  const glyph = document.createElement('canvas')
+  const padding = Math.ceil(strokePx) + 1
+  glyph.width = Math.ceil(w) + padding * 2
+  glyph.height = Math.ceil(h) + padding * 2
+  glyph.getContext('2d')!.drawImage(art, (glyph.width - w) / 2, (glyph.height - h) / 2, w, h)
+  const outlined = addEffects(glyph, { strokePx, effectColor: outlineColor })
+  context.drawImage(outlined, -glyph.width / 2, -glyph.height / 2)
 }
 
 function drawMark(context: CanvasRenderingContext2D, shape: MarkShape, width: number, length: number) {
@@ -114,15 +127,16 @@ export function drawDial(context: CanvasRenderingContext2D, layer: Layer) {
     context.save()
     context.translate(x, y)
     if (layerKind(layer.id) === 'ticks') {
+      const group = indexes?.groups?.[major ? 'major' : 'minor']
       const width = mark?.width ?? (major ? dial.majorWidth : dial.markWidth)
       const length = mark?.length ?? (major ? dial.majorLength : dial.markLength)
       const art = activeArt(layer, 'mark-' + index)?.image ?? activeArt(layer, major ? 'major' : 'minor')?.image
       context.translate(mark?.x ?? 0, mark?.y ?? 0)
-      context.rotate((angle + (mark?.rotation ?? indexes?.rotation ?? 0)) * Math.PI / 180)
-      context.globalAlpha *= (mark?.opacity ?? indexes?.opacity ?? 100) / 100
+      context.rotate((angle + (mark?.rotation ?? group?.rotation ?? indexes?.rotation ?? 0)) * Math.PI / 180)
+      context.globalAlpha *= (mark?.opacity ?? group?.opacity ?? indexes?.opacity ?? 100) / 100
       context.fillStyle = mark?.color ?? (major ? dial.majorColor : dial.color)
       if (art) stamp(context, art, width, length)
-      else drawMark(context, mark?.shape ?? indexes?.shape ?? 'rectangle', width, length)
+      else drawMark(context, mark?.shape ?? group?.shape ?? indexes?.shape ?? 'rectangle', width, length)
     } else if (layerKind(layer.id) === 'numbers') {
       const style = numberAppearance(dial, hour)
       const art = hour?.mode === 'text' ? undefined : activeArt(layer, 'hour-' + index)?.image
@@ -134,7 +148,10 @@ export function drawDial(context: CanvasRenderingContext2D, layer: Layer) {
         context.shadowColor = style.shadowColor
         context.shadowOffsetY = 1
       }
-      if (art) stamp(context, art, style.fontSize * 1.8, style.fontSize)
+      if (art) {
+        const size = Number.isFinite(style.fontSize) ? Math.min(120, Math.max(6, style.fontSize)) : 25
+        stamp(context, art, size * 1.8, size, style.outline, style.outlineColor)
+      }
       else if (hour?.mode !== 'image') {
         const label = hour?.text ?? numberLabel(index, dial.numbering?.mode)
         context.font = style.weight + ' ' + style.fontSize + 'px ' + JSON.stringify(style.font) + ', sans-serif'

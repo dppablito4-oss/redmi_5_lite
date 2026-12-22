@@ -63,6 +63,15 @@ export function positions(data: DataStyle, spec: ComplicationsSpec): ModulePosit
     })
 }
 
+export function replaceModule(items: ModulePosition[], next: ModulePosition): ModulePosition[] {
+  const isSplitDate = (id: string) => (SPLIT_DATE_IDS as readonly string[]).includes(id)
+  return items.map(item => {
+    if (item.id === next.id) return next
+    const conflicts = (next.id === 'date' && isSplitDate(item.id)) || (isSplitDate(next.id) && item.id === 'date')
+    return next.visible && conflicts ? { ...item, visible: false } : item
+  })
+}
+
 export function rectFor(item: ModulePosition, spec: ModuleSpec): Rect {
   const [l, t, r, b] = spec.panel
   return [item.x, item.y, item.x + r - l, item.y + b - t]

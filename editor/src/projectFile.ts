@@ -194,8 +194,8 @@ export function readProject(raw: string, baseLayers: Layer[], canvas: Pair): Pro
   let extras = 0
   for (const saved of parsed.layers) {
     if (isRecord(saved) && typeof saved.id === 'string' && /^extra-(letters|background|numbers|ticks)-[a-f0-9]{12}$/.test(saved.id)) {
-      if (++extras > 32) throw new Error('El proyecto supera las 32 capas adicionales.')
       const id = saved.id as LayerId
+      if (layerKind(id) !== 'letters' && ++extras > 32) throw new Error('El proyecto supera las 32 capas decorativas adicionales sin contar los textos.')
       const template = baseById.get(layerKind(id))!
       baseById.set(id, { ...template, id })
     }
@@ -281,8 +281,9 @@ export async function parseProject(
   })
   const order = Array.from(savedById.keys())
   const art = [...templates.filter(item => decorative(item.id)), ...extras]
+  const artById = new Map(art.map(layer => [layer.id, layer]))
   const orderedArt = order
-    .map(id => art.find(item => item.id === id))
+    .map(id => artById.get(id))
     .filter((item): item is Layer => Boolean(item))
   for (const [defaultIndex, item] of art.entries()) {
     if (!savedById.has(item.id)) {

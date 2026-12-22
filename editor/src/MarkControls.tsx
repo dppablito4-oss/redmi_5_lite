@@ -8,10 +8,9 @@ const shapes: [MarkShape, string][] = [
   ['triangle', 'Triángulo'], ['diamond', 'Rombo'],
 ]
 
-function ShapeField({ value, inherit, onChange }: {
-  value: MarkShape | ''; inherit?: boolean; onChange: (value: MarkShape | undefined) => void
+function ShapeField({ label, value, inherit, onChange }: {
+  label: string; value: MarkShape | ''; inherit?: boolean; onChange: (value: MarkShape | undefined) => void
 }) {
-  const label = inherit ? 'Forma individual' : 'Forma global'
   return <label className="wide-field"><span>{label}</span>
     <select aria-label={label} value={value}
       onChange={event => onChange((event.currentTarget.value || undefined) as MarkShape | undefined)}>
@@ -21,18 +20,24 @@ function ShapeField({ value, inherit, onChange }: {
   </label>
 }
 
-export function MarkControls({ layer, onDial, onChoose, onImport, working }: {
+export function MarkControls({ layer, group, onDial, onChoose, onImport, working }: {
+  group?: 'major' | 'minor'
   layer: Layer; onDial: (change: Partial<DialStyle>) => void; onChoose: (slot: string, id: string | null) => void
   onImport: (slot: string, files: File[]) => void; working: boolean
 }) {
   const [selected, setSelected] = useState(0)
   const input = useRef<HTMLInputElement>(null)
+  const groupInput = useRef<HTMLInputElement>(null)
   const dial = layer.dial!
   const indexes = dial.indexes ?? {}
   const count = indexCount(indexes)
-  const index = Math.min(selected, count - 1)
+  const groupIndexes = Array.from({ length: count }, (_, i) => i)
+    .filter(i => group && isHourIndex(i, count) === (group === 'major'))
+  const index = groupIndexes.includes(selected) ? selected : groupIndexes[0] ?? 0
   const item = indexes.items?.[index]
-  const major = isHourIndex(index, count)
+  const major = group === 'major'
+  const style = group ? indexes.groups?.[group] : undefined
+  const groupArt = group ? activeArt(layer, group) : undefined
   const slot = 'mark-' + index
   const art = activeArt(layer, slot)
 
@@ -41,7 +46,7 @@ export function MarkControls({ layer, onDial, onChoose, onImport, working }: {
   }
 
   return <>
-    <section className="property-section">
+    {!group ? <section className="property-section">
       <h3>Estilo de los índices</h3>
       <label className="wide-field"><span>Grupo visible</span>
         <select name="mark-group" value={indexes.show ?? 'all'}
@@ -50,7 +55,7 @@ export function MarkControls({ layer, onDial, onChoose, onImport, working }: {
           <option value="minutes">Solo subdivisiones</option>
         </select>
       </label>
-      <ShapeField value={indexes.shape ?? 'rectangle'} onChange={shape => onDial({ indexes: { ...indexes, shape } })} />
+      <ShapeField label="Forma global" value={indexes.shape ?? 'rectangle'} onChange={shape => onDial({ indexes: { ...indexes, shape } })} />
       <div className="field-grid">
         <NumberField label="Posiciones del dial" unit="" value={count} min={1} max={120}
           onChange={count => onDial({ indexes: { ...indexes, count } })} />
@@ -59,30 +64,62 @@ export function MarkControls({ layer, onDial, onChoose, onImport, working }: {
         <NumberField label="Giro global" unit="°" value={indexes.rotation ?? 0} min={-360} max={360}
           onChange={rotation => onDial({ indexes: { ...indexes, rotation } })} />
       </div>
-    </section>
+    </section> : <>
     <section className="property-section">
+      <h3>Estilo del grupo</h3>
+      <ShapeField label="Forma del grupo" value={style?.shape ?? ''} inherit onChange={shape =>
+        onDial({ indexes: { ...indexes, groups: { ...indexes.groups, [group]: { ...style, shape } } } })} />
+      <div className="field-grid">
+        <NumberField label="Ancho" value={major ? dial.majorWidth : dial.markWidth} min={1} max={70}
+          onChange={width => onDial(major ? { majorWidth: width } : { markWidth: width })} />
+        <NumberField label="Largo" value={major ? dial.majorLength : dial.markLength} min={1} max={100}
+          onChange={length => onDial(major ? { majorLength: length } : { markLength: length })} />
+        <NumberField label="Giro del grupo" unit="°" value={style?.rotation ?? indexes.rotation ?? 0} min={-360} max={360}
+          onChange={rotation => onDial({ indexes: { ...indexes, groups: { ...indexes.groups, [group]: { ...style, rotation } } } })} />
+        <NumberField label="Opacidad del grupo" unit="%" value={style?.opacity ?? indexes.opacity ?? 100} min={0} max={100}
+          onChange={opacity => onDial({ indexes: { ...indexes, groups: { ...indexes.groups, [group]: { ...style, opacity } } } })} />
+      </div>
+      <ColorField label="Color del grupo" color={major ? dial.majorColor : dial.color}
+        onChange={color => onDial(major ? { majorColor: color } : { color })} />
+      <div className="button-row">
+        <button type="button" className="secondary-button" disabled={working} onClick={() => groupInput.current?.click()}>
+          <ImagePlus size={14} /> {groupArt ? 'Cambiar imagen del grupo' : 'Asignar imagen al grupo'}
+        </button>
+          <input ref={groupInput} type="file" hidden aria-label="Imagen del grupo de marcas" accept=".png,.jpg,.jpeg,.webp"
+            onChange={event => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (file) onImport(group, [file])
+            }} />
+        {groupArt && <button type="button" className="secondary-button" disabled={working}
+          onClick={() => onChoose(group, null)}>Quitar imagen del grupo</button>}
+      </div>
+      {groupArt && <p className="property-note">{groupArt.name}</p>}
+      {!groupIndexes.length && <p className="property-note">El número actual de posiciones no deja marcas en este grupo.</p>}
+    </section>
+    {!!groupIndexes.length && <section className="property-section">
       <h3>Ajuste por índice</h3>
       <label className="wide-field"><span>Índice</span>
         <select name="mark-index" value={index} onChange={event => setSelected(Number(event.currentTarget.value))}>
-          {Array.from({ length: count }, (_, i) => <option key={i} value={i}>{i + 1}</option>)}
+          {groupIndexes.map(i => <option key={i} value={i}>{count === 60 ? String(i).padStart(2, '0') + ' s' : 'Posición ' + (i + 1)}</option>)}
         </select>
       </label>
       <div className="number-item-fields" key={index}>
         <label className="checkbox-field"><input type="checkbox" name="hide-mark" checked={item?.hidden ?? false}
           onChange={event => updateMark({ hidden: event.currentTarget.checked })} /> Ocultar índice</label>
-        <ShapeField value={item?.shape ?? ''} inherit onChange={shape => updateMark({ shape })} />
+        <ShapeField label="Forma individual" value={item?.shape ?? ''} inherit onChange={shape => updateMark({ shape })} />
         <div className="field-grid">
           <NumberField label="Desplazamiento X" value={item?.x ?? 0} min={-410} max={410} onChange={x => updateMark({ x })} />
           <NumberField label="Desplazamiento Y" value={item?.y ?? 0} min={-502} max={502} onChange={y => updateMark({ y })} />
           <NumberField label="Ángulo en el dial" unit="°" value={item?.angle ?? Math.round(index * 360 / count)}
             min={-360} max={360} onChange={angle => updateMark({ angle })} />
-          <NumberField label="Giro individual" unit="°" value={item?.rotation ?? indexes.rotation ?? 0}
+          <NumberField label="Giro individual" unit="°" value={item?.rotation ?? style?.rotation ?? indexes.rotation ?? 0}
             min={-360} max={360} onChange={rotation => updateMark({ rotation })} />
           <NumberField label="Ancho del índice" value={item?.width ?? (major ? dial.majorWidth : dial.markWidth)}
             min={1} max={70} onChange={width => updateMark({ width })} />
           <NumberField label="Largo del índice" value={item?.length ?? (major ? dial.majorLength : dial.markLength)}
             min={1} max={100} onChange={length => updateMark({ length })} />
-          <NumberField label="Opacidad individual" unit="%" value={item?.opacity ?? indexes.opacity ?? 100}
+          <NumberField label="Opacidad individual" unit="%" value={item?.opacity ?? style?.opacity ?? indexes.opacity ?? 100}
             min={0} max={100} onChange={opacity => updateMark({ opacity })} />
         </div>
         <ColorField label="Color individual" color={item?.color ?? (major ? dial.majorColor : dial.color)}
@@ -106,6 +143,6 @@ export function MarkControls({ layer, onDial, onChoose, onImport, working }: {
           onDial({ indexes: { ...indexes, items } })
         }}>Restaurar ajustes de este índice</button>
       </div>
-    </section>
+    </section>}</>}
   </>
 }

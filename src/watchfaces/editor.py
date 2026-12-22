@@ -3,6 +3,7 @@
 import argparse
 import base64
 import binascii
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 import io
@@ -150,14 +151,14 @@ def prepare_import(data: bytes) -> Image.Image:
     return image
 
 
-def read_layers(payload: dict) -> dict[str, Image.Image]:
+def _iter_layers(payload: dict, *, separate_texts: bool = False) -> Iterator[tuple[str, Image.Image]]:
     try:
         encoded = payload["layers"]
-        images = {}
         if not isinstance(encoded, dict):
             raise ValueError("La lista de imágenes no es válida.")
         extra = [key for key in encoded if isinstance(key, str) and key.startswith("extra-")]
-        if len(extra) > 32:
+        limited = [key for key in extra if not (separate_texts and key.startswith("extra-letters-"))]
+        if len(limited) > 32:
             raise ValueError("El proyecto supera las 32 capas adicionales.")
         for key in extra:
             if not re.fullmatch(r"extra-(letters|background|ticks|numbers)-[0-9a-f]{12}", key):
@@ -166,10 +167,11 @@ def read_layers(payload: dict) -> dict[str, Image.Image]:
             with Image.open(io.BytesIO(raw), formats=("PNG",)) as image:
                 if image.size != CANVAS:
                     raise ValueError("La decoración debe medir 410 × 502 px.")
-                images[key] = image.convert("RGBA")
-                images[key].info.clear()
+                decoded = image.convert("RGBA")
+            decoded.info.clear()
+            yield key, decoded
         for layer in LAYERS:
-            # Decorative layers may be omitted when flattened for BIN export or from older exports.
+            # Flattened native exports and older projects can omit decorative layers.
             if layer.key in ("ticks", "numbers", "letters") and layer.key not in encoded:
                 continue
             raw = base64.b64decode(encoded[layer.key], validate=True)
@@ -178,11 +180,15 @@ def read_layers(payload: dict) -> dict[str, Image.Image]:
                     raise ValueError(f"{layer.label}: se esperaban {layer.size[0]} × {layer.size[1]} px.")
                 if image.width > CANVAS[0] or image.height > CANVAS[1]:
                     raise ValueError(f"{layer.label}: el recurso supera el lienzo de 410 × 502 px.")
-                images[layer.key] = image.convert("RGBA")
-            images[layer.key].info.clear()
+                decoded = image.convert("RGBA")
+            decoded.info.clear()
+            yield layer.key, decoded
     except (KeyError, TypeError, binascii.Error, OSError, Image.DecompressionBombError) as error:
         raise ValueError("Faltan capas PNG válidas del editor.") from error
-    return images
+
+
+def read_layers(payload: dict) -> dict[str, Image.Image]:
+    return dict(_iter_layers(payload))
 
 
 def fit_sprite(image: Image.Image, size: tuple[int, int], label: str) -> Image.Image:
@@ -433,12 +439,15 @@ def export(payload: dict) -> bytes:
     mode = payload.get("mode")
     if mode not in ("png", "project"):
         raise ValueError("Selecciona PNG o FPRJ.")
-    layers = read_layers(payload)
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         if mode == "project":
+            layers = read_layers(payload)
             project_archive(archive, layers, payload)
-        for name, image in layers.items():
+            sources = layers.items()
+        else:
+            sources = _iter_layers(payload, separate_texts=True)
+        for name, image in sources:
             archive.writestr(f"capas/{name}.png", png_bytes(image))
         if mode == "png" and (complications := selection_for(payload)):
             panels = read_panels(payload)

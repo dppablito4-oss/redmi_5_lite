@@ -1,4 +1,4 @@
-import type { DialStyle, HourOverride, NumberAppearance, NumberMode } from './model'
+import type { DialStyle, HourOverride, NumberAppearance, Numbering, NumberMode } from './model'
 
 const roman = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI']
 
@@ -20,6 +20,22 @@ export function numberAppearance(dial: DialStyle, hour?: HourOverride): NumberAp
     opacity: 100, rotation: 0, spacing: 0, outline: 0, outlineColor: '#000000',
     shadow: 0, shadowColor: '#000000', ...defined(dial.numbering), ...defined(hour),
   }
+}
+
+export function applyHourAppearance(dial: DialStyle, index: number): Numbering {
+  const numbering = dial.numbering ?? {}
+  const { font, fontSize, color, weight, opacity, rotation, spacing, outline, outlineColor, shadow, shadowColor } =
+    numberAppearance(dial, numbering.hours?.[index])
+  const appearance = { font, fontSize, color, weight, opacity, rotation, spacing, outline, outlineColor, shadow, shadowColor }
+  const keys = Object.keys(appearance) as (keyof NumberAppearance)[]
+  const hours = { ...numbering.hours }
+  for (const [id, hour] of Object.entries(hours)) {
+    const override = { ...hour }
+    for (const key of keys) delete override[key]
+    if (Object.keys(override).length) hours[Number(id)] = override
+    else delete hours[Number(id)]
+  }
+  return { ...numbering, ...appearance, hours }
 }
 
 export function hourImageSlot(filename: string): string | undefined {

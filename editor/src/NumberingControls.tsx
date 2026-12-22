@@ -1,7 +1,7 @@
 import { ImagePlus } from 'lucide-react'
 import { useRef } from 'react'
 import { activeArt, type DialStyle, type HourOverride, type Layer, type NumberAppearance, type NumberMode } from './model'
-import { numberAppearance, numberLabel } from './numbering'
+import { applyHourAppearance, numberAppearance, numberLabel } from './numbering'
 import { ColorField, NumberField } from './PropertyFields'
 
 const fields = [
@@ -10,7 +10,7 @@ const fields = [
   ['rotation', 'Rotación del glifo', -360, 360, '°'],
   ['spacing', 'Espaciado de caracteres', -8, 30, 'px'],
   ['outline', 'Contorno', 0, 12, 'px'],
-  ['shadow', 'Difuminado de sombra', 0, 24, 'px'],
+  ['shadow', 'Aura o sombra', 0, 24, 'px'],
 ] as const
 
 function AppearanceFields({ value, onChange }: {
@@ -29,38 +29,39 @@ function AppearanceFields({ value, onChange }: {
   </>
 }
 
-export function NumberingControls({ layer, hour, setHour, onDial, fonts, onImport, working }: {
-  layer: Layer; hour: number; setHour: (hour: number) => void; onDial: (change: Partial<DialStyle>) => void
+export function NumberingControls({ layer, hour, onDial, fonts, onImport, working }: {
+  layer: Layer; hour?: number; onDial: (change: Partial<DialStyle>) => void
   fonts: { family: string; label: string }[]; onImport: (slot: string, files: File[]) => void; working: boolean
 }) {
   const input = useRef<HTMLInputElement>(null)
   const dial = layer.dial!
   const numbering = dial.numbering ?? {}
   const hours = numbering.hours ?? {}
-  const individual = hours[hour]
+  const index = hour ?? 0
+  const individual = hours[index]
   const style = numberAppearance(dial, individual)
-  const image = activeArt(layer, 'hour-' + hour)
+  const image = activeArt(layer, 'hour-' + index)
 
   function updateHour(change: HourOverride) {
     const merged = Object.fromEntries(
       Object.entries({ ...individual, ...change }).filter(([, value]) => value !== undefined),
     ) as HourOverride
     const nextHours = { ...hours }
-    if (Object.keys(merged).length) nextHours[hour] = merged
-    else delete nextHours[hour]
+    if (Object.keys(merged).length) nextHours[index] = merged
+    else delete nextHours[index]
     onDial({ numbering: { ...numbering, hours: nextHours } })
   }
 
   function resetHour() {
     const nextHours = { ...hours }
     const angles = { ...dial.angles }
-    delete nextHours[hour]
-    delete angles[hour]
+    delete nextHours[index]
+    delete angles[index]
     onDial({ angles, numbering: { ...numbering, hours: nextHours } })
   }
 
   return <>
-    <section className="property-section">
+    {hour === undefined ? <section className="property-section">
       <h3>Estilo de la numeración</h3>
       <label className="wide-field"><span>Sistema de numeración</span>
         <select name="number-system" value={numbering.mode ?? 'arabic'}
@@ -84,14 +85,7 @@ export function NumberingControls({ layer, hour, setHour, onDial, fonts, onImpor
           event.currentTarget.value = ''
           if (files.length) onImport('number-set', files)
         }} />
-    </section>
-    <section className="property-section">
-      <h3>Ajuste por hora</h3>
-      <label className="wide-field"><span>Hora</span>
-        <select name="dial-hour" value={hour} onChange={event => setHour(Number(event.currentTarget.value))}>
-          {Array.from({ length: 12 }, (_, index) => <option key={index} value={index}>{index || 12}</option>)}
-        </select>
-      </label>
+    </section> : <section className="property-section">
       <div className="number-item-fields" key={hour}>
         <label className="wide-field"><span>Mostrar como</span>
           <select name="hour-number-mode" value={individual?.mode ?? ''}
@@ -100,7 +94,15 @@ export function NumberingControls({ layer, hour, setHour, onDial, fonts, onImpor
             <option value="image">Imagen</option><option value="hidden">Oculto</option>
           </select>
         </label>
-        {individual?.mode === 'image' && !image && <p className="property-note">Añade una imagen para esta hora en Recursos.</p>}
+        <button className="secondary-button" type="button" disabled={working} onClick={() => input.current?.click()}>
+          <ImagePlus size={14} /> {image ? 'Cambiar imagen' : 'Asignar imagen'}
+        </button>
+        <input ref={input} name="hour-number-image" aria-label="Imagen de este número" type="file" hidden
+          accept=".png,.jpg,.jpeg,.webp" onChange={event => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            if (file) onImport('hour-' + hour, [file])
+          }} />
         <label className="wide-field"><span>Texto personalizado</span>
           <input name="hour-number-text" maxLength={24} value={individual?.text ?? ''}
             placeholder={numberLabel(hour, numbering.mode)}
@@ -127,7 +129,10 @@ export function NumberingControls({ layer, hour, setHour, onDial, fonts, onImpor
         </details>
         <button type="button" className="secondary-button" disabled={!individual && dial.angles[hour] === undefined}
           onClick={resetHour}>Restaurar ajustes de esta hora</button>
+        <button type="button" className="secondary-button accented" disabled={working}
+          onClick={() => onDial({ numbering: applyHourAppearance(dial, hour) })}>Aplicar apariencia a los 12</button>
+        <p className="property-note">Conserva el contenido y la posición de cada número.</p>
       </div>
-    </section>
+    </section>}
   </>
 }

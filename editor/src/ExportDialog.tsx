@@ -5,7 +5,7 @@ import { clippedEffect } from './effects'
 import { sprite } from './canvas'
 import { renderComplicationGlyphs, renderDataPanelsCanvas } from './data'
 import { digitalGlyphs } from './digital'
-import { decorative, checkedResponse, customSize, faceIdForTitle, formatSize, isData, slugForTitle, type Geometry, type Layer, type Profile } from './model'
+import { decorative, checkedResponse, customSize, faceIdForTitle, formatSize, isData, isExtra, slugForTitle, type Geometry, type Layer, type Profile } from './model'
 
 type ExportMode = 'bin' | 'project' | 'png'
 
@@ -35,6 +35,8 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
   const sizes = profile.geometries[selected]
   const translucentParts = effectiveMode === 'png' ? [] : layers.filter(layer =>
     customSize(layer.id) && (layer.transform.opacity ?? 100) !== 100)
+  const flattenDecorations = effectiveMode === 'bin' ||
+    (effectiveMode === 'project' && layers.filter(layer => isExtra(layer.id)).length > 32)
 
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -65,7 +67,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
           faceType: 'digital', clock: clock.digital, clockVisible: clock.visible, background: png(merged),
           clockGlyphs: Object.fromEntries(Object.entries(digitalGlyphs(clock.digital)).map(([name, canvas]) => [name, png(canvas)])),
         })
-      } else if (effectiveMode === 'bin') {
+      } else if (flattenDecorations) {
         const merged = document.createElement('canvas')
         ;[merged.width, merged.height] = profile.canvas
         const ctx = merged.getContext('2d')!
@@ -192,11 +194,16 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
         Puedes guardar la opacidad actual en Capas PNG.
       </p>}
       {error && <p role="alert" className="error-text">{error}</p>}
-      <button className="primary-button full" type="submit" disabled={exporting || blocked || translucentParts.length > 0}>
-        <ArrowDownToLine size={17} /> {effectiveMode === 'bin'
-          ? (exporting ? 'Compilando BIN…' : 'Compilar y descargar BIN')
-          : (exporting ? 'Preparando descarga…' : 'Descargar ZIP')}
-      </button>
+      <div className="export-actions">
+        <button className="secondary-button" type="button" disabled={exporting} onClick={() => dialog.current?.close()}>
+          Cancelar
+        </button>
+        <button className="primary-button" type="submit" disabled={exporting || blocked || translucentParts.length > 0}>
+          <ArrowDownToLine size={17} /> {effectiveMode === 'bin'
+            ? (exporting ? 'Compilando BIN…' : 'Compilar y descargar BIN')
+            : (exporting ? 'Preparando descarga…' : 'Descargar ZIP')}
+        </button>
+      </div>
     </form>
   </dialog>
 }

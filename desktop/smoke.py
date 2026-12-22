@@ -70,6 +70,11 @@ CHECK = """
   ;(await button('Ajustes de escritorio')).click()
   document.querySelector('dialog.desktop-settings[open]').close()
   await button('Horario')
+  ;(await button('Números · subelementos')).click()
+  ;(await button('Número 3')).click()
+  await button('Aplicar apariencia a los 12')
+  ;(await find(() => document.querySelector('.new-menu > summary'))).click()
+  await find(() => document.querySelector('.new-menu[open]'))
   ;(await button('Digital')).click()
   await find(() => document.querySelector('input[name=posicion-x]'))
   await wait(350)
@@ -106,6 +111,6 @@ CHECK = """
   input.focus()
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '72')
   input.dispatchEvent(new Event('input', { bubbles: true }))
-  return {ok: true, portable: info.portable, formats, engine: navigator.userAgent}
+  return {ok: true, portable: info.portable, layerGroups: true, formats, engine: navigator.userAgent}
 })().catch(error => ({ok: false, reason: String(error)}))
 """

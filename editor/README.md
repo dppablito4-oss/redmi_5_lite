@@ -25,7 +25,7 @@ Abre **http://127.0.0.1:8765/**. Si el puerto está ocupado, añade `--port 8766
 
 ![Esfera Studio con la plantilla Reactor y sus controles de capa](../docs/images/editor-visual.png)
 
-La primera sesión sin proyectos abiertos empieza con **Reactor**. Si ya tienes documentos, el editor restaura las pestañas y el proyecto activo. Usa **+ → Reactor** para ver la plantilla de referencia en otra pestaña. **+** también ofrece **En blanco** y **Plantilla Órbita**. El botón **Digital** crea un proyecto Núcleo.
+La primera sesión sin proyectos abiertos empieza con **Reactor**. Si ya tienes documentos, el editor restaura las pestañas y el proyecto activo. Usa **Nuevo → Reactor** para ver la plantilla de referencia en otra pestaña. **Nuevo** también ofrece **En blanco**, **Plantilla Órbita** y **Digital**.
 
 - **Recursos** en el panel izquierdo ofrece cuatro fondos y tres estilos de manecillas. **Administrar variantes** abre las imágenes de la capa seleccionada. Las agujas del estilo Reactor utilizan el perfil ancho y pivotes nativos.
 - **Capas** permite bloquear, ocultar y arrastrar las decoraciones para cambiar su orden. **T** añade un texto editable. **Ctrl+D** duplica una decoración y **Supr** elimina una capa adicional. Se admiten hasta 32 capas adicionales dentro del límite de tamaño del proyecto. Las capas base se pueden ocultar. El orden de las piezas nativas permanece fijo.
@@ -36,7 +36,7 @@ La primera sesión sin proyectos abiertos empieza con **Reactor**. Si ya tienes 
 
 ## En el lienzo
 
-- **Digital** abre [Núcleo](../docs/editor-digital.md) en otra pestaña. Selecciona **Hora digital** para ajustar las cifras, mover la hora y elegir colores. **Datos** controla la fecha y la actividad. Este perfil experimental tiene validación de escritorio y está pendiente de prueba física.
+- **Nuevo → Digital** abre [Núcleo](../docs/editor-digital.md) en otra pestaña. Selecciona **Hora digital** para ajustar las cifras, mover la hora y elegir colores. **Datos** controla la fecha y la actividad. Este perfil experimental tiene validación de escritorio y está pendiente de prueba física.
 
 - **Capas** muestra el arte activo de cada recurso. En **Recursos**, añade varios PNG, JPEG o WebP a la capa y alterna con sus miniaturas. Las variantes de capa completa recuerdan su transformación durante la sesión. El editor prepara una copia de hasta 2048 px por lado.
 - **Mover y seleccionar** muestra la imagen completa en transparencia mientras la capa elegida está activa. Arrástrala para moverla o usa las flechas con el lienzo enfocado. Gira con el tirador superior. **Recortar** permite mover las esquinas o escribir los márgenes en **Transformar**. **Quitar recorte** restaura la imagen completa. **Estirar** cambia el ancho y alto arrastrando las esquinas desde el centro. En **Transformar** puedes escribir medidas exactas o usar **Estirar al área**.
@@ -45,27 +45,27 @@ La primera sesión sin proyectos abiertos empieza con **Reactor**. Si ya tienes 
 - **Hora de vista previa** permite escribir una hora, saltar a los cinco momentos de referencia o usar la hora actual. La reproducción admite 1×, 10× y 60×.
 - **Zoom** va de 25 a 400 %. Pulsa el porcentaje para abrir el deslizador. También puedes usar los botones o **Ctrl** (o Alt) con la rueda del ratón. **Ajustar lienzo** vuelve al zoom automático.
 - **Deshacer / Rehacer** (`Ctrl+Z` / `Ctrl+Y`) permite revertir hasta 40 pasos de edición por pestaña.
-- **Pestañas y lienzo desde cero:** la barra superior permite trabajar con varias esferas a la vez (estilo pestañas de Excel/PDF), renombrar con doble clic, conservar los proyectos cerrados en **Reabrir…** y crear pestañas nuevas con **+ → En blanco** (fondo negro puro y agujas mínimas), **Plantilla Órbita** o **Reactor**.
-- **Autoguardado local:** cada pestaña se guarda automáticamente como `.esfera.json` en `out/editor-projects/` (configurable con `--projects-dir`) para evitar el límite de 5 MB de `localStorage` y recuperar todo al cerrar y volver a abrir el editor. **Abrir** carga un `.esfera.json` en una pestaña nueva y **Guardar** descarga una copia de respaldo.
+- **Pestañas y lienzo desde cero:** la barra superior permite trabajar con varias esferas a la vez (estilo pestañas de Excel/PDF), renombrar con doble clic, conservar los proyectos cerrados en **Reabrir…** y crear pestañas nuevas con **Nuevo → En blanco** (fondo negro puro y agujas mínimas), **Plantilla Órbita** o **Reactor**.
+- **Autoguardado local:** cada pestaña se guarda automáticamente como `.esfera.json` en `out/editor-projects/` (configurable con `--projects-dir`) para evitar el límite de 5 MB de `localStorage` y recuperar todo al cerrar y volver a abrir el editor. **Abrir** carga un `.esfera.json` en una pestaña nueva y **Guardar copia** descarga una copia de respaldo.
 - El pie de página y el diálogo de exportación muestran el porcentaje de **Negro puro** (`#000000`) de la esfera para controlar el consumo AMOLED. Al compilar un `.bin`, la paleta de la miniatura se reduce automáticamente si supera el límite de 65 KB.
 
 ## Números, letras y marcas
 
 - En **Números → Dial**, elige arábiga, romana, romana relojera con `IIII` o sin números. Usa **Solo 12, 3, 6 y 9** para un dial parcial o cambia el texto de horas concretas para mezclar sistemas.
-- En **Ajuste por hora**, elige texto, imagen, oculto o **Heredar**. Puedes desplazar el glifo, cambiar su ángulo, color, fuente y tamaño, o recuperar los ajustes de la capa con **Restaurar ajustes de esta hora**. La opacidad, giro, grosor, espaciado, contorno y sombra están en **Apariencia global** e **individual**.
+- Despliega **Números** y selecciona del 1 al 12 para editar su contenido, imagen, posición y apariencia. **Aplicar apariencia a los 12** copia la tipografía, el color y los efectos del número seleccionado, incluido el contorno y el aura, y conserva el contenido y la posición de cada uno.
 - **Importar imágenes del 1 al 12** asigna nombres como `1.png`, `04.png` o `hora-12.png` a sus posiciones. Puedes cargar un conjunto parcial. La importación respeta el límite normal del editor de 2048 px por lado y conserva la proporción y transparencia. En **Recursos** puedes asignar o cambiar una imagen individual.
-- En **Marcas → Dial**, puedes elegir cantidad, grupo visible, forma, giro y opacidad. **Ajuste por índice** permite ocultar, desplazar, girar, redimensionar o asignar una imagen a una sola marca.
+- Despliega **Números → Marcas** y selecciona **Marcas de segundos** o **Marcas cada 5 minutos**. Ambos grupos aceptan su propia imagen, tamaño y apariencia. **Ajuste por índice** edita una sola marca dentro del grupo. En **Marcas → Dial**, elige la cantidad total de posiciones y qué grupos se muestran.
 - En **Transformar**, **Opacidad de la capa** se aplica a su PNG. En las manecillas, la cruz del pivote marca el eje nativo; X e Y mueven el arte respecto a ese punto. Para FPRJ o BIN, las manecillas y la tapa deben conservar el 100 % de opacidad. Su opacidad de edición sí se conserva en el ZIP de capas PNG.
 
 - **Números** genera las 12 horas, o solo 12, 3, 6 y 9. En **Recursos** puedes importar imágenes para cada número o usar una imagen para toda la capa. Los números generados admiten un ángulo individual.
-- **Letras** admite texto en línea o repartido por el dial. Puedes usar una imagen para una letra concreta o para toda la capa. En **Dial**, elige una fuente o carga un archivo TTF, OTF, WOFF o WOFF2. El reloj recibe los píxeles dibujados, sin necesitar el archivo de fuente.
+- **Textos → +** añade un texto independiente al proyecto. Abre cada texto para cambiar el contenido, la fuente o la distribución y usa **Transformar** para colocarlo. Los textos admiten imágenes por letra y quedan editables en `.esfera.json`. El FPRJ y el BIN reciben los textos y las marcas ya dibujados en el fondo. La cantidad de textos depende del límite de tamaño del proyecto, sin un máximo fijo por cantidad.
 - **Marcas** genera las divisiones del dial con colores, anchos y largos independientes para la marca de hora y la menor. Puedes elegir imágenes distintas para ambos tipos desde **Recursos**.
 - **Distribución** permite usar una forma circular, ovalada, cuadrada suave o adaptada al borde del 5 Lite, con sus radios y un ángulo inicial. El ángulo de cada posición se mide desde las 12 en sentido horario. Los controles X e Y desplazan el conjunto.
 
 ## Paquetes de IA y datos editables
 
 - Abre o arrastra un ZIP con los [nombres de la skill](../skills/watchface-asset-extraction/SKILL.md). La aplicación crea otra pestaña. Admite paquetes parciales y un manifiesto opcional para distribuir módulos.
-- Pulsa **D** y elige los indicadores. Arrastra los recuadros o introduce X e Y. Los proyectos anteriores conservan su fecha, día, pasos y calorías. **Mostrar solo este** aísla un indicador.
+- Pulsa **D** o selecciona **Datos** y usa **Añadir indicador**. Despliega **Datos** para ver los indicadores activos. Cada uno tiene su propio panel para ajustar la posición y el estilo o quitarlo. Puedes volver a añadir un indicador y recuperar sus ajustes. Los datos compatibles siguen siendo dinámicos al exportar.
 - **Borde del 5 Lite** adapta el recorrido de las marcas. En **Transformar** puedes regular contorno, aura y color del efecto.
 - Consulta el [catálogo de fuentes, ejemplos y límites](../docs/paquetes-y-modulos-3652.md). Estrés es experimental. Distancia y temperatura se limitan a vista previa y PNG.
 

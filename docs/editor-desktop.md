@@ -19,7 +19,7 @@ Para trabajar se necesita Windows x64 con [WebView2 Runtime](https://learn.micro
 
 **Ajustes de escritorio → Abrir carpeta de datos** muestra la ubicación real. La carpeta `proyectos` contiene un `.esfera.json` por documento y `workspace.json` con la pestaña activa y las cerradas. `compilaciones` conserva proyectos, registros, informes y BIN. `WebView2` contiene el perfil del motor. `herramientas.json` guarda únicamente la ruta al conjunto de herramientas que se haya vinculado.
 
-La copia instalada y la portable mantienen espacios separados. El servidor de desarrollo conserva `out/editor-projects/`. Las copias iniciales son independientes y los cambios posteriores no se sincronizan. Usa **Guardar** para obtener un JSON portátil y **Abrir** para incorporarlo en otra edición. Mantén un respaldo de `proyectos` antes de mover datos. Los recursos pueden incluir imágenes y fuentes personales.
+La copia instalada y la portable mantienen espacios separados. El servidor de desarrollo conserva `out/editor-projects/`. Las copias iniciales son independientes y los cambios posteriores no se sincronizan. Usa **Guardar copia** para obtener un JSON portátil y **Abrir** para incorporarlo en otra edición. Mantén un respaldo de `proyectos` antes de mover datos. Los recursos pueden incluir imágenes y fuentes personales.
 
 El cierre espera a que termine la escritura del último campo y del índice de pestañas. Si hay una importación o una exportación en curso, termina esa operación antes de cerrar. Si falla la escritura o hay un conflicto, cancela el cierre y guarda una copia. La aplicación mantiene una sola sesión por carpeta de datos.
 

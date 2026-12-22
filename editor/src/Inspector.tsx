@@ -7,8 +7,9 @@ import { MarkControls } from './MarkControls'
 import { NumberingControls } from './NumberingControls'
 import { ColorField, NumberField } from './PropertyFields'
 import { colonWidth, type DigitalStyle } from './digital'
-import { activeArt, layerKind, customSize, formatSize, isData, library, type DataStyle, type DialStyle,
-  type Layer, type Pair, type Profile, type Transform } from './model'
+import { positions, replaceModule } from './modules'
+import { activeArt, layerKind, customSize, formatSize, isData, library, markGroupLabels, type DataStyle, type DialStyle,
+  type Layer, type MarkGroup, type Pair, type Profile, type Transform } from './model'
 
 function DialControls({ layer, onDial, fonts, onFont, onImport, onChoose, working }: {
   layer: Layer; onDial: (changes: Partial<DialStyle>) => void
@@ -16,7 +17,6 @@ function DialControls({ layer, onDial, fonts, onFont, onImport, onChoose, workin
   onImport: (slot: string, files: File[]) => void; onChoose: (slot: string, id: string | null) => void; working: boolean
 }) {
   const dial = layer.dial!
-  const [hour, setHour] = useState(0)
   const fontInput = useRef<HTMLInputElement>(null)
   const isTick = layerKind(layer.id) === 'ticks'
   const isNumber = layerKind(layer.id) === 'numbers'
@@ -85,7 +85,7 @@ function DialControls({ layer, onDial, fonts, onFont, onImport, onChoose, workin
       </> : <p className="property-note">Usa X e Y en Transformar para colocar el texto.</p>}
     </section>
     {isTick && <MarkControls layer={layer} onDial={onDial} onChoose={onChoose} onImport={onImport} working={working} />}
-    {isNumber && <NumberingControls layer={layer} hour={hour} setHour={setHour} onDial={onDial}
+    {isNumber && <NumberingControls layer={layer} onDial={onDial}
       fonts={fonts} onImport={onImport} working={working} />}
   </>
 }
@@ -114,12 +114,14 @@ function slots(layer: Layer): [string, string][] {
 export type InspectorTab = 'art' | 'transform' | 'dial'
 
 export function Inspector({ tab, setTab, layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
-  moduleFocus, onModuleFocus, onData, onDigital, digitalFace, onToggleVisible, onImport, onChoose, onRemove, fonts, onFont }: {
+  hour, markGroup, moduleFocus, onModuleFocus, onShowLayer, onDeleteText, onData, onDigital, digitalFace, onToggleVisible,
+  onImport, onChoose, onRemove, fonts, onFont }: {
   tab: InspectorTab; setTab: (tab: InspectorTab) => void
   layer: Layer; profile: Profile; working: boolean; tool: EditTool; setTool: (tool: EditTool) => void
   onEdit: (update: Partial<Transform>) => void; onSize: (size: Pair) => void; onReset: () => void
-  onDial: (update: Partial<DialStyle>) => void; onData: (update: Partial<DataStyle>) => void
-  moduleFocus?: string; onModuleFocus: (id: string) => void
+  onDial: (update: Partial<DialStyle>) => void; onData: (update: Partial<DataStyle>, enableLayer?: boolean) => void
+  hour?: number; markGroup?: MarkGroup; moduleFocus?: string
+  onModuleFocus: (id: string) => void; onShowLayer: () => void; onDeleteText?: () => void
   digitalFace: boolean
   onDigital: (update: Partial<DigitalStyle>) => void
   onToggleVisible: () => void; onImport: (slot: string, files: File[]) => void
@@ -143,6 +145,19 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
   if (layer.locked) return <aside className="inspector panel" aria-label="Propiedades de capa">
     <div className="panel-heading"><h2>{layer.label}</h2></div>
     <p className="property-note property-section">Capa bloqueada. Pulsa el candado en Capas para editarla.</p>
+  </aside>
+
+  if (layer.dial && (hour !== undefined || markGroup)) return <aside className="inspector panel" aria-label="Propiedades de capa">
+    <div className="panel-heading">
+      <h2>{markGroup ? markGroupLabels[markGroup] : 'Número ' + (hour || 12)}</h2>
+      <button type="button" className="secondary-button" onClick={onShowLayer}>Volver</button>
+    </div>
+    <div className="inspector-body">
+      {source && <div className="generated-notice"><p>La imagen de la capa tapa los elementos generados.</p>
+        <button type="button" className="secondary-button" onClick={() => onChoose('main', null)}>Mostrar el dial generado</button></div>}
+      {markGroup ? <MarkControls key={markGroup} layer={layer} group={markGroup} onDial={onDial} onChoose={onChoose} onImport={onImport} working={working} />
+        : <NumberingControls key={hour} layer={layer} hour={hour} onDial={onDial} fonts={fonts} onImport={onImport} working={working} />}
+    </div>
   </aside>
 
   if (layer.digital) {
@@ -184,6 +199,19 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
 
   if (isData(layer.id) && layer.data) {
     const data = layer.data
+    const spec = profile.complications
+    const items = positions(data, spec)
+    const entry = spec.modules.find(item => item.id === moduleFocus && items.some(position => position.id === item.id && position.visible))
+    if (entry) return <aside className="inspector panel" aria-label="Propiedades de capa">
+      <div className="panel-heading"><h2>{entry.title}</h2>
+        <button type="button" className="secondary-button" onClick={onShowLayer}>Volver</button>
+      </div>
+      <div className="inspector-body property-section">
+        <ModuleControls key={entry.id} focus={entry.id} onRemove={onShowLayer} data={data} spec={spec}
+          edit={onData} fonts={fonts} digitalFace={digitalFace} />
+      </div>
+    </aside>
+    const available = spec.modules.filter(item => !items.some(position => position.id === item.id && position.visible))
     return <aside className="inspector panel" aria-label="Propiedades de capa">
       <div className="panel-heading inspector-heading">
         <div><h2>{layer.label}</h2><p>Redmi Watch 5 Lite</p></div>
@@ -195,7 +223,17 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
             <input name="data-enabled" type="checkbox" checked={layer.visible} onChange={onToggleVisible} />
             <span>Mostrar capa de datos</span>
           </label>
-          <ModuleControls key={moduleFocus} focus={moduleFocus} setId={onModuleFocus} data={data} spec={profile.complications} edit={onData} fonts={fonts} digitalFace={digitalFace} />
+          {available.length > 0 && <label className="wide-field"><span>Añadir indicador</span>
+            <select name="module-add" value="" disabled={working} onChange={event => {
+              const item = items.find(position => position.id === event.currentTarget.value)
+              if (!item) return
+              onData({ modules: replaceModule(items, { ...item, visible: true }) }, true)
+              onModuleFocus(item.id)
+            }}>
+              <option value="">Seleccionar indicador…</option>
+              {available.map(item => <option key={item.id} value={item.id}>{item.title}{item.previewOnly ? ' · solo vista' : ''}</option>)}
+            </select>
+          </label>}
           {!digitalFace && <label className="checkbox-field">
             <input name="data-above-hands" type="checkbox" checked={data.aboveHands}
               onChange={event => onData({ aboveHands: event.currentTarget.checked })} />
@@ -247,10 +285,10 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
       <div><h2>{layer.label}</h2><p>{formatSize(size)}</p></div>
       <button type="button" className="secondary-button" onClick={onReset}>Restablecer</button>
     </div>
-    <div className={"inspector-tabs" + (layer.dial || tab === 'art' ? '' : ' compact-tabs')} role="group" aria-label="Propiedades">
-      <button type="button" aria-pressed={tab === 'art'} onClick={() => setTab('art')}>Recursos</button>
+    <div className="inspector-tabs" role="group" aria-label="Propiedades">
       <button type="button" aria-pressed={tab === 'transform'} onClick={() => setTab('transform')}>Transformar</button>
       {layer.dial && <button type="button" aria-pressed={tab === 'dial'} onClick={() => setTab('dial')}>Dial</button>}
+      <button type="button" aria-pressed={tab === 'art'} onClick={() => setTab('art')}>Recursos</button>
     </div>
     <div className="inspector-body">
       {tab === 'art' && <section className="property-section library-section">
@@ -306,6 +344,11 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
         {source && <div className="generated-notice"><p>Esta capa está mostrando una imagen.</p>
           <button type="button" className="secondary-button" onClick={() => onChoose('main', null)}>Mostrar el dial generado</button></div>}
         <DialControls layer={layer} onDial={onDial} fonts={fonts} onFont={onFont} onImport={onImport} onChoose={onChoose} working={working} />
+        {onDeleteText && <section className="property-section">
+          <button type="button" className="secondary-button" disabled={working} onClick={onDeleteText}>
+            <Trash2 size={14} /> Eliminar texto
+          </button>
+        </section>}
       </>}
     </div>
   </aside>

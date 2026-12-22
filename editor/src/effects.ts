@@ -4,7 +4,7 @@ const clipped = new WeakSet<HTMLCanvasElement>()
 export const clippedEffect = (image: HTMLCanvasElement) => clipped.has(image)
 
 // Work on a padded mask so we can detect clipping before exporting a native sprite.
-export function addEffects(source: HTMLCanvasElement, transform: Transform): HTMLCanvasElement {
+export function addEffects(source: HTMLCanvasElement, transform: Pick<Transform, 'strokePx' | 'halo' | 'effectColor'>): HTMLCanvasElement {
   const { strokePx = 0, halo = 0, effectColor = '#000000' } = transform
   if (!strokePx && !halo) return source
   const pad = Math.ceil(strokePx + 3 * halo) + 1

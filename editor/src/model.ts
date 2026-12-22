@@ -150,6 +150,8 @@ export interface Numbering extends Partial<NumberAppearance> {
 }
 
 export type MarkShape = 'line' | 'rectangle' | 'circle' | 'triangle' | 'diamond'
+export const markGroupLabels = { minor: 'Marcas de segundos', major: 'Marcas cada 5 minutos' } as const
+export type MarkGroup = keyof typeof markGroupLabels
 
 export interface MarkOverride {
   x?: number
@@ -170,6 +172,7 @@ export interface MarkSettings {
   opacity?: number
   rotation?: number
   shape?: MarkShape
+  groups?: Partial<Record<MarkGroup, Pick<MarkOverride, 'shape' | 'opacity' | 'rotation'>>>
   items?: Record<number, MarkOverride>
 }
 

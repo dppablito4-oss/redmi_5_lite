@@ -1,18 +1,17 @@
 import { useState } from 'react'
-import { SPLIT_DATE_IDS, inside, positions, rectFor, resolvedStyle } from './modules'
+import { inside, positions, rectFor, replaceModule, resolvedStyle } from './modules'
 import { ColorField, NumberField } from './PropertyFields'
 import type { ComplicationsSpec, DataStyle, FontOption, ModulePosition, ModuleStyleOverride } from './model'
 
-export function ModuleControls({ data, spec, edit, focus, setId, fonts, digitalFace }: {
-  focus?: string
-  setId: (id: string) => void
+export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, digitalFace }: {
+  focus: string
+  onRemove: () => void
   data: DataStyle
   spec: ComplicationsSpec
   edit: (change: Partial<DataStyle>) => void
   fonts: FontOption[]
   digitalFace: boolean
 }) {
-  const id = focus ?? data.modules?.find(m => m.visible)?.id ?? 'date'
   const items = positions(data, spec)
   const index = items.findIndex(m => m.id === id)
   const selected = items[index]
@@ -23,7 +22,6 @@ export function ModuleControls({ data, spec, edit, focus, setId, fonts, digitalF
     return m.visible && m.id !== id && l < right && r > x && t < bottom && b > y
   })
   const [error, setError] = useState('')
-  const activeCount = items.filter(m => m.visible).length
   const effective = resolvedStyle(data, selected)
   const hasStyle = Boolean(selected.style && Object.keys(selected.style).length > 0)
 
@@ -31,21 +29,7 @@ export function ModuleControls({ data, spec, edit, focus, setId, fonts, digitalF
     const next = { ...selected, ...patch }
     if (!inside(rectFor(next, entry))) return setError('El recuadro sale del borde redondeado.')
     setError('')
-    setId(id)
-    edit({
-      modules: items.map(m => {
-        if (m.id === id) return next
-        if (next.visible) {
-          if (id === 'date' && (SPLIT_DATE_IDS as readonly string[]).includes(m.id)) {
-            return { ...m, visible: false }
-          }
-          if ((SPLIT_DATE_IDS as readonly string[]).includes(id) && m.id === 'date') {
-            return { ...m, visible: false }
-          }
-        }
-        return m
-      }),
-    })
+    edit({ modules: replaceModule(items, next) })
   }
 
   function changeStyle(patch: Partial<ModuleStyleOverride>) {
@@ -57,15 +41,6 @@ export function ModuleControls({ data, spec, edit, focus, setId, fonts, digitalF
   }
 
   return <>
-    <label className="wide-field"><span>Indicador · {activeCount} {activeCount === 1 ? 'activo' : 'activos'}</span>
-      <select name="module" value={id} onChange={e => { setId(e.target.value); setError('') }}>
-        {spec.modules.map((m, i) => <option key={m.id} value={m.id}>
-          {items[i].visible ? '✓ ' : ''}{m.title}{m.previewOnly ? ' · solo vista' : ''}
-        </option>)}
-      </select>
-    </label>
-    <label className="checkbox-field"><input type="checkbox" name="module-visible" checked={selected.visible}
-      onChange={e => change({ visible: e.currentTarget.checked })} />Mostrar {entry.title}</label>
     {entry.previewOnly && <p className="property-note">{entry.previewOnly}. Desactiva este indicador para FPRJ o BIN.</p>}
     <div className="field-grid">
       <NumberField label="X" value={l} min={0} max={410 - r + l} onChange={x => change({ x: Math.round(x) })} />
@@ -78,6 +53,10 @@ export function ModuleControls({ data, spec, edit, focus, setId, fonts, digitalF
       setError('')
       edit({ modules: items.map(m => ({ ...m, visible: m.id === id })) })
     }}>Mostrar solo este</button>
+    <button className="secondary-button" type="button" onClick={() => {
+      edit({ modules: replaceModule(items, { ...selected, visible: false }) })
+      onRemove()
+    }}>Quitar indicador</button>
     <section className="property-section">
       <h3>Estilo de este indicador</h3>
       <label className="wide-field"><span>Fuente propia</span>
