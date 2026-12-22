@@ -36,3 +36,18 @@ def shorten_hand(image: Image.Image, hand: Hand, reach: int) -> Image.Image:
     result = quantize_rgba(result, 112)
     result.putpixel(hand.pivot, image.getpixel(hand.pivot))
     return result
+
+
+def edge_point(angle: float, inset: float = 18) -> tuple[float, float]:
+    """3652 rounded screen, clockwise radians from twelve. Preserve legacy dial_point."""
+    from math import inf, sqrt
+
+    if not 8 <= inset <= 109:
+        raise ValueError("El margen debe estar entre 8 y 109 px.")
+    x, y = sin(angle), -cos(angle)
+    r = 110 - inset
+    distance = min((205 - inset) / abs(x) if x else inf, (251 - inset) / abs(y) if y else inf)
+    if abs(x * distance) > 95 and abs(y * distance) > 141:
+        q = 95 * abs(x) + 141 * abs(y)
+        distance = q + sqrt(max(0, q*q - 95**2 - 141**2 + r*r))
+    return CENTER[0] + x * distance, CENTER[1] + y * distance

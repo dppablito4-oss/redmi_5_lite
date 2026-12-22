@@ -11,7 +11,7 @@ from PIL import Image
 from .assets import THUMBNAIL, face_geometry, make_assets, read_png
 from .binary import ID_FIELD, TITLE_FIELD, TOOLKIT_SHA256, inspect_layout, load_toolkit, verify_pixels
 from .build import check_compiler_tools, compile_face, sha256
-from .complications import LISTS, SOURCES, data_over_hands, has_complications
+from .complications import Selection, LISTS, layout_for, data_over_hands, selection_from_xml
 from .digital import CLOCK_SOURCES, THUMBNAIL_COLORS, digital_thumbnail, is_digital_project, validate_digital_project
 from .preview import PREVIEW_TIMES, render, write_previews
 from .project import NATIVE_TITLE, project_xml, uses_wide_hands, write_project
@@ -153,7 +153,7 @@ def replace_blocks(data: bytes, layout, replacements: dict[int, bytes]) -> bytes
     return bytes(header) + bytes(body)
 
 
-def inspect_native_layout(data: bytes, toolkit, *, complications: bool = False, data_above_hands: bool = False,
+def inspect_native_layout(data: bytes, toolkit, *, complications: Selection = False, data_above_hands: bool = False,
                           wide_hands: bool = False):
     # The toolkit understands this container but recognizes only compressed image
     # wrappers. Normalize the three compatible-size wrapper tags in a temporary
@@ -200,7 +200,7 @@ def verify_native(data: bytes, project: Path, face_id: str, toolkit):
         raise ValueError("El BIN supera el tamaño de ranura del perfil")
     root = ET.parse(project).getroot()
     title = root.find("Screen").get("Title", "")
-    complications = has_complications(root)
+    complications = selection_from_xml(root)
     wide_hands = uses_wide_hands(root)
     if (data[ID_FIELD].split(b"\0", 1)[0] != face_id.encode()
             or data[TITLE_FIELD].split(b"\0", 1)[0] != title.encode()):
@@ -217,7 +217,7 @@ def verify_native(data: bytes, project: Path, face_id: str, toolkit):
     start, end = desc.preview_span
     verify_pixels(data[start + IMAGE_HEADER.size:end], read_png(images / "thumbnail.png"), toolkit)
     if complications:
-        verify_image_lists(data, desc, images, toolkit)
+        verify_image_lists(data, desc, images, toolkit, layout_for(complications).lists)
     return desc
 
 
@@ -226,7 +226,7 @@ def select_thumbnail_colors(
     toolkit,
     *,
     wide_hands: bool = False,
-    complications: bool = False,
+    complications: Selection = False,
     data_above_hands: bool = False,
     candidates: tuple[int, ...] = (256, 128, 64, 32, 16, 8, 4, 2),
 ) -> int:
@@ -246,7 +246,7 @@ def select_thumbnail_colors(
 def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
                  wine: Path | None = None, launcher: Path | None = None, *,
                  source_images: Path | None = None, title: str | None = None,
-                 thumbnail_colors: int | None = None, complications: bool = False,
+                 thumbnail_colors: int | None = None, complications: Selection = False,
                  data_above_hands: bool = False, wide_hands: bool = False,
                  digital_project: Path | None = None) -> Path:
     if digital_project is not None:
@@ -263,7 +263,7 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
     if complications:
         if source_images is None:
             raise ValueError("Los indicadores requieren --images con sus glifos")
-        names.extend(dict.fromkeys(name for _, glyphs in LISTS for name in glyphs))
+        names.extend(dict.fromkeys(name for _, glyphs in layout_for(complications).lists for name in glyphs))
     if source_images is not None:
         for name in names:
             if not (source_images / name).is_file():
@@ -308,7 +308,7 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
                                      else encode_palette_strips(image, toolkit))
     if complications:
         records = [record for record in before.records if record.section_idx == 3]
-        for record, (size, glyphs) in zip(records, LISTS, strict=True):
+        for record, (size, glyphs) in zip(records, layout_for(complications).lists, strict=True):
             replacements[record.doff] = encode_image_list(images, size, glyphs, toolkit)
     thumb = read_png(images / "thumbnail.png")
     preview = toolkit._pad4_block(toolkit.encode_4c18_block(thumb))
@@ -333,7 +333,7 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
         "device_tested": False,
     }
     if complications:
-        validation["complication_sources"] = list(SOURCES)
+        validation["complication_sources"] = list(layout_for(complications).sources)
         validation["data_above_hands"] = data_above_hands
     (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n", encoding="utf-8")
     return path
@@ -473,7 +473,7 @@ def build_digital(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
             "id": face_id, "size": len(final), "sha256": sha256(path), "raw_sha256": sha256(raw_path),
             "toolkit_sha256": TOOLKIT_SHA256, "clock_sources": list(CLOCK_SOURCES), "thumbnail_colors": colors,
             "device_tested": False, "codec": "4c182000", "title": root.find("Screen").get("Title"),
-            "complication_sources": list(SOURCES) if has_complications(root) else [],
+            "complication_sources": list(layout_for(selection).sources) if (selection := selection_from_xml(root)) else [],
         }
         (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n", encoding="utf-8")
     return path

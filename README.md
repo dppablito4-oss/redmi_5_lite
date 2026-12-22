@@ -6,6 +6,8 @@
 
 Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj. Los BIN del catálogo se probaron en un **Redmi Watch 5 Lite con firmware 5.2.154** mediante Gadgetbridge.
 
+**Rama experimental de Esfera Studio** · [Importar un ZIP y mover los indicadores del reloj](docs/paquetes-y-modulos-3652.md) · [Skill para preparar los recursos](skills/watchface-asset-extraction/SKILL.md)
+
 ## Colección
 
 - **Abismo Carmesí** combina un bosque oscuro, relámpagos rojos y tres agujas con forma de tentáculo. Su revisión **Stranger Abyss**, pensada para fans del terror sobrenatural de *Stranger Things*, también está probada en 5.2.154 y publicada en `bins/`. [Diseño y compilación de ambas versiones](faces/abismo-carmesi/README.md).

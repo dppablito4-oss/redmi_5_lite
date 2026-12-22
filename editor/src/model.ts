@@ -5,7 +5,7 @@ export type Rect = [number, number, number, number]
 export type LayerId = `extra-${string}` | 'background' | 'ticks' | 'numbers' | 'letters' | 'data' | 'hour' | 'minute' | 'second' | 'center' | 'digital'
 export type Fit = 'contain' | 'cover' | 'stretch'
 export type Geometry = 'standard' | 'wide'
-export type DialShape = 'circle' | 'ellipse' | 'square'
+export type DialShape = 'circle' | 'ellipse' | 'square' | 'roundedRect'
 
 export interface LayerDefinition {
   id: LayerId
@@ -22,7 +22,18 @@ export interface ComplicationNumberSpec {
   preview: string
 }
 
+export interface ModulePosition { id: string; visible: boolean; x: number; y: number }
+export interface ModuleSpec {
+  id: string
+  title: string
+  panel: Rect
+  label: [string, number, number]
+  numbers: ComplicationNumberSpec[]
+  previewOnly: string
+}
+
 export interface ComplicationsSpec {
+  modules: ModuleSpec[]
   digitSize: Pair
   weekdaySize: Pair
   weekdayPosition: Pair
@@ -34,6 +45,7 @@ export interface ComplicationsSpec {
 }
 
 export interface DataStyle {
+  modules?: ModulePosition[]
   bevel?: boolean
   aboveHands: boolean
   showPanels: boolean
@@ -65,6 +77,9 @@ export interface Transform {
   contrast: number
   saturation: number
   opacity?: number
+  halo?: number
+  strokePx?: number
+  effectColor?: string
   brightness?: number
   flipX?: boolean
   flipY?: boolean
@@ -146,6 +161,7 @@ export function isHourIndex(index: number, count: number): boolean {
 }
 
 export interface DialStyle {
+  insetPx?: number
   shape: DialShape
   radiusX: number
   radiusY: number

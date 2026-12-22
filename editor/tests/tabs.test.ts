@@ -25,6 +25,7 @@ const PROFILE: Profile = {
   compiler: { available: false },
   geometries: { standard: {}, wide: {} },
   complications: {
+    modules: [],
     digitSize: [14, 24],
     weekdaySize: [70, 24],
     weekdayPosition: [170, 147],

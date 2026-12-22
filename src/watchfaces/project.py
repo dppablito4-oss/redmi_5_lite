@@ -4,7 +4,7 @@ from xml.etree import ElementTree as ET
 from PIL import Image
 
 from .assets import CANVAS, CENTER, THUMBNAIL, WIDE_HANDS, face_geometry
-from .complications import write_widgets
+from .complications import Selection, write_widgets
 from .preview import PREVIEW_TIMES, render
 
 DEVICE_TYPE = "3652"
@@ -38,7 +38,7 @@ def uses_wide_hands(root: ET.Element) -> bool:
 
 
 def project_xml(face_id: str, *, native: bool = False, title: str | None = None,
-                complications: bool = False, data_above_hands: bool = False,
+                complications: Selection = False, data_above_hands: bool = False,
                 wide_hands: bool = False) -> ET.Element:
     geometry = face_geometry(native, wide_hands)
     if len(face_id) != 9 or not face_id.isascii() or not face_id.isdecimal():
@@ -56,7 +56,7 @@ def project_xml(face_id: str, *, native: bool = False, title: str | None = None,
     ET.SubElement(screen, "Widget", shape("30", "Background", (0, 0), CANVAS),
                   Bitmap="background.png")
     if complications and not data_above_hands:
-        write_widgets(screen)
+        write_widgets(screen, complications)
     # Mi Create places the handset axis at the center of the widget rectangle.
     analog = ET.SubElement(screen, "Widget", shape("27", "Analog", (0, 0), CANVAS),
                            HourHandCorrection_En="1", MinuteHandCorrection_En="1",
@@ -66,7 +66,7 @@ def project_xml(face_id: str, *, native: bool = False, title: str | None = None,
         analog.set(f"{pivot_prefix}_rotate_xc", str(hand.pivot[0]))
         analog.set(f"{pivot_prefix}_rotate_yc", str(hand.pivot[1]))
     if data_above_hands:
-        write_widgets(screen)
+        write_widgets(screen, complications)
     cap = geometry.cap_size
     cap_position = (CENTER[0] - cap[0] // 2, CENTER[1] - cap[1] // 2)
     ET.SubElement(screen, "Widget", shape("30", "Center", cap_position, cap),
@@ -75,7 +75,7 @@ def project_xml(face_id: str, *, native: bool = False, title: str | None = None,
 
 
 def write_project(directory: Path, face_id: str = DEFAULT_ID, *, native: bool = False,
-                  title: str | None = None, thumbnail_colors: int = 256, complications: bool = False,
+                  title: str | None = None, thumbnail_colors: int = 256, complications: Selection = False,
                   data_above_hands: bool = False, wide_hands: bool = False) -> Path:
     if not 1 <= thumbnail_colors <= 256:
         raise ValueError("La miniatura admite entre 1 y 256 colores")

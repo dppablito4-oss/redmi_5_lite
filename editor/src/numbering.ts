@@ -23,6 +23,6 @@ export function numberAppearance(dial: DialStyle, hour?: HourOverride): NumberAp
 }
 
 export function hourImageSlot(filename: string): string | undefined {
-  const match = /^(?:hora[-_ ]|hour[-_ ]|numero[-_ ]|number[-_ ])?(0?[1-9]|1[0-2])\.(?:png|jpe?g|webp)$/i.exec(filename)
+  const match = /^(?:hora[-_ ]|hour[-_ ]|numero[-_ ]|number[-_ ])?(0?[1-9]|1[0-2])(?:_[a-z0-9]+(?:[-_][a-z0-9]+)*)?\.(?:png|jpe?g|webp)$/i.exec(filename)
   if (match) return 'hour-' + (Number(match[1]) % 12)
 }

@@ -1,3 +1,4 @@
+import { checkModules } from './modules'
 import { decorative, isExtra, layerKind, customSize, decodeImage, fonts as builtInFonts, resizeLayer, type DataStyle, type DialStyle,
   type FontOption, type Layer, type LayerId, type Library, type Pair, type Profile, type Transform } from './model'
 import { digitalLayer, validDigital, type DigitalStyle } from './digital'
@@ -141,6 +142,8 @@ function isTransform(value: unknown): value is Transform {
   if (!isRecord(value)) return false
   const { x, y, width, height, rotation, contrast, saturation, opacity, crop } = value
   return [x, y, width, height, rotation, contrast, saturation].every(part => Number.isFinite(part)) &&
+    [value.halo, value.strokePx].every(v => v === undefined || typeof v === 'number' && v >= 0 && v <= 12) &&
+    (value.effectColor === undefined || typeof value.effectColor === 'string' && /^#[0-9a-f]{6}$/i.test(value.effectColor)) &&
     (value.brightness === undefined || typeof value.brightness === 'number' && value.brightness >= 0 && value.brightness <= 200) &&
     (value.flipX === undefined || typeof value.flipX === 'boolean') &&
     (value.flipY === undefined || typeof value.flipY === 'boolean') &&
@@ -165,6 +168,7 @@ function validDial(value: unknown, fallback: DialStyle): boolean {
   }
   return Object.entries(fallback).every(([key, defaultValue]) => value[key] === undefined ||
     typeof value[key] === typeof defaultValue) &&
+    (value.insetPx === undefined || typeof value.insetPx === 'number' && value.insetPx >= 8 && value.insetPx <= 109) &&
     (angles === undefined || isFiniteRecord(angles)) &&
     validOverrides(numbering, 'hours') && validOverrides(indexes, 'items')
 }
@@ -241,6 +245,9 @@ export async function parseProject(
   raw: string, baseLayers: Layer[], profile: Profile,
 ): Promise<{ name?: string; layers: Layer[]; fonts: FontOption[] }> {
   const parsed = readProject(raw, baseLayers, profile.canvas)
+  for (const layer of parsed.layers) {
+    if (layer.data?.modules !== undefined) checkModules(layer.data.modules, profile.complications)
+  }
   const nextFonts: FontOption[] = [...builtInFonts]
   if (Array.isArray(parsed.fonts)) {
     for (const font of parsed.fonts) {

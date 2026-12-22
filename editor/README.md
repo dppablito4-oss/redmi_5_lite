@@ -30,7 +30,7 @@ La primera sesión sin proyectos abiertos empieza con **Reactor**. Si ya tienes 
 - **Recursos** en el panel izquierdo ofrece cuatro fondos y tres estilos de manecillas. **Administrar variantes** abre las imágenes de la capa seleccionada. Las agujas del estilo Reactor utilizan el perfil ancho y pivotes nativos.
 - **Capas** permite bloquear, ocultar y arrastrar las decoraciones para cambiar su orden. **T** añade un texto editable. **Ctrl+D** duplica una decoración y **Supr** elimina una capa adicional. Se admiten hasta 32 capas adicionales dentro del límite de tamaño del proyecto. Las capas base se pueden ocultar. El orden de las piezas nativas permanece fijo.
 - **V** selecciona, **C** recorta imágenes, **H** activa la mano y **Espacio** permite desplazar el lienzo temporalmente. **R** alterna reglas y ajuste a bordes y centros. **Alt** evita el ajuste durante el arrastre. El botón de ayuda del pie muestra los demás atajos.
-- **D** activa la capa de datos compatible. Fecha, día, pasos y calorías son valores de ejemplo en el editor y proceden del reloj en el BIN. La batería y el pulso de la maqueta no se exportan. **Hora digital** selecciona el reloj digital o crea una pestaña Núcleo.
+- **D** activa la capa de datos compatible. Fecha, día, pasos y calorías son valores de ejemplo en el editor y proceden del reloj en el BIN. Puedes añadir batería, pulso y otros módulos del perfil 3652. **Hora digital** selecciona el reloj digital o crea una pestaña Núcleo.
 - **Transformar** ofrece alineación, escala, rotación, opacidad, contraste, saturación y brillo. El inspector de las agujas y la tapa permite cambiar su tinte. Abre **Precisión exacta** para escribir coordenadas, cambiar la proporción y definir los márgenes de recorte.
 - **Vista previa → Descargar PNG** guarda una composición de 410 × 502 px a la hora indicada, sin guías ni carcasa. **Exportar** conserva las opciones de capas PNG, FPRJ y BIN. Las decoraciones adicionales del perfil digital se integran en el fondo al exportar. El archivo JSON conserva sus capas editables.
 
@@ -60,13 +60,14 @@ La primera sesión sin proyectos abiertos empieza con **Reactor**. Si ya tienes 
 - **Números** genera las 12 horas, o solo 12, 3, 6 y 9. En **Recursos** puedes importar imágenes para cada número o usar una imagen para toda la capa. Los números generados admiten un ángulo individual.
 - **Letras** admite texto en línea o repartido por el dial. Puedes usar una imagen para una letra concreta o para toda la capa. En **Dial**, elige una fuente o carga un archivo TTF, OTF, WOFF o WOFF2. El reloj recibe los píxeles dibujados, sin necesitar el archivo de fuente.
 - **Marcas** genera las divisiones del dial con colores, anchos y largos independientes para la marca de hora y la menor. Puedes elegir imágenes distintas para ambos tipos desde **Recursos**.
-- **Distribución** permite usar una forma circular, ovalada o cuadrada suave, con sus radios y un ángulo inicial. El ángulo de cada posición se mide desde las 12 en sentido horario. Los controles X e Y desplazan el conjunto.
+- **Distribución** permite usar una forma circular, ovalada, cuadrada suave o adaptada al borde del 5 Lite, con sus radios y un ángulo inicial. El ángulo de cada posición se mide desde las 12 en sentido horario. Los controles X e Y desplazan el conjunto.
 
-## Indicadores de fecha y actividad (Datos)
+## Paquetes de IA y datos editables
 
-- La capa **Datos** añade los cinco campos nativos verificados para FW 5.2.154: día (`1812`), mes (`1012`), día de la semana (`2012`), pasos (`821`) y calorías activas (`823`).
-- Actívala desde **Datos** en **Capas** o con la casilla **Activar fecha, día, pasos y calorías**. Puedes elegir si los valores se dibujan **sobre las agujas** o debajo, mostrar u ocultar los recuadros de fondo y personalizar la fuente y los colores.
-- Las posiciones son fijas para coincidir con el perfil probado (`18/12 · VIE` arriba; `PASOS` y `KCAL` abajo). Los valores de muestra solo se usan en la vista previa y la miniatura.
+- Abre o arrastra un ZIP con los [nombres de la skill](../skills/watchface-asset-extraction/SKILL.md). La aplicación crea otra pestaña. Admite paquetes parciales y un manifiesto opcional para distribuir módulos.
+- Pulsa **D** y elige los indicadores. Arrastra los recuadros o introduce X e Y. Los proyectos anteriores conservan su fecha, día, pasos y calorías. **Mostrar solo este** aísla un indicador.
+- **Borde del 5 Lite** adapta el recorrido de las marcas. En **Transformar** puedes regular contorno, aura y color del efecto.
+- Consulta el [catálogo de fuentes, ejemplos y límites](../docs/paquetes-y-modulos-3652.md). Estrés es experimental. Distancia y temperatura se limitan a vista previa y PNG.
 
 ## Exportación
 

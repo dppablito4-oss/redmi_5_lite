@@ -14,6 +14,7 @@ import { activeArt, asciiTitle, checkedResponse, createBlankLayers, customSize, 
   formatSize, initialTime, isData, isWidget, library, makeTabId, resizeLayer, slugForTitle,
   type Art, type ComplicationsSpec, type DataStyle, type DialStyle, type FontOption, type Layer,
   type LayerId, type Profile, type Rect, type Transform } from './model'
+import { isPack, unpack } from './assetPack'
 import { hourImageSlot } from './numbering'
 import { bytesToBase64, formatProjectSize, parseProject, projectBlob, rememberProjectImage } from './projectFile'
 import { appendTabState, applyDialUpdate, closeTabState, nextTabName, pushLayerHistory, redoTab,
@@ -86,6 +87,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const [resources, setResources] = useState(false)
   const shortcuts = useRef<HTMLDialogElement>(null)
   const [focusMode, setFocusMode] = useState(false)
+  const [moduleFocus, setModuleFocus] = useState<{ tab: string; id: string }>()
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('transform')
   const [uploading, setUploading] = useState(false)
   const [fontOptions, setFonts] = useState<FontOption[]>(initialFonts)
@@ -535,6 +537,10 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   }
 
   async function importImages(slot: string, files: File[]) {
+    if (files.some(isPack)) {
+      if (files.length !== 1) return setNotice({ text: 'Abre un solo ZIP a la vez.', error: true })
+      return openProject(files[0])
+    }
     if (active.locked || busy.current || !files.length || isWidget(active.id)) return
     const target = active
     const tabId = activeTabIdRef.current
@@ -670,6 +676,19 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     setUploading(true)
     try {
       if (file.size > profile.maxProjectBytes) throw new Error('El archivo supera el límite de ' + formatProjectSize(profile.maxProjectBytes) + '.')
+      if (isPack(file)) {
+        setNotice({ text: 'Validando recursos del ZIP…', error: false })
+        const { name, layers, warnings, count } = await unpack(file, profile)
+        projectBlob(layers, fontsRef.current, name, profile.maxProjectBytes)
+        setPreview(false)
+        setPan(false)
+        setTool('move')
+        setInspectorTab('transform')
+        const saved = await appendTab(name, layers, layers.find(l => l.visible)?.id)
+        if (!saved) warnings.push('Guardado pendiente.')
+        setNotice({ text: [count + ' PNG organizados en ' + name + '.', ...warnings].join(' '), error: !!warnings.length })
+        return
+      }
       const raw = await file.text()
       const loaded = await parseProject(raw, sampleLayersRef.current, profile)
       const mergedFonts = [...fontsRef.current]
@@ -901,8 +920,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         <button className="secondary-button" type="button" disabled={uploading} onClick={saveProject}>
           <Save size={15} /> Guardar
         </button>
-        <input ref={projectInput} name="project-file" type="file" hidden aria-label="Abrir proyecto"
-          accept=".json,.esfera.json" onChange={event => {
+        <input ref={projectInput} name="project-file" type="file" hidden aria-label="Abrir proyecto o ZIP"
+          accept=".json,.esfera.json,.zip" onChange={event => {
             const file = event.currentTarget.files?.[0]
             event.currentTarget.value = ''
             if (file) void openProject(file)
@@ -963,8 +982,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
           <button type="button" className="text-button" disabled={uploading || active.locked || isWidget(active.id)} onClick={() => input.current?.click()}>
             <Upload size={14} /> {isWidget(active.id) ? 'Ajustar en Propiedades' : 'Cargar imagen en ' + active.label}
           </button>
-          <small>PNG, JPEG o WebP</small>
-          <input ref={input} name="layer-images" type="file" hidden multiple aria-label="Imágenes para la capa activa" accept=".png,.jpeg,.jpg,.webp"
+          <small>PNG, JPEG, WebP o ZIP de esfera</small>
+          <input ref={input} name="layer-images" type="file" hidden multiple aria-label="Imágenes para la capa activa" accept=".png,.jpeg,.jpg,.webp,.zip"
             onChange={event => {
               const files = Array.from(event.currentTarget.files ?? [])
               event.currentTarget.value = ''
@@ -976,10 +995,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         contextBar={<ContextBar layer={active} tool={tool} choose={chooseMode} edit={patch => edit(selected, patch)}
           duplicate={() => insertDecoration(true)} remove={removeDecoration} reorder={front => reorder(selected, front)} />}
         profile={profile} layers={layers} selected={active} tool={tool} setTool={chooseMode} preview={preview}
-        setPreview={setPreview} onGestureStart={() => { coalesceRef.current = { key: '', at: 0 } }} onSelect={select} onEdit={edit} onDigital={editDigital} onDrop={files => void importImages('main', files)} />
+        setPreview={setPreview} onGestureStart={() => { coalesceRef.current = { key: '', at: 0 } }} onSelect={select} onEdit={edit} onDigital={editDigital} onModuleFocus={id => setModuleFocus({ tab: activeTab.id, id })}
+        onModules={modules => editData('data', { modules })} onDrop={files => void importImages('main', files)} />
       <Inspector key={activeTab.id + ':' + active.id} tab={inspectorTab === 'dial' && !active.dial ? 'transform' : inspectorTab} setTab={setInspectorTab} layer={active} profile={profile} working={uploading} tool={tool} setTool={chooseMode}
         onEdit={update => edit(selected, update)} onSize={size => changeLayer(selected, layer => resizeLayer(layer, size, profile.center))}
         onReset={() => changeLayer(selected, layer => ({ ...layer, transform: defaultTransform(layer, activeArt(layer)?.image) }))}
+        moduleFocus={moduleFocus?.tab === activeTab.id ? moduleFocus.id : undefined}
+        onModuleFocus={id => setModuleFocus({ tab: activeTab.id, id })}
         onDial={update => editDial(selected, update)} onData={update => editData(selected, update)}
         digitalFace={layers.some(layer => layer.digital)} onDigital={editDigital}
         onToggleVisible={() => changeLayer(selected, item => ({ ...item, visible: !item.visible }))}

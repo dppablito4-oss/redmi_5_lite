@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 from PIL import Image, ImageChops
 
 from .assets import CANVAS, CENTER, THUMBNAIL, face_geometry, read_png
-from .complications import LISTS, data_over_hands, has_complications
+from .complications import Selection, layout_for, data_over_hands, selection_from_xml
 from .digital import is_digital_project, validate_digital_project
 from .preview import PREVIEW_TIMES, render
 from .project import project_xml, uses_native_geometry, uses_wide_hands
@@ -20,7 +20,7 @@ def check_png(path: Path, size: tuple[int, int], transparent: bool = False) -> I
     return image
 
 
-def validate_assets(directory: Path, *, native: bool = False, complications: bool = False,
+def validate_assets(directory: Path, *, native: bool = False, complications: Selection = False,
                     wide_hands: bool = False) -> None:
     geometry = face_geometry(native, wide_hands)
     background = check_png(directory / "background.png", CANVAS)
@@ -35,7 +35,7 @@ def validate_assets(directory: Path, *, native: bool = False, complications: boo
     if native and center.getcolors(maxcolors=256) is None:
         raise ValueError("center.png: los recursos nativos admiten hasta 256 colores RGBA")
     if complications:
-        for size, names in LISTS:
+        for size, names in layout_for(complications).lists:
             for name in dict.fromkeys(names):
                 if check_png(directory / name, size, transparent=True).getcolors(maxcolors=256) is None:
                     raise ValueError(f"{name}: los recursos nativos admiten hasta 256 colores RGBA")
@@ -65,7 +65,7 @@ def validate_assets(directory: Path, *, native: bool = False, complications: boo
                 raise ValueError(f"{hand.filename}: posible recorte al girar")
 
 
-def validate_previews(directory: Path, *, native: bool = False, complications: bool = False,
+def validate_previews(directory: Path, *, native: bool = False, complications: Selection = False,
                       data_above_hands: bool = False, wide_hands: bool = False) -> None:
     images = directory / "images"
     validate_assets(images, native=native, complications=complications, wide_hands=wide_hands)
@@ -86,7 +86,7 @@ def validate_project(path: Path) -> str:
     face_id = root.get("Id", "")
     native = uses_native_geometry(root)
     wide_hands = uses_wide_hands(root)
-    complications = has_complications(root)
+    complications = selection_from_xml(root)
     title = root.find("Screen").get("Title") if native else None
     expected = project_xml(face_id, native=native, title=title, complications=complications,
                            data_above_hands=data_over_hands(root), wide_hands=wide_hands)

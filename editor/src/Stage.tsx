@@ -1,13 +1,14 @@
 import { Clock3, Download, Minus, Pause, Play, Plus } from 'lucide-react'
+import { inside, positions, rectFor } from './modules'
 import { Rulers } from './Rulers'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent } from 'react'
 import { drawComposition, handlePoints, hitLayer, render, rotatePoint, toArt, type EditTool } from './canvas'
 import { colonWidth, type DigitalStyle } from './digital'
 import { activeArt, clamp, handAngle, initialTime, isWidget, nextSecond, referenceTimes, slugForTitle,
-  type Layer, type LayerId, type Pair, type Profile, type Rect, type Transform } from './model'
+  type ModulePosition, type Layer, type LayerId, type Pair, type Profile, type Rect, type Transform } from './model'
 import { normalizeRotation } from './tabs'
 
-type Drag = { kind: 'move' | 'rotate' | 'crop' | 'stretch'; layer: Layer; start: Pair; at: string; handle: number; pointer: number }
+type Drag = { moduleId?: string; kind: 'move' | 'rotate' | 'crop' | 'stretch'; layer: Layer; start: Pair; at: string; handle: number; pointer: number }
 
 function position(canvas: HTMLCanvasElement, event: PointerEvent<HTMLCanvasElement>, origin: Pair, unit: number): Pair {
   const rect = canvas.getBoundingClientRect()
@@ -28,10 +29,12 @@ export function dragCrop(layer: Layer, corner: number, [x, y]: Pair): Rect {
   return result
 }
 
-export function Stage({ title, pan, frame, guides, blocked, contextBar, profile, layers, selected, tool, setTool, preview, setPreview, onSelect, onEdit, onDigital, onDrop, onGestureStart }: {
+export function Stage({ title, pan, frame, guides, blocked, contextBar, profile, layers, selected, tool, setTool, preview, setPreview, onSelect, onEdit, onDigital, onModules, onModuleFocus, onDrop, onGestureStart }: {
   title: string; pan: boolean; frame: boolean; guides: boolean; blocked?: boolean; contextBar: ReactNode
   profile: Profile; layers: Layer[]; selected: Layer; tool: EditTool; setTool: (tool: EditTool) => void
   preview: boolean; setPreview: (preview: boolean) => void
+  onModuleFocus: (id: string) => void
+  onModules: (modules: ModulePosition[]) => void
   onDigital: (update: Partial<DigitalStyle>) => void
   onGestureStart: () => void
   onSelect: (id: LayerId) => void; onEdit: (id: LayerId, change: Partial<Transform>) => void; onDrop: (files: File[]) => void
@@ -99,6 +102,24 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
   function start(event: PointerEvent<HTMLCanvasElement>) {
     if (blocked || pan || preview || event.button !== 0 || drag.current) return
     const point = position(event.currentTarget, event, origin, unit)
+    const data = layers.find(l => l.id === 'data' && l.visible && !l.locked)
+    if (data?.data && !event.altKey && mode === 'move') {
+      const spec = profile.complications
+      const hit = positions(data.data, spec).reverse().find(item => {
+        const [x, y, r, b] = rectFor(item, spec.modules.find(m => m.id === item.id)!)
+        return item.visible && point[0] >= x && point[0] <= r && point[1] >= y && point[1] <= b
+      })
+      if (hit) {
+        onGestureStart()
+        onSelect('data')
+        onModuleFocus(hit.id)
+        setPlaying(false)
+        drag.current = { layer: data, moduleId: hit.id, start: point, at, pointer: event.pointerId, handle: -1, kind: 'move' }
+        event.currentTarget.setPointerCapture(event.pointerId)
+        setMoving(true)
+        return
+      }
+    }
     const canTransformSelected = selected.visible && !selected.locked && !isWidget(selected.id)
     const artPoint = toArt(point, profile.center, selected, at)
     const handle = canTransformSelected ? handlePoints(selected, mode, unit).findIndex(([x, y]) =>
@@ -127,6 +148,17 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
     if (!drag.current || drag.current.pointer !== event.pointerId) return
     const { layer, at, start, kind, handle } = drag.current
     const point = position(event.currentTarget, event, origin, unit)
+    if (drag.current.moduleId && layer.data) {
+      const spec = profile.complications
+      const items = positions(layer.data, spec)
+      const i = items.findIndex(m => m.id === drag.current?.moduleId)
+      const item = items[i]
+      const [l, t, r, b] = rectFor(item, spec.modules.find(m => m.id === item.id)!)
+      const [x, y] = snapped(l + point[0] - start[0], t + point[1] - start[1], r - l, b - t, event.altKey)
+      items[i] = { ...item, x: Math.round(x), y: Math.round(y) }
+      if (inside(rectFor(items[i], spec.modules[i]))) onModules(items)
+      return
+    }
     if (layer.digital) {
       const clock = layer.digital
       const [x, y] = snapped(clock.x + point[0] - start[0], clock.y + point[1] - start[1],
@@ -255,7 +287,7 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
       onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}
       onDrop={event => {
         event.preventDefault()
-        if (!preview && !selected.locked) onDrop(Array.from(event.dataTransfer.files))
+        if (!preview) onDrop(Array.from(event.dataTransfer.files))
       }}>
       {frame && <div className="watch-outline" style={{ left: origin[0], top: origin[1],
         width: width / unit, height: height / unit, borderRadius: 78 / unit, boxShadow:
@@ -279,7 +311,7 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
         {snap[0] !== null && <i className="snap-x" style={{ left: origin[0] + snap[0] / unit }} />}
         {snap[1] !== null && <i className="snap-y" style={{ top: origin[1] + snap[1] / unit }} />}
       </>}
-      {moving && cursor && <output className="live-badge" style={{ left: cursor[0] + 12, top: cursor[1] + 12 }}>
+      {moving && cursor && !drag.current?.moduleId && <output className="live-badge" style={{ left: cursor[0] + 12, top: cursor[1] + 12 }}>
         {drag.current?.kind === 'rotate' ? selected.transform.rotation + '°' :
           drag.current?.kind === 'stretch' ? coords.width + ' × ' + coords.height : 'X ' + coords.x + ' · Y ' + coords.y}
       </output>}

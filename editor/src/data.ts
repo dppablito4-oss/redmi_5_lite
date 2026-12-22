@@ -1,3 +1,4 @@
+import { layout } from './modules'
 import type { ComplicationsSpec, Layer, Pair } from './model'
 
 const panelsCache = new WeakMap<Layer, HTMLCanvasElement>()
@@ -55,8 +56,9 @@ export function renderDataPanelsCanvas(layer: Layer, spec: ComplicationsSpec): H
   const data = layer.data
   if (data) {
     const context = canvas.getContext('2d')!
+    const { panels, labels } = layout(data, spec)
     if (data.showPanels) {
-      for (const [left, top, right, bottom] of spec.panels) {
+      for (const [left, top, right, bottom] of panels) {
         if (data.bevel) {
           const path = [[left + 9, top], [right - 9, top], [right + 3, top + 12], [right + 3, bottom - 12],
             [right - 9, bottom], [left + 9, bottom], [left - 3, bottom - 12], [left - 3, top + 12]]
@@ -85,7 +87,7 @@ export function renderDataPanelsCanvas(layer: Layer, spec: ComplicationsSpec): H
     context.textAlign = 'center'
     context.textBaseline = 'middle'
     context.fillStyle = data.labelColor
-    for (const label of spec.labels) {
+    for (const label of labels) {
       context.fillText(label.text, label.x, label.y)
     }
   }
@@ -106,7 +108,8 @@ export function renderDataValuesCanvas(layer: Layer, spec: ComplicationsSpec): H
     const digitCanvases = Array.from({ length: 10 }, (_, digit) =>
       renderGlyphCanvas(spec.digitSize, String(digit), 18, data.font, data.valueColor),
     )
-    for (const number of spec.numbers) {
+    const { numbers, weekdayPosition } = layout(data, spec)
+    for (const number of numbers) {
       const [x, y] = number.position
       const left = x + Math.floor((number.count - number.preview.length) * digitW / 2)
       for (let index = 0; index < number.preview.length; index++) {
@@ -114,8 +117,10 @@ export function renderDataValuesCanvas(layer: Layer, spec: ComplicationsSpec): H
         context.drawImage(digitCanvases[digit], left + index * digitW, y)
       }
     }
-    const weekday = renderGlyphCanvas(spec.weekdaySize, spec.weekdayPreview, 13, data.font, data.valueColor)
-    context.drawImage(weekday, spec.weekdayPosition[0], spec.weekdayPosition[1])
+    if (weekdayPosition) {
+      const weekday = renderGlyphCanvas(spec.weekdaySize, spec.weekdayPreview, 13, data.font, data.valueColor)
+      context.drawImage(weekday, ...weekdayPosition)
+    }
   }
   valuesCache.set(layer, canvas)
   return canvas
@@ -142,6 +147,7 @@ export function renderComplicationGlyphs(layer: Layer, spec: ComplicationsSpec):
     const canvas = renderGlyphCanvas(spec.digitSize, String(digit), 18, data.font, data.valueColor)
     glyphs['data-' + digit + '.png'] = canvas.toDataURL('image/png').split(',')[1]
   }
+  if (!layout(data, spec).weekdayPosition) return glyphs
   for (let index = 0; index < spec.weekdays.length; index++) {
     const canvas = renderGlyphCanvas(spec.weekdaySize, spec.weekdays[index], 13, data.font, data.valueColor)
     glyphs['weekday-' + index + '.png'] = canvas.toDataURL('image/png').split(',')[1]

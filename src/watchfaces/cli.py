@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 from .assets import make_assets
 from .build import compile_face, sha256
 from .binary import LEGACY_REFERENCE_OK, LEGACY_WARNING, fix_binary, load_toolkit, verify_binary
-from .complications import data_over_hands, has_complications
+from .complications import data_over_hands, selection_from_xml
 from .digital import is_digital_project, validate_digital_project
 from .preview import write_previews
 from .native import build_native, verify_digital, verify_native
@@ -119,7 +119,7 @@ def main() -> None:
             print(f"PROJECT_OK {project}")
             return
         native = uses_native_geometry(root)
-        validate_previews(project.parent, native=native, complications=has_complications(root),
+        validate_previews(project.parent, native=native, complications=selection_from_xml(root),
                           data_above_hands=data_over_hands(root), wide_hands=uses_wide_hands(root))
         print("PREVIEW_OK")
         validate_project(project)

@@ -21,12 +21,13 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from .asset_pack import import_pack
 from .assets import BLACK, CANVAS, CENTER, NATIVE_GEOMETRY, WIDE_GEOMETRY, face_geometry, quantize_rgba
 from .binary import TOOLKIT_SHA256, load_toolkit
 from .build import check_compiler_tools, sha256
 from .complications import (
+    Selection, layout_for, module_catalog, read_modules,
     DIGIT_SIZE,
-    DIGITS,
     NUMBERS,
     PANEL_LABELS,
     PANELS,
@@ -34,7 +35,6 @@ from .complications import (
     WEEKDAY_POSITION,
     WEEKDAY_PREVIEW_INDEX,
     WEEKDAY_SIZE,
-    WEEKDAYS,
 )
 from .digital import DigitalGeometry, write_digital_project
 from .editor_assets import LAYERS, example_images
@@ -102,6 +102,7 @@ def _bootstrap_data() -> dict:
             for name, geometry in (("standard", NATIVE_GEOMETRY), ("wide", WIDE_GEOMETRY))
         },
         "complications": {
+            "modules": module_catalog(),
             "digitSize": DIGIT_SIZE,
             "weekdaySize": WEEKDAY_SIZE,
             "weekdayPosition": WEEKDAY_POSITION,
@@ -208,11 +209,26 @@ def _stretch_alpha_peak(image: Image.Image) -> Image.Image:
     return image
 
 
-def read_glyphs(payload: dict) -> dict[str, Image.Image]:
+def selection_for(payload: dict) -> Selection:
+    enabled = payload.get("complications", False)
+    if not isinstance(enabled, bool):
+        raise ValueError("Las opciones de indicadores no son válidas.")
+    if "dataModules" not in payload:
+        return enabled
+    selected = read_modules(payload["dataModules"], preview=payload.get("mode") == "png")
+    if (selected and "826" in layout_for(selected).sources and payload.get("mode") != "png"
+            and payload.get("experimentalStress") is not True):
+        raise ValueError("El estrés requiere confirmar el formato experimental de EasyFace.")
+    if "complications" in payload and enabled != bool(selected):
+        raise ValueError("La selección de indicadores es incoherente.")
+    return selected
+
+
+def read_glyphs(payload: dict, selection: Selection = True) -> dict[str, Image.Image]:
     encoded = payload.get("glyphs")
     if not isinstance(encoded, dict):
         raise ValueError("Faltan los glifos PNG de fecha, pasos y calorías.")
-    expected = [(name, DIGIT_SIZE) for name in DIGITS] + [(name, WEEKDAY_SIZE) for name in WEEKDAYS]
+    expected = [(name, size) for size, names in layout_for(selection).lists for name in dict.fromkeys(names)]
     glyphs: dict[str, Image.Image] = {}
     try:
         for name, size in expected:
@@ -251,15 +267,15 @@ def read_panels(payload: dict) -> Image.Image | None:
 
 def prepare_native_project(
     layers: dict[str, Image.Image], payload: dict
-) -> tuple[str, str, bool, bool, bool, dict[str, Image.Image]]:
+) -> tuple[str, str, bool, Selection, bool, dict[str, Image.Image]]:
     hidden = payload.get("hidden", [])
     profile = payload.get("geometry", "standard")
     if profile not in ("standard", "wide"):
         raise ValueError("Selecciona el perfil estándar o ancho.")
     wide = profile == "wide"
-    complications = payload.get("complications", False)
+    complications = selection_for(payload)
     data_above_hands = payload.get("dataAboveHands", False)
-    if not isinstance(complications, bool) or not isinstance(data_above_hands, bool):
+    if not isinstance(data_above_hands, bool):
         raise ValueError("Las opciones de indicadores no son válidas.")
     if data_above_hands and not complications:
         raise ValueError("Los datos sobre las agujas requieren activar los indicadores.")
@@ -291,7 +307,7 @@ def prepare_native_project(
         panels = read_panels(payload)
         if panels is not None:
             background.alpha_composite(panels)
-        glyphs = read_glyphs(payload)
+        glyphs = read_glyphs(payload, complications)
     background = quantize_rgba(background, 255)
 
     native_images: dict[str, Image.Image] = {"background.png": background}
@@ -338,7 +354,7 @@ def choose_thumbnail_colors(
     toolkit_dir: Path,
     *,
     wide_hands: bool = False,
-    complications: bool = False,
+    complications: Selection = False,
     data_above_hands: bool = False,
 ) -> int:
     """Pick the largest thumbnail palette size that fits EasyFace's 65,536-byte selector limit."""
@@ -412,11 +428,11 @@ def export(payload: dict) -> bytes:
             project_archive(archive, layers, payload)
         for name, image in layers.items():
             archive.writestr(f"capas/{name}.png", png_bytes(image))
-        if mode == "png" and payload.get("complications"):
+        if mode == "png" and (complications := selection_for(payload)):
             panels = read_panels(payload)
             if panels is not None:
                 archive.writestr("capas/data-panels.png", png_bytes(panels))
-            for name, glyph in read_glyphs(payload).items():
+            for name, glyph in read_glyphs(payload, complications).items():
                 archive.writestr(f"capas/glyphs/{name}", png_bytes(glyph))
     return data.getvalue()
 
@@ -461,7 +477,7 @@ def export_digital_artifact(payload: dict, compiler: CompilerConfig) -> tuple[by
     images = {name: read_image(assets.get(name), size, name) for name, size in geometry.glyph_sizes().items()}
     background = Image.new("RGBA", CANVAS, BLACK)
     background.alpha_composite(read_image(payload.get("background"), CANVAS, "background.png"))
-    complications = payload.get("complications") is True
+    complications = selection_for(payload)
     if complications:
         panels = read_panels(payload)
         if panels is not None:
@@ -469,7 +485,7 @@ def export_digital_artifact(payload: dict, compiler: CompilerConfig) -> tuple[by
                 images["data-panels.png"] = panels
             else:
                 background.alpha_composite(panels)
-        images.update(read_glyphs(payload))
+        images.update(read_glyphs(payload, complications))
     images["background.png"] = background
     if mode == "png":
         data = io.BytesIO()
@@ -652,6 +668,7 @@ class EditorHandler(BaseHTTPRequestHandler):
             return self.respond(json.dumps(result).encode("utf-8"), "application/json",
                                 headers={"ETag": revision})
         routes = {
+            "/api/import-pack": ("application/octet-stream", MAX_UPLOAD),
             "/api/import": ("application/octet-stream", MAX_UPLOAD),
             "/api/export": ("application/json", MAX_PROJECT_SAVE),
         }
@@ -662,6 +679,8 @@ class EditorHandler(BaseHTTPRequestHandler):
         if data is None:
             return
         try:
+            if url == "/api/import-pack":
+                return self.respond(json.dumps(import_pack(data)).encode(), "application/json")
             if url == "/api/import":
                 return self.respond(png_bytes(prepare_import(data)), "image/png")
             result, media_type, headers = export_artifact(json.loads(data), self.server.compiler)

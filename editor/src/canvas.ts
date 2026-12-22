@@ -1,4 +1,6 @@
 import { renderDataPanelsCanvas, renderDataValuesCanvas } from './data'
+import { layout } from './modules'
+import { addEffects } from './effects'
 import { drawDial } from './dial'
 import { colonWidth, drawDigital } from './digital'
 import { activeArt, handAngle, initialTime, isData, isHand, isWidget, type Layer, type Pair, type Profile, type Rect } from './model'
@@ -74,8 +76,9 @@ export function sprite(layer: Layer): HTMLCanvasElement {
     context.fillStyle = layer.transform.tint
     context.fillRect(0, 0, canvas.width, canvas.height)
   }
-  sprites.set(layer, canvas)
-  return canvas
+  const result = addEffects(canvas, layer.transform)
+  sprites.set(layer, result)
+  return result
 }
 
 function placeLayer(context: CanvasRenderingContext2D, layer: Layer, time: string, [x, y]: Pair) {
@@ -251,7 +254,7 @@ export function render(
       context.setLineDash([4 * unit, 4 * unit])
       const digital = selected.digital
       const areas = digital ? [[digital.x, digital.y, digital.x + 4 * digital.width + colonWidth, digital.y + digital.height]]
-        : profile.complications.panels
+        : layout(selected.data!, profile.complications).panels
       for (const [left, top, right, bottom] of areas) {
         context.strokeRect(left, top, right - left, bottom - top)
       }

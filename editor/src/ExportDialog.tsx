@@ -1,5 +1,7 @@
 import { ArrowDownToLine, X } from 'lucide-react'
 import { useState, type FormEvent, type RefObject } from 'react'
+import { positions } from './modules'
+import { clippedEffect } from './effects'
 import { sprite } from './canvas'
 import { renderComplicationGlyphs, renderDataPanelsCanvas } from './data'
 import { digitalGlyphs } from './digital'
@@ -18,12 +20,16 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
   const [customTitle, setCustomTitle] = useState<string | null>(null)
   const title = customTitle ?? defaultTitle
   const [customId, setCustomId] = useState<string | null>(null)
+  const [experimentalStress, setStress] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const faceId = customId ?? faceIdForTitle(title)
   const dataLayer = layers.find(layer => isData(layer.id))
   const clock = layers.find(layer => layer.digital)
-  const complications = Boolean(dataLayer?.visible && dataLayer.data)
+  const modules = dataLayer?.visible && dataLayer.data ? positions(dataLayer.data, profile.complications).filter(m => m.visible) : []
+  const enabled = profile.complications.modules.filter(s => modules.some(m => m.id === s.id))
+  const complications = modules.length > 0
+  const needsStress = effectiveMode !== 'png' && modules.some(m => m.id === 'stress')
   const wantsWide = layers.some(layer => profile.geometries.standard[layer.id]?.some((value, index) => layer.size[index] > value))
   const selected = geometry ?? (wantsWide ? 'wide' : 'standard')
   const sizes = profile.geometries[selected]
@@ -36,6 +42,12 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
     setExporting(true)
     setError('')
     try {
+      if (effectiveMode !== 'png') {
+        const cut = layers.find(l => l.visible && customSize(l.id) && clippedEffect(sprite(l)))
+        if (cut) throw new Error(cut.label + ' recorta el efecto. Reduce el aura o aumenta el área del recurso.')
+        const unsupported = enabled.find(m => m.previewOnly)
+        if (unsupported) throw new Error(unsupported.title + ' solo admite vista previa. ' + unsupported.previewOnly + '.')
+      }
       const cleanTitle = title.trim()
       const slug = slugForTitle(cleanTitle)
       const png = (canvas: HTMLCanvasElement) => canvas.toDataURL('image/png').split(',')[1]
@@ -82,6 +94,8 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
       }
       if (complications && dataLayer?.data) {
         body.complications = true
+        if (needsStress) body.experimentalStress = experimentalStress
+        body.dataModules = modules.map(({ id, x, y }) => ({ id, x, y }))
         body.dataAboveHands = dataLayer.data.aboveHands
         body.dataPanels = renderDataPanelsCanvas(dataLayer, profile.complications).toDataURL('image/png').split(',')[1]
         body.glyphs = renderComplicationGlyphs(dataLayer, profile.complications)
@@ -111,7 +125,7 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
     }
   }
 
-  return <dialog ref={dialog} className="export-dialog" onClose={() => { setError(''); setGeometry(undefined); setCustomTitle(null); setCustomId(null) }}
+  return <dialog ref={dialog} className="export-dialog" onClose={() => { setError(''); setStress(false); setGeometry(undefined); setCustomTitle(null); setCustomId(null) }}
     onCancel={event => { if (exporting) event.preventDefault() }} aria-labelledby="export-title">
     <form onSubmit={save}>
       <div className="dialog-heading"><h2 id="export-title">Exportar esfera</h2>
@@ -158,8 +172,12 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
                 : 'El FPRJ comprueba que todo el arte cabe en este perfil. Las marcas, números y letras se integran al fondo.'}
           </p>
           {complications && dataLayer?.data && (
-            <p className="export-advice">Indicadores incluidos: fecha, día, pasos y kcal{!clock && (dataLayer.data.aboveHands ? ' (sobre las agujas)' : ' (bajo las agujas)')}.</p>
+            <p className="export-advice">Indicadores incluidos: {enabled.map(m => m.title).join(', ')}{!clock && (dataLayer.data.aboveHands ? ' (sobre las agujas)' : ' (bajo las agujas)')}.</p>
           )}
+          {needsStress && <label className="checkbox-field">
+            <input type="checkbox" required checked={experimentalStress} onChange={e => setStress(e.target.checked)} />
+            <span>Exportar estrés solo para ensayos. El perfil indica formato 102. Compatibilidad física sin verificar.</span>
+          </label>}
           <div className="export-fields">
             <label>Nombre sin tildes<input name="title" value={title} required maxLength={23} pattern="[ -~]{1,23}"
               onChange={event => { setCustomTitle(event.currentTarget.value); setCustomId(null) }} /></label>

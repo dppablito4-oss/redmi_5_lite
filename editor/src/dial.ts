@@ -1,10 +1,20 @@
 import { numberAppearance, numberLabel } from './numbering'
 import { activeArt, layerKind, indexCount, isHourIndex, type DialShape, type Layer, type MarkShape, type Pair } from './model'
 
-function point(angle: number, shape: DialShape, radiusX: number, radiusY: number): Pair {
+export function point(angle: number, shape: DialShape, radiusX: number, radiusY: number, inset = 18): Pair {
   const theta = angle * Math.PI / 180
   const x = Math.sin(theta)
   const y = -Math.cos(theta)
+  if (shape === 'roundedRect') {
+    // Offset of the 3652 screen. Corner centers stay fixed at (±95, ±141).
+    const r = 110 - inset
+    let distance = Math.min((205 - inset) / Math.abs(x), (251 - inset) / Math.abs(y))
+    if (Math.abs(x * distance) > 95 && Math.abs(y * distance) > 141) {
+      const q = 95 * Math.abs(x) + 141 * Math.abs(y)
+      distance = q + Math.sqrt(Math.max(0, q * q - 95 ** 2 - 141 ** 2 + r * r))
+    }
+    return [x * distance, y * distance]
+  }
   const exponent = shape === 'square' ? 4 : 2
   const ry = shape === 'circle' ? radiusX : radiusY
   const distance = (Math.abs(x / radiusX) ** exponent + Math.abs(y / ry) ** exponent) ** (-1 / exponent)
@@ -93,7 +103,7 @@ export function drawDial(context: CanvasRenderingContext2D, layer: Layer) {
     if (layerKind(layer.id) === 'ticks' && (mark?.hidden ||
         (indexes?.show === 'hours' && !major) || (indexes?.show === 'minutes' && major))) continue
     const angle = dial.angle + (mark?.angle ?? dial.angles[index] ?? index * 360 / count)
-    const [x, y] = point(angle, dial.shape, dial.radiusX, dial.radiusY)
+    const [x, y] = point(angle, dial.shape, dial.radiusX, dial.radiusY, dial.insetPx)
     context.save()
     context.translate(x, y)
     if (layerKind(layer.id) === 'ticks') {

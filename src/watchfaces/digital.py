@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 from PIL import Image, ImageChops
 
 from .assets import CANVAS, THUMBNAIL, read_png
-from .complications import LISTS, has_complications, render_data, write_widgets
+from .complications import Selection, layout_for, selection_from_xml, render_data, write_widgets
 from .preview import PREVIEW_TIMES
 from .project import DEVICE_TYPE, shape
 
@@ -47,7 +47,7 @@ def is_digital_project(root: ET.Element) -> bool:
     return root.find("Screen/Widget[@Name='DigitalHours']") is not None
 
 
-def digital_xml(face_id: str, title: str, geometry: DigitalGeometry, complications: bool) -> ET.Element:
+def digital_xml(face_id: str, title: str, geometry: DigitalGeometry, complications: Selection) -> ET.Element:
     if not isinstance(face_id, str) or len(face_id) != 9 or not face_id.isascii() or not face_id.isdecimal():
         raise ValueError("El ID de este proyecto debe tener nueve dígitos ASCII.")
     if not isinstance(title, str) or not 1 <= len(title) <= 23 or not title.isascii() or not title.isprintable():
@@ -64,11 +64,11 @@ def digital_xml(face_id: str, title: str, geometry: DigitalGeometry, complicatio
     ET.SubElement(screen, "Widget", shape("30", "DigitalColon", (x + 2 * width, y), (COLON_WIDTH, height)),
                   Bitmap="colon.png")
     if complications:
-        write_widgets(screen)
+        write_widgets(screen, complications)
     return root
 
 
-def render_digital(images: Path, geometry: DigitalGeometry, at: time, complications: bool) -> Image.Image:
+def render_digital(images: Path, geometry: DigitalGeometry, at: time, complications: Selection) -> Image.Image:
     image = read_png(images / "background.png")
     for number, left, digit_names in zip((at.hour, at.minute), (geometry.x, geometry.minute_x),
                                         CLOCK_DIGITS, strict=True):
@@ -76,7 +76,7 @@ def render_digital(images: Path, geometry: DigitalGeometry, at: time, complicati
             image.alpha_composite(read_png(images / digit_names[int(digit)]), (left + i * geometry.width, geometry.y))
     image.alpha_composite(read_png(images / "colon.png"), (geometry.x + 2 * geometry.width, geometry.y))
     if complications:
-        render_data(image, images)
+        render_data(image, images, complications)
     return image
 
 
@@ -85,7 +85,7 @@ def digital_thumbnail(frame: Image.Image, colors: int = THUMBNAIL_COLORS) -> Ima
 
 
 def write_digital_project(directory: Path, face_id: str, title: str, geometry: DigitalGeometry,
-                          complications: bool = False) -> Path:
+                          complications: Selection = False) -> Path:
     root = digital_xml(face_id, title, geometry, complications)
     images = directory / "images"
     previews = directory / "previews"
@@ -109,7 +109,7 @@ def validate_digital_project(path: Path, root: ET.Element, *, previews: bool = F
     except (KeyError, ValueError) as error:
         raise ValueError("Geometría de hora digital inválida.") from error
     title, face_id = root.find("Screen").get("Title"), root.get("Id", "")
-    complications = has_complications(root)
+    complications = selection_from_xml(root)
     expected = digital_xml(face_id, title, geometry, complications)
     if [(el.tag, el.attrib, len(el)) for el in root.iter()] != [
             (el.tag, el.attrib, len(el)) for el in expected.iter()]:
@@ -117,7 +117,7 @@ def validate_digital_project(path: Path, root: ET.Element, *, previews: bool = F
     images = path.parent / "images"
     glyphs = geometry.glyph_sizes()
     if complications:
-        glyphs.update((name, size) for size, names in LISTS for name in names)
+        glyphs.update((name, size) for size, names in layout_for(complications).lists for name in names)
     for name, size in glyphs.items():
         image = read_png(images / name)
         alpha = image.getchannel("A").getextrema()

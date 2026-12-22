@@ -1,3 +1,4 @@
+import { ModuleControls } from './ModuleControls'
 import { VisualControls } from './VisualControls'
 import { ImagePlus, Trash2, Type } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -69,13 +70,14 @@ function DialControls({ layer, onDial, fonts, onFont, onImport, onChoose, workin
       </select></label>}
       {(!isLetter || dial.letters === 'ring') ? <>
         <label className="wide-field"><span>Forma del recorrido</span><select name="dial-shape" value={dial.shape}
-          onChange={event => onDial({ shape: event.currentTarget.value as DialStyle['shape'] })}>
-          <option value="circle">Circular</option><option value="ellipse">Ovalada</option><option value="square">Cuadrada suave</option>
+          onChange={event => onDial({ shape: event.currentTarget.value as DialStyle['shape'], insetPx: dial.insetPx ?? (isTick ? 18 : 49) })}>
+          <option value="circle">Circular</option><option value="ellipse">Ovalada</option><option value="square">Cuadrada suave</option><option value="roundedRect">Borde del 5 Lite</option>
         </select></label>
         <div className="field-grid">
-          <NumberField label={dial.shape === 'circle' ? 'Radio' : 'Radio horizontal'} value={dial.radiusX}
-            min={10} max={251} onChange={radiusX => onDial({ radiusX })} />
-          {dial.shape !== 'circle' && <NumberField label="Radio vertical" value={dial.radiusY}
+          {dial.shape === 'roundedRect' ? <NumberField label="Margen" value={dial.insetPx ?? 18}
+            min={8} max={109} onChange={insetPx => onDial({ insetPx })} /> : <NumberField label={dial.shape === 'circle' ? 'Radio' : 'Radio horizontal'} value={dial.radiusX}
+            min={10} max={251} onChange={radiusX => onDial({ radiusX })} />}
+          {dial.shape !== 'roundedRect' && dial.shape !== 'circle' && <NumberField label="Radio vertical" value={dial.radiusY}
             min={10} max={251} onChange={radiusY => onDial({ radiusY })} />}
           <NumberField label="Ángulo inicial" unit="°" value={dial.angle} min={-360} max={360}
             onChange={angle => onDial({ angle })} />
@@ -112,11 +114,12 @@ function slots(layer: Layer): [string, string][] {
 export type InspectorTab = 'art' | 'transform' | 'dial'
 
 export function Inspector({ tab, setTab, layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
-  onData, onDigital, digitalFace, onToggleVisible, onImport, onChoose, onRemove, fonts, onFont }: {
+  moduleFocus, onModuleFocus, onData, onDigital, digitalFace, onToggleVisible, onImport, onChoose, onRemove, fonts, onFont }: {
   tab: InspectorTab; setTab: (tab: InspectorTab) => void
   layer: Layer; profile: Profile; working: boolean; tool: EditTool; setTool: (tool: EditTool) => void
   onEdit: (update: Partial<Transform>) => void; onSize: (size: Pair) => void; onReset: () => void
   onDial: (update: Partial<DialStyle>) => void; onData: (update: Partial<DataStyle>) => void
+  moduleFocus?: string; onModuleFocus: (id: string) => void
   digitalFace: boolean
   onDigital: (update: Partial<DigitalStyle>) => void
   onToggleVisible: () => void; onImport: (slot: string, files: File[]) => void
@@ -183,21 +186,22 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
     const data = layer.data
     return <aside className="inspector panel" aria-label="Propiedades de capa">
       <div className="panel-heading inspector-heading">
-        <div><h2>{layer.label}</h2><p>Fecha · Pasos · Kcal</p></div>
+        <div><h2>{layer.label}</h2><p>Redmi Watch 5 Lite</p></div>
       </div>
       <div className="inspector-body">
         <section className="property-section">
           <h3>Indicadores</h3>
           <label className="checkbox-field">
             <input name="data-enabled" type="checkbox" checked={layer.visible} onChange={onToggleVisible} />
-            <span>Activar fecha, día, pasos y calorías</span>
+            <span>Mostrar capa de datos</span>
           </label>
+          <ModuleControls key={moduleFocus} focus={moduleFocus} setId={onModuleFocus} data={data} spec={profile.complications} edit={onData} />
           {!digitalFace && <label className="checkbox-field">
             <input name="data-above-hands" type="checkbox" checked={data.aboveHands}
               onChange={event => onData({ aboveHands: event.currentTarget.checked })} />
             <span>Mostrar valores sobre las agujas</span>
           </label>}
-          <p className="property-note">La vista previa usa valores de ejemplo. La fecha y el día van arriba, los pasos y las calorías abajo.</p>
+          <p className="property-note">Datos simulados. Arrastra cada recuadro en el lienzo. Los indicadores nuevos requieren prueba física.</p>
         </section>
         <section className="property-section">
           <h3>Tipografía</h3>

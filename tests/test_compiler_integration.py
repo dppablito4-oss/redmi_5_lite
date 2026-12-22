@@ -3,6 +3,7 @@
 import base64
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
 import struct
 
@@ -11,7 +12,7 @@ from PIL import Image, ImageDraw
 
 from watchfaces.assets import CANVAS, WIDE_CAP_SIZE, WIDE_HANDS
 from watchfaces.binary import load_toolkit
-from watchfaces.complications import DIGIT_SIZE, DIGITS, WEEKDAY_SIZE, WEEKDAYS
+from watchfaces.complications import MODULES, DIGIT_SIZE, DIGITS, WEEKDAY_SIZE, WEEKDAYS
 from watchfaces.digital import DigitalGeometry
 from watchfaces.editor import CompilerConfig, export_artifact, png_bytes
 from watchfaces.editor_assets import example_images
@@ -19,15 +20,18 @@ from watchfaces.native import PALETTE_STRIPS, build_native, verify_digital, veri
 
 COMPILER_DIR = Path("external/easyface-4.51")
 TOOLKIT_DIR = Path("external/xiaomi-watchface-toolkit")
+WINE = Path(os.environ["WATCHFACES_WINE"]) if os.getenv("WATCHFACES_WINE") else None
+LAUNCHER = Path(os.environ["WATCHFACES_LAUNCHER"]) if os.getenv("WATCHFACES_LAUNCHER") else None
 TOOLS_AVAILABLE = (
-    (COMPILER_DIR / "Compiler.exe").is_file()
+    (os.name == "nt" or (WINE is not None and LAUNCHER is not None))
+    and (COMPILER_DIR / "Compiler.exe").is_file()
     and (COMPILER_DIR / "DeviceInfo.db").is_file()
     and (TOOLKIT_DIR / "xiaomi_bin_fixer.py").is_file()
 )
 
 pytestmark = pytest.mark.skipif(
     not TOOLS_AVAILABLE,
-    reason="EasyFace 4.51 Compiler.exe o xiaomi_bin_fixer.py no están instalados localmente.",
+    reason="Se necesitan EasyFace 4.51, toolkit y, en Linux, WATCHFACES_WINE y WATCHFACES_LAUNCHER.",
 )
 
 
@@ -67,7 +71,7 @@ def test_real_compiler_standard_native_analog_auto_thumb(tmp_path):
     toolkit = load_toolkit(TOOLKIT_DIR)
     out = tmp_path / "std"
     bin_path = build_native(
-        COMPILER_DIR, TOOLKIT_DIR, out, "746990001", title="SmokeAuto", thumbnail_colors=None
+        COMPILER_DIR, TOOLKIT_DIR, out, "746990001", WINE, LAUNCHER, title="SmokeAuto", thumbnail_colors=None
     )
     data = bin_path.read_bytes()
     assert len(data) <= toolkit.MAX_WATCHFACE_BIN_BYTES
@@ -84,6 +88,7 @@ def test_real_compiler_editor_analog_edge_cases(tmp_path):
     compiler = CompilerConfig(
         compiler_dir=COMPILER_DIR,
         toolkit_dir=TOOLKIT_DIR,
+        wine=WINE, wine_launcher=LAUNCHER,
         builds_dir=tmp_path / "builds",
     )
 
@@ -140,6 +145,7 @@ def test_real_compiler_editor_digital(tmp_path, with_data):
     compiler = CompilerConfig(
         compiler_dir=COMPILER_DIR,
         toolkit_dir=TOOLKIT_DIR,
+        wine=WINE, wine_launcher=LAUNCHER,
         builds_dir=tmp_path / "builds",
     )
     clock = DigitalGeometry(65, 190, 64, 110)
@@ -170,3 +176,26 @@ def test_real_compiler_editor_digital(tmp_path, with_data):
     build_dir = next(compiler.builds_dir.iterdir()) / "build"
     bin_path = build_dir / "digital.bin"
     verify_digital(bin_path, build_dir / "project" / "digital.fprj", toolkit)
+
+
+@pytest.mark.parametrize("keys", [("steps",), ("stress",), tuple(m.id for m in MODULES if not m.preview_only)])
+def test_real_module_layout(tmp_path, keys):
+    compiler = CompilerConfig(COMPILER_DIR, TOOLKIT_DIR, tmp_path, WINE, LAUNCHER)
+    chosen = [m for m in MODULES if m.id in keys]
+    modules = [dict(id=m.id, x=m.panel[0], y=m.panel[1]) for m in chosen]
+    if keys == ("steps",):
+        modules[0].update(x=128, y=319)
+    data, _, headers = export_artifact({
+        "mode": "bin", "faceId": "746990112", "title": "Test3652",
+        "layers": {key: _encoded(image) for key, image in example_images().items()},
+        "complications": True, "dataModules": modules, "experimentalStress": True,
+        "glyphs": _sample_glyphs(), "dataAboveHands": len(chosen) > 1,
+    }, compiler)
+    assert headers["X-Watchface-Status"] == "VALIDATION_OK"
+    build = next(tmp_path.iterdir()) / "build"
+    report = json.loads((build / "validation.json").read_text())
+    assert not report["device_tested"]
+    assert report["complication_sources"] == [
+        n.source for m in chosen for n in m.numbers
+    ] + (["2012"] if "date" in keys else [])
+    verify_native(data, build / "project" / "analog-smoke.fprj", "746990112", load_toolkit(TOOLKIT_DIR))
