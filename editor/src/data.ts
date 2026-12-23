@@ -28,6 +28,7 @@ function renderGlyphCanvas(
   font: string,
   color: string,
   effects?: Pick<ResolvedModuleStyle, 'strokePx' | 'halo' | 'effectColor'>,
+  artwork?: HTMLImageElement,
 ): HTMLCanvasElement {
   let canvas = document.createElement('canvas')
   canvas.width = width
@@ -38,7 +39,14 @@ function renderGlyphCanvas(
   context.textAlign = 'center'
   context.textBaseline = 'middle'
   context.fillStyle = color
-  context.fillText(text, width / 2, height / 2 + 1, Math.max(1, width - 2))
+  if (artwork) {
+    const scale = Math.min((width - 2) / artwork.width, (height - 2) / artwork.height)
+    const w = artwork.width * scale
+    const h = artwork.height * scale
+    context.drawImage(artwork, (width - w) / 2, (height - h) / 2, w, h)
+  } else {
+    context.fillText(text, width / 2, height / 2 + 1, Math.max(1, width - 2))
+  }
 
   if (effects && (effects.strokePx || effects.halo)) {
     const transform: Transform = {
@@ -67,6 +75,11 @@ function renderGlyphCanvas(
   return canvas
 }
 
+function renderDigit(layer: Layer, size: Pair, digit: number, style: ResolvedModuleStyle) {
+  const art = style.digitSet ? activeArt(layer, `digit-${style.digitSet}-${digit}`) : undefined
+  return renderGlyphCanvas(size, String(digit), style.fontSize, style.font, style.valueColor, style, art?.image)
+}
+
 export function renderDataPanelsCanvas(layer: Layer, spec: ComplicationsSpec): HTMLCanvasElement {
   const cached = panelsCache.get(layer)
   if (cached) return cached
@@ -78,7 +91,8 @@ export function renderDataPanelsCanvas(layer: Layer, spec: ComplicationsSpec): H
     const context = canvas.getContext('2d')!
     context.imageSmoothingQuality = 'high'
     const { entries } = layout(data, spec)
-    for (const { item, panel: [left, top, right, bottom], label, style } of entries) {
+    for (const { item, spec: template, panel: [left, top, right, bottom], label, style,
+      dateSeparators, valueRowAnchor, digitSize } of entries) {
       if (style.showPanels) {
         const panelImg = activeArt(layer, 'panel-' + item.id)?.image ?? activeArt(layer, 'panel-default')?.image
         if (panelImg) {
@@ -127,7 +141,30 @@ export function renderDataPanelsCanvas(layer: Layer, spec: ComplicationsSpec): H
       context.textAlign = 'center'
       context.textBaseline = 'middle'
       context.fillStyle = style.labelColor
-      if (iconImg) {
+      if (valueRowAnchor) {
+        const [x, y] = valueRowAnchor
+        const halfWidth = template.numbers[0].count * digitSize[0] / 2
+        if (iconImg) {
+          const scale = Math.min(style.iconSize, 20) / Math.max(iconImg.width, iconImg.height)
+          const iw = iconImg.width * scale
+          const ih = iconImg.height * scale
+          context.drawImage(iconImg, x - halfWidth - iw - 3 + style.iconDx, y - ih / 2 + style.iconDy, iw, ih)
+        }
+        if (style.unit) {
+          const unitX = x + halfWidth + 3
+          context.textAlign = 'left'
+          context.fillText(style.unit, unitX, y, Math.max(1, right - unitX - 2))
+        }
+      } else if (dateSeparators) {
+        for (const [x, y] of dateSeparators) context.fillText(text, x, y, 9)
+        if (iconImg) {
+          const scale = style.iconSize / Math.max(iconImg.width, iconImg.height)
+          const iw = iconImg.width * scale
+          const ih = iconImg.height * scale
+          const x = style.iconPosition === 'right' ? right + 4 : left - iw - 4
+          context.drawImage(iconImg, x + style.iconDx, (top + bottom - ih) / 2 + style.iconDy, iw, ih)
+        }
+      } else if (iconImg) {
         const natW = iconImg.naturalWidth || iconImg.width
         const natH = iconImg.naturalHeight || iconImg.height
         const scale = Math.min(style.iconSize / natW, style.iconSize / natH)
@@ -186,9 +223,7 @@ export function renderDataValuesCanvas(
     const digitsFor = (listKey: string, size: Pair, style: ResolvedModuleStyle) => {
       const existing = digitSets.get(listKey)
       if (existing) return existing
-      const set = Array.from({ length: 10 }, (_, digit) =>
-        renderGlyphCanvas(size, String(digit), style.fontSize, style.font, style.valueColor, style),
-      )
+      const set = Array.from({ length: 10 }, (_, digit) => renderDigit(layer, size, digit, style))
       digitSets.set(listKey, set)
       return set
     }
@@ -237,9 +272,7 @@ export function renderComplicationGlyphs(layer: Layer, spec: ComplicationsSpec):
     const prefix = plan.key ? plan.key + '-' : ''
     if (plan.kind === 'digit') {
       for (let digit = 0; digit < 10; digit++) {
-        const canvas = renderGlyphCanvas(
-          plan.size, String(digit), plan.style.fontSize, plan.style.font, plan.style.valueColor, plan.style,
-        )
+        const canvas = renderDigit(layer, plan.size, digit, plan.style)
         glyphs[prefix + 'data-' + digit + '.png'] = canvas.toDataURL('image/png').split(',')[1]
       }
     } else {

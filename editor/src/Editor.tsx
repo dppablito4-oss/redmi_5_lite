@@ -20,6 +20,7 @@ import { activeArt, asciiTitle, checkedResponse, createBlankLayers, customSize, 
 import { progressPreviewSprite, type ProgressStyle } from './progress'
 import { isPack, unpack } from './assetPack'
 import { hourImageSlot } from './numbering'
+import { positions } from './modules'
 import { bytesToBase64, formatProjectSize, parseProject, projectBlob, rememberProjectImage } from './projectFile'
 import { appendTabState, applyDialUpdate, closeTabState, nextTabName, pushLayerHistory, redoTab,
   reloadTabState, removeVariantFromLayer, reorderDecorativeLayers, selectVariant, undoTab, uniqueTabName,
@@ -362,11 +363,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     changeLayer(id, layer => applyDialUpdate(layer, update), key, tabId)
   }
 
-  function editProgress(next: ProgressStyle, enableLayer = false) {
+  function editProgress(next: ProgressStyle, enableLayer = false, texture?: { slot: string; artId: string }) {
     const tabId = activeTabIdRef.current
     setNotice(prev => prev.error ? prev : { text: '', error: false })
-    const key = 'progress:' + tabId
-    changeLayer('progress', layer => ({ ...layer, visible: layer.visible || enableLayer, progress: next }), key, tabId)
+    changeLayer('progress', layer => {
+      const updated = { ...layer, visible: layer.visible || enableLayer, progress: next }
+      return texture ? selectVariant(updated, texture.slot, texture.artId, profile) : updated
+    }, enableLayer ? undefined : 'progress:' + tabId, tabId)
   }
 
   function createAod() {
@@ -621,7 +624,12 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       if (files.length !== 1) return setNotice({ text: 'Abre un solo ZIP a la vez.', error: true })
       return openProject(files[0])
     }
-    const widgetArtSlot = (isData(active.id) && (slot.startsWith('icon-') || slot.startsWith('panel-')))
+    const digitSet = isData(active.id) && slot.startsWith('digit-set:') ? slot.slice('digit-set:'.length) : ''
+    if (digitSet && (files.length !== 10 || new Set(files.map(file => file.name.toLowerCase())).size !== 10 ||
+        files.some(file => !/^[0-9]\.png$/i.test(file.name)))) {
+      return setNotice({ text: 'Selecciona los diez PNG, con nombres de 0.png a 9.png.', error: true })
+    }
+    const widgetArtSlot = (isData(active.id) && (digitSet || slot.startsWith('icon-') || slot.startsWith('panel-')))
       || (isProgress(active.id) && slot.startsWith('progress-'))
     if (active.locked || busy.current || !files.length || (isWidget(active.id) && !widgetArtSlot)) return
     const target = active
@@ -639,7 +647,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       for (const [destination, images] of additions) {
         const current = library(next, destination)
         next = selectVariant({ ...next, libraries: { ...next.libraries,
-          [destination]: { ...current, entries: [...current.entries, ...images] } } },
+          [destination]: { ...current, entries: digitSet ? images : [...current.entries, ...images] } } },
         destination, images[0].id, profile)
       }
       if ((slot === 'number-set' || slot.startsWith('hour-')) && next.dial) {
@@ -651,6 +659,11 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         }
         next = { ...next, dial: { ...next.dial, numbering: { ...numbering, hours } } }
       }
+      if (digitSet && next.data && additions.size === 10) {
+        const modules = positions(next.data, profile.complications).map(item => item.id === digitSet
+          ? { ...item, style: { ...item.style, imageDigits: true } } : item)
+        next = { ...next, data: { ...next.data, modules } }
+      }
       return next
     }
 
@@ -658,7 +671,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       for (const file of files) {
         let url: string | undefined
         try {
-          const destination = slot === 'number-set' ? hourImageSlot(file.name) : slot
+          const destination = digitSet ? `digit-${digitSet}-${file.name[0]}` : slot === 'number-set' ? hourImageSlot(file.name) : slot
           if (!destination) throw new Error('Usa un nombre del 1 al 12, por ejemplo 04.png.')
           if (slot === 'number-set' && imported.has(destination)) throw new Error('Ya hay una imagen para esta hora.')
           if (file.size > profile.maxUpload) throw new Error('La imagen supera los ' + formatProjectSize(profile.maxUpload) + '.')
@@ -668,6 +681,15 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
           const png = await response.blob()
           url = URL.createObjectURL(png)
           const image = await decodeImage(url)
+          if (digitSet) {
+            const sample = document.createElement('canvas')
+            sample.width = 36; sample.height = 48
+            const context = sample.getContext('2d')!
+            context.drawImage(image, 0, 0, 36, 48)
+            if (!context.getImageData(0, 0, 36, 48).data.some((alpha, index) => index % 4 === 3 && alpha > 0)) {
+              throw new Error('La cifra no contiene píxeles visibles.')
+            }
+          }
           rememberProjectImage(image, await png.arrayBuffer())
           const art = { id: 'asset-' + crypto.randomUUID(), name: file.name, image }
           const candidate = new Map(imported)
@@ -680,6 +702,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
           errors.push(file.name + ': ' + (reason instanceof Error ? reason.message : 'No se pudo abrir la imagen.'))
         }
       }
+      if (digitSet && errors.length) throw new Error(errors.join(' '))
       if (count) {
         checkLayerBudget(tabId, target.id, layer => withImages(layer, imported))
         changeLayer(target.id, layer => withImages(layer, imported), undefined, tabId)
@@ -1146,6 +1169,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         progressFocus={activePart?.kind === 'progress' ? activePart.id : undefined}
         onProgressFocus={id => { if (id) selectLayerPart('progress', { kind: 'progress', id }); else select('progress') }}
         hour={activePart?.kind === 'hour' ? activePart.hour : undefined}
+        onHourFocus={hour => selectLayerPart(active.id, { kind: 'hour', hour })}
         markGroup={activePart?.kind === 'marks' ? activePart.group : undefined} markIndex={markIndex}
         onMarkIndex={index => {
           if (activePart?.kind === 'marks') setPartSelection({ tab: activeTab.id, layer: selected, part: { ...activePart, index } })

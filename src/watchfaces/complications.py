@@ -233,7 +233,7 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
     if not isinstance(items, list) or len(items) > len(MODULES):
         raise ValueError("Lista de indicadores inválida.")
     parsed: dict[str, dict] = {}
-    allowed_keys = {"id", "x", "y", "digitSize", "weekdaySize", "listKey", "aboveHands"}
+    allowed_keys = {"id", "x", "y", "digitSize", "weekdaySize", "listKey", "aboveHands", "dateParts"}
     for item in items:
         if (not isinstance(item, dict) or not {"id", "x", "y"}.issubset(item)
                 or set(item) - allowed_keys
@@ -257,6 +257,15 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
         x, y = item["x"], item["y"]
         if not _in_screen_rect((x, y, x + right - left, y + bottom - top)):
             raise ValueError(f"{m.title} sale del borde del reloj.")
+        date_parts = item.get("dateParts")
+        if "dateParts" in item and (
+            m.id != "date" or not isinstance(date_parts, dict)
+            or not {"day", "month"}.issubset(date_parts)
+            or set(date_parts) - {"day", "month", "year", "weekday"}
+            or any(not isinstance(point, list) or len(point) != 2 or any(type(n) is not int for n in point)
+                   for point in date_parts.values())
+        ):
+            raise ValueError("Formato de fecha inválido.")
         parsed[m.id] = {
             "dx": x - left,
             "dy": y - top,
@@ -264,23 +273,31 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
             "weekday_size": weekday_size,
             "prefix": prefix,
             "above_hands": above_hands,
+            "date_parts": date_parts,
         }
     if "date" in parsed and any(key in parsed for key in SPLIT_DATE_IDS):
         raise ValueError("No combines Fecha y día con los indicadores separados de día, mes o día semanal.")
+    date_meta = parsed.get("date")
+    formatted_year = date_meta if date_meta and "year" in (date_meta["date_parts"] or {}) else None
+    if "year" in parsed and formatted_year:
+        raise ValueError("El año ya está incluido en el formato de fecha.")
 
     numbers: list[Number] = []
     weekday_slot: WeekdaySlot | None = None
     for m in MODULES:
-        if m.id not in parsed:
+        meta = parsed.get(m.id, formatted_year if m.id == "year" else None)
+        if meta is None:
             continue
-        meta = parsed[m.id]
         dx, dy = meta["dx"], meta["dy"]
         d_size: tuple[int, int] = meta["digit_size"]
         w_size: tuple[int, int] = meta["weekday_size"]
         prefix: str = meta["prefix"]
         above_hands: bool | None = meta["above_hands"]
+        date_parts = meta["date_parts"]
         for n in m.numbers:
-            if d_size == DIGIT_SIZE:
+            if date_parts:
+                px, py = date_parts[n.name.removeprefix("Data").lower()]
+            elif d_size == DIGIT_SIZE:
                 px, py = n.position[0] + dx, n.position[1] + dy
             else:
                 cx = n.position[0] + n.size[0] // 2 + dx
@@ -296,10 +313,12 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
                 prefix=prefix,
                 above_hands=above_hands,
             ))
-        if m.weekday_offset is not None:
+        if m.weekday_offset is not None and (not date_parts or "weekday" in date_parts):
             base_x = m.panel[0] + m.weekday_offset[0] + dx
             base_y = m.panel[1] + m.weekday_offset[1] + dy
-            if w_size == WEEKDAY_SIZE:
+            if date_parts:
+                wx, wy = date_parts["weekday"]
+            elif w_size == WEEKDAY_SIZE:
                 wx, wy = base_x, base_y
             else:
                 cx = base_x + WEEKDAY_SIZE[0] // 2

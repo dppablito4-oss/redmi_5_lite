@@ -30,8 +30,14 @@ export interface ComplicationNumberSpec {
 }
 
 export type IconPosition = 'top' | 'top-left' | 'left' | 'right'
+export type DateFormat = 'day-month' | 'month-day' | 'day-month-year'
 
 export interface ModuleStyleOverride extends ArtEffects {
+  dateFormat?: DateFormat
+  dateWeekday?: boolean
+  imageDigits?: boolean
+  valueRow?: boolean
+  unit?: string
   font?: string
   fontSize?: number
   label?: string

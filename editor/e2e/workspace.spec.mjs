@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { test as base, expect } from '@playwright/test'
-import { zipSync, strToU8 } from 'fflate'
+import { zipSync, strFromU8, strToU8, unzipSync } from 'fflate'
 import { deflateSync } from 'node:zlib'
 
 function crc32(buf) {
@@ -261,4 +261,130 @@ test('v3.0 watchface_assets.zip imports icons, capsules, progress texture, and A
   await editor.getByRole('button', { name: 'Descargar ZIP' }).click()
   expect((await download).suggestedFilename()).toMatch(/\.zip$/)
   await expect(editor.getByText('PROJECT_OK · FPRJ preparado')).toBeVisible()
+})
+
+test('creates and exports an arc from an unassigned texture', async ({ editor }) => {
+  const hand = makePng(20, 502, 240, 240, 240, 255, true, [140, 260])
+  const zipBytes = zipSync({
+    'background.png': makePng(410, 502, 0, 0, 0, 255),
+    'hour_hand.png': hand,
+    'minute_hand.png': hand,
+    'second_hand.png': makePng(44, 502, 255, 60, 80, 255, true, [110, 270]),
+    'pivot_cap.png': makePng(20, 20, 220, 180, 100, 255, true),
+    'progreso_heart.png': makePng(24, 24, 255, 0, 23, 255),
+  })
+  await editor.getByLabel('Abrir proyecto o ZIP').setInputFiles({
+    name: 'pending_progress.zip', mimeType: 'application/zip', buffer: Buffer.from(zipBytes),
+  })
+  await expect(editor.getByRole('tab', { selected: true })).toHaveText('pending progress')
+  await editor.getByRole('button', { name: 'Progreso', exact: true }).click()
+  await editor.getByRole('button', { name: 'Crear arco con progreso_heart.png' }).click()
+  await expect(editor.getByLabel('Fuente de datos (3652)')).toHaveValue('0822')
+  await expect(editor.getByRole('button', { name: 'Quitar textura' })).toBeVisible()
+  await expect(editor.getByText('Guardado local')).toBeVisible()
+  await editor.reload()
+  await editor.getByRole('button', { name: 'Progreso', exact: true }).click()
+  await expect(editor.getByText('Texturas sin asignar')).toHaveCount(0)
+  await expect(editor.getByRole('button', { name: 'Arco · Pulso (lpm)' })).toBeVisible()
+
+  await editor.getByRole('button', { name: 'Exportar' }).click()
+  const download = editor.waitForEvent('download')
+  await editor.getByRole('button', { name: 'Descargar ZIP' }).click()
+  const files = unzipSync(await readFile(await (await download).path()))
+  const descriptor = strFromU8(files['analog-smoke.fprj'])
+  expect(descriptor).toMatch(/Shape="42"[^>]+Range_Val_Src="0?822"/)
+  expect(files['images/progress-heart.png']).toBeDefined()
+})
+
+test('dial shortcuts retain independent positions for imported cardinals', async ({ editor }) => {
+  const numeral = makePng(32, 43, 255, 208, 90, 255, true)
+  await editor.getByLabel('Abrir proyecto o ZIP').setInputFiles({
+    name: 'cardinals.zip', mimeType: 'application/zip', buffer: Buffer.from(zipSync({
+      '3_metal.png': numeral, '9_metal.png': numeral,
+    })),
+  })
+  await expect(editor.getByRole('tab', { selected: true })).toHaveText('cardinals')
+  await editor.getByRole('button', { name: 'Números', exact: true }).click()
+  await editor.getByRole('button', { name: 'Ajustar número 3', exact: true }).click()
+  const x = editor.getByRole('spinbutton', { name: 'Desplazamiento X' })
+  await x.fill('23')
+  await x.press('Enter')
+  await editor.getByRole('button', { name: 'Ajustar número 9', exact: true }).click()
+  await x.fill('-23')
+  await x.press('Enter')
+  await expect(editor.getByText('Guardado local')).toBeVisible()
+  await editor.reload()
+  await editor.getByRole('button', { name: 'Números', exact: true }).click()
+  await editor.getByRole('button', { name: 'Ajustar número 3', exact: true }).click()
+  await expect(x).toHaveValue('23')
+  await editor.getByRole('button', { name: 'Ajustar número 9', exact: true }).click()
+  await expect(x).toHaveValue('-23')
+})
+
+test('numeric date formats save and export independent native fields', async ({ editor }) => {
+  await editor.getByRole('button', { name: 'Mostrar datos', exact: true }).click()
+  await editor.getByRole('button', { name: 'Datos · subelementos' }).click()
+  await editor.getByRole('button', { name: 'Fecha y día', exact: true }).click()
+  await editor.getByLabel('Formato de fecha').selectOption('month-day')
+  await expect(editor.getByText('Guardado local')).toBeVisible()
+  await editor.reload()
+  await editor.getByRole('button', { name: 'Datos · subelementos' }).click()
+  await editor.getByRole('button', { name: 'Fecha y día', exact: true }).click()
+  await expect(editor.getByLabel('Formato de fecha')).toHaveValue('month-day')
+  for (const [format, fields, weekday] of [
+    ['month-day', ['Month', 'Day'], false],
+    ['day-month', ['Day', 'Month'], true],
+    ['day-month-year', ['Day', 'Month', 'Year'], false],
+  ]) {
+    await editor.getByLabel('Formato de fecha').selectOption(format)
+    await editor.getByRole('checkbox', { name: 'Mostrar día de la semana' }).setChecked(weekday)
+    await editor.getByRole('button', { name: 'Exportar' }).click()
+    const download = editor.waitForEvent('download')
+    const exported = editor.waitForResponse(response => response.url().endsWith('/api/export'))
+    await editor.getByRole('button', { name: 'Descargar ZIP' }).click()
+    const response = await exported
+    expect(response.ok(), response.ok() ? '' : await response.text()).toBe(true)
+    const files = unzipSync(await readFile(await (await download).path()))
+    const descriptor = strFromU8(files['analog-smoke.fprj'])
+    const order = [...descriptor.matchAll(/Name="Data(Day|Month|Year)" X="(\d+)" Y="(\d+)"/g)]
+      .sort((a, b) => Number(a[2]) - Number(b[2]))
+    expect(order.map(widget => widget[1])).toEqual(fields)
+    expect(new Set(order.map(widget => widget[3])).size).toBe(1)
+    expect(descriptor.includes('Name="DataWeekday"')).toBe(weekday)
+  }
+})
+
+test('digit PNGs and the value row survive reload and native export', async ({ editor }) => {
+  await editor.getByRole('button', { name: 'Mostrar datos', exact: true }).click()
+  await editor.getByRole('button', { name: 'Datos · subelementos' }).click()
+  await editor.getByRole('button', { name: 'Pasos', exact: true }).click()
+  const digit = makePng(11, 21, 235, 32, 113, 255, true)
+  await editor.getByLabel('PNG de 0 a 9').setInputFiles(Array.from({ length: 10 }, (_, index) => ({
+    name: index + '.png', mimeType: 'image/png', buffer: digit,
+  })))
+  await expect(editor.getByLabel('Origen de las cifras')).toHaveValue('images')
+  await editor.getByRole('checkbox', { name: 'Icono, valor y unidad en una fila' }).check()
+  await editor.getByLabel('Unidad fija').fill('pasos')
+  await expect(editor.getByText('Guardado local')).toBeVisible()
+  await editor.reload()
+  await editor.getByRole('button', { name: 'Datos · subelementos' }).click()
+  await editor.getByRole('button', { name: 'Pasos', exact: true }).click()
+  await expect(editor.getByLabel('Origen de las cifras')).toHaveValue('images')
+  await expect(editor.getByLabel('Unidad fija')).toHaveValue('pasos')
+
+  await editor.getByRole('button', { name: 'Exportar' }).click()
+  const download = editor.waitForEvent('download')
+  await editor.getByRole('button', { name: 'Descargar ZIP' }).click()
+  const files = unzipSync(await readFile(await (await download).path()))
+  const descriptor = strFromU8(files['analog-smoke.fprj'])
+  const image = descriptor.match(/Name="DataSteps"[^>]+BitmapList="([^|]+)/)[1]
+  const pixel = await editor.evaluate(async bytes => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }))
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width; canvas.height = image.height
+    const context = canvas.getContext('2d')
+    context.drawImage(image, 0, 0)
+    return Array.from(context.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data)
+  }, [...files['images/' + image]])
+  expect(pixel).toEqual([235, 32, 113, 255])
 })

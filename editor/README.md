@@ -56,6 +56,7 @@ La primera sesión sin proyectos abiertos empieza con **Reactor**. Si ya tienes 
 
 - En **Números → Dial**, elige arábiga, romana, romana relojera con `IIII` o sin números. Usa **Solo 12, 3, 6 y 9** para un dial parcial o cambia el texto de horas concretas para mezclar sistemas.
 - Despliega **Números** y selecciona del 1 al 12 para editar su contenido, imagen, posición y apariencia. **Aplicar apariencia a los 12** copia la tipografía, el color y los efectos del número seleccionado, incluido el contorno y el aura, y conserva el contenido y la posición de cada uno.
+- Los botones del inspector abren directamente una cifra importada. Si el dial usa texto, los botones llevan al 12, 3, 6 y 9. Cada cifra tiene X, Y y tamaño propios.
 - **Importar imágenes del 1 al 12** asigna nombres como `1.png`, `04.png` o `hora-12.png` a sus posiciones. Puedes cargar un conjunto parcial. La importación respeta el límite normal del editor de 2048 px por lado y conserva la proporción y transparencia. En **Recursos** puedes asignar o cambiar una imagen individual.
 - Despliega **Números → Marcas** y selecciona **Marcas de segundos** o **Marcas cada 5 minutos**. Ambos grupos aceptan su propia imagen, tamaño y apariencia. **Ajuste por índice** edita una sola marca dentro del grupo. En **Marcas → Dial**, elige la cantidad total de posiciones y qué grupos se muestran.
 - En **Transformar**, **Opacidad de la capa** se aplica a su PNG. En las manecillas, la cruz del pivote marca el eje nativo; X e Y mueven el arte respecto a ese punto. Para FPRJ o BIN, las manecillas y la tapa deben conservar el 100 % de opacidad. Su opacidad de edición sí se conserva en el ZIP de capas PNG.
@@ -69,6 +70,9 @@ La primera sesión sin proyectos abiertos empieza con **Reactor**. Si ya tienes 
 
 - Abre o arrastra un ZIP con los [nombres de la skill](../skills/watchface-asset-extraction/SKILL.md). La aplicación crea otra pestaña. Admite paquetes parciales y un manifiesto opcional para distribuir módulos.
 - Pulsa **D** o selecciona **Datos** y usa **Añadir indicador**. Despliega **Datos** para ver los indicadores activos. Cada uno tiene su propio panel para ajustar la posición y el estilo o quitarlo. Puedes volver a añadir un indicador y recuperar sus ajustes. Los datos compatibles siguen siendo dinámicos al exportar.
+- En **Fecha y día → Formato de fecha**, elige `DD/MM`, `MM/DD` o `DD/MM/AAAA` en una fila. Puedes mostrar debajo el día de la semana y cambiar el separador. Las copias `.esfera.json` guardan el formato editable.
+- En **Cifras del indicador**, carga diez imágenes llamadas `0.png` a `9.png`. Se aplican como glifos dinámicos de ese indicador. Puedes volver a Tipografía sin perder el juego de imágenes. En la disposición de una fila, la unidad se sitúa junto al ancho reservado para las cifras.
+- **Progreso → Texturas sin asignar** muestra las imágenes de progreso que llegaron sin widget. Usa **+ Arco** o **+ Barra** junto a cada textura y ajusta la fuente de datos y la geometría.
 - **Borde del 5 Lite** adapta el recorrido de las marcas. En **Transformar** puedes regular contorno, aura y color del efecto.
 - Consulta el [catálogo de fuentes, ejemplos y límites](../docs/paquetes-y-modulos-3652.md). Estrés es experimental. Distancia y temperatura se limitan a vista previa y PNG.
 

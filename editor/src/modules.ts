@@ -1,13 +1,22 @@
-import type { ComplicationsSpec, DataStyle, IconPosition, ModulePosition, ModuleSpec, ModuleStyleOverride, Pair, Rect } from './model'
+import type { ComplicationsSpec, DataStyle, DateFormat, IconPosition, ModulePosition, ModuleSpec, ModuleStyleOverride, Pair, Rect } from './model'
 
 export const SPLIT_DATE_IDS = ['day', 'month', 'weekday'] as const
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
 const ICON_POSITIONS: readonly IconPosition[] = ['top', 'top-left', 'left', 'right']
+const DATE_FIELDS = {
+  'day-month': ['day', 'month'],
+  'month-day': ['month', 'day'],
+  'day-month-year': ['day', 'month', 'year'],
+} as const satisfies Record<DateFormat, readonly string[]>
+type DateParts = Partial<Record<'day' | 'month' | 'year' | 'weekday', Pair>>
 
 export interface ResolvedModuleStyle {
   font: string
   fontSize: number
   label?: string
+  digitSet?: string
+  valueRow?: boolean
+  unit?: string
   valueColor: string
   labelColor: string
   showPanels: boolean
@@ -63,6 +72,9 @@ export interface ModuleLayoutEntry {
   weekdaySize: Pair
   listKey: string
   aboveHands: boolean
+  dateParts?: DateParts
+  dateSeparators?: Pair[]
+  valueRowAnchor?: Pair
 }
 
 export function positions(data: DataStyle, spec: ComplicationsSpec): ModulePosition[] {
@@ -76,7 +88,9 @@ export function replaceModule(items: ModulePosition[], next: ModulePosition): Mo
   const isSplitDate = (id: string) => (SPLIT_DATE_IDS as readonly string[]).includes(id)
   return items.map(item => {
     if (item.id === next.id) return next
-    const conflicts = (next.id === 'date' && isSplitDate(item.id)) || (isSplitDate(next.id) && item.id === 'date')
+    const conflicts = (next.id === 'date' && isSplitDate(item.id)) || (isSplitDate(next.id) && item.id === 'date') ||
+      (next.id === 'date' && next.style?.dateFormat === 'day-month-year' && item.id === 'year') ||
+      (next.id === 'year' && item.id === 'date' && item.style?.dateFormat === 'day-month-year')
     return next.visible && conflicts ? { ...item, visible: false } : item
   })
 }
@@ -125,6 +139,9 @@ export function resolvedStyle(data: DataStyle, item: ModulePosition): ResolvedMo
     font: override?.font ?? data.font,
     fontSize: override?.fontSize ?? 18,
     label: override?.label,
+    digitSet: override?.imageDigits ? item.id : undefined,
+    valueRow: override?.valueRow,
+    unit: override?.unit,
     valueColor: override?.valueColor ?? data.valueColor,
     labelColor: override?.labelColor ?? data.labelColor,
     showPanels: override?.showPanels ?? data.showPanels,
@@ -165,9 +182,16 @@ function validStyle(style: ModuleStyleOverride | undefined): boolean {
     'font', 'fontSize', 'label', 'valueColor', 'labelColor', 'showPanels', 'panelFill',
     'panelBorder', 'bevel', 'aboveHands', 'strokePx', 'halo', 'effectColor',
     'iconPosition', 'iconSize', 'iconDx', 'iconDy', 'panelScale', 'panelDx', 'panelDy',
+    'dateFormat', 'dateWeekday',
+    'imageDigits', 'valueRow', 'unit',
   ])
   if (Object.keys(style).some(key => !allowed.has(key))) return false
-  return (style.font === undefined || (typeof style.font === 'string' && style.font.length > 0)) &&
+  return (style.dateFormat === undefined || Object.hasOwn(DATE_FIELDS, style.dateFormat)) &&
+    (style.dateWeekday === undefined || typeof style.dateWeekday === 'boolean') &&
+    (style.imageDigits === undefined || typeof style.imageDigits === 'boolean') &&
+    (style.valueRow === undefined || typeof style.valueRow === 'boolean') &&
+    (style.unit === undefined || (typeof style.unit === 'string' && style.unit.length <= 8)) &&
+    (style.font === undefined || (typeof style.font === 'string' && style.font.length > 0)) &&
     (style.fontSize === undefined || (Number.isInteger(style.fontSize) && style.fontSize >= 12 && style.fontSize <= 32)) &&
     (style.label === undefined || (typeof style.label === 'string' && style.label.length <= 16)) &&
     (style.valueColor === undefined || (typeof style.valueColor === 'string' && HEX_COLOR.test(style.valueColor))) &&
@@ -196,7 +220,7 @@ export function checkModules(items: ModulePosition[], spec: ComplicationsSpec) {
     const template = spec.modules.find(s => s.id === m?.id)
     if (!template || seen.has(m.id) || typeof m.visible !== 'boolean' ||
         !Number.isInteger(m.x) || !Number.isInteger(m.y) || !inside(rectFor(m, template)) ||
-        !validStyle(m.style)) {
+        !validStyle(m.style) || (m.id !== 'date' && (m.style?.dateFormat !== undefined || m.style?.dateWeekday !== undefined))) {
       throw new Error('Indicador inválido, repetido o fuera del reloj.')
     }
     seen.add(m.id)
@@ -205,10 +229,45 @@ export function checkModules(items: ModulePosition[], spec: ComplicationsSpec) {
   if (visible.has('date') && SPLIT_DATE_IDS.some(id => visible.has(id))) {
     throw new Error('No combines Fecha y día con día, mes o día semanal separados.')
   }
+  if (visible.has('year') && items.some(item => item.id === 'date' && item.visible && item.style?.dateFormat === 'day-month-year')) {
+    throw new Error('El año ya está incluido en el formato de fecha.')
+  }
+}
+
+function formattedDate(item: ModulePosition, spec: ComplicationsSpec, panel: Rect, digits: Pair, week: Pair) {
+  const format = item.style?.dateFormat
+  if (item.id !== 'date' || !format) return
+  const fields = DATE_FIELDS[format].map(id => ({ id, number: spec.modules.find(module => module.id === id)!.numbers[0] }))
+  const count = fields.reduce((sum, field) => sum + field.number.count, 0)
+  const [l, t, r, b] = panel
+  const gap = 10
+  const gaps = (fields.length - 1) * gap
+  const digitWidth = Math.min(digits[0], Math.floor((r - l - 8 - gaps) / count))
+  const showWeekday = item.style?.dateWeekday === true
+  const digitHeight = showWeekday ? Math.min(digits[1], 30) : digits[1]
+  const weekdayHeight = Math.min(week[1], 24)
+  const weekdayWidth = Math.min(week[0], r - l - 8)
+  const height = digitHeight + (showWeekday ? weekdayHeight + 4 : 0)
+  const y = t + Math.floor((b - t - height) / 2)
+  let x = l + Math.floor((r - l - gaps - count * digitWidth) / 2)
+  const parts: DateParts = {}
+  const separators: Pair[] = []
+  const numbers = fields.map(({ id, number }, index) => {
+    const position: Pair = [x, y]
+    parts[id] = position
+    x += number.count * digitWidth
+    if (index < fields.length - 1) separators.push([x + gap / 2, y + Math.round(digitHeight / 2)])
+    x += gap
+    return { ...number, position }
+  })
+  if (showWeekday) parts.weekday = [l + Math.floor((r - l - weekdayWidth) / 2), y + digitHeight + 4]
+  return { numbers, digitSize: [digitWidth, digitHeight] as Pair, weekdaySize: [weekdayWidth, weekdayHeight] as Pair,
+    parts, separators }
 }
 
 function styleSignature(kind: 'digit' | 'weekday', size: Pair, style: ResolvedModuleStyle): string {
-  return JSON.stringify([kind, size, style.font, style.fontSize, style.valueColor, style.strokePx, style.halo, style.effectColor])
+  return JSON.stringify([kind, size, style.font, style.fontSize, style.valueColor, style.strokePx, style.halo,
+    style.effectColor, kind === 'digit' && style.digitSet])
 }
 
 export function layout(data: DataStyle, spec: ComplicationsSpec) {
@@ -238,25 +297,35 @@ export function layout(data: DataStyle, spec: ComplicationsSpec) {
     const dy = item.y - template.panel[1]
     const [text, x, y] = template.label
     const style = resolvedStyle(data, item)
-    const { digitSize, weekdaySize } = glyphMetrics(style, spec)
     const panel = rectFor(item, template)
+    const metrics = glyphMetrics(style, spec)
+    const date = formattedDate(item, spec, panel, metrics.digitSize, metrics.weekdaySize)
+    const { weekdaySize } = date ?? metrics
+    const rowNumber = item.id !== 'date' && style.valueRow ? template.numbers[0] : undefined
+    const digitSize: Pair = rowNumber
+      ? [Math.min(metrics.digitSize[0], Math.floor(48 / rowNumber.count)), metrics.digitSize[1]]
+      : (date ?? metrics).digitSize
     const label = { text, x: x + dx, y: y + dy }
     const digitKey = template.numbers.length ? registerPlan('digit', digitSize, style) : ''
-    const hasWeekday = template.weekdayOffset != null || item.id === 'date'
+    const hasWeekday = date ? !!date.parts.weekday : template.weekdayOffset != null || item.id === 'date'
     const weekKey = hasWeekday ? registerPlan('weekday', weekdaySize, style) : ''
     const listKey = digitKey || weekKey
 
     panels.push(panel)
     labels.push(label)
+    const valueRowAnchor: Pair | undefined = rowNumber && [
+      rowNumber.position[0] + dx + Math.floor(rowNumber.count * spec.digitSize[0] / 2),
+      rowNumber.position[1] + dy + Math.floor(spec.digitSize[1] / 2),
+    ]
     entries.push({
       item, spec: template, panel, label, style, digitSize, weekdaySize, listKey,
-      aboveHands: style.aboveHands,
+      aboveHands: style.aboveHands, dateParts: date?.parts, dateSeparators: date?.separators, valueRowAnchor,
     })
 
-    for (const n of template.numbers) {
-      let px = n.position[0] + dx
-      let py = n.position[1] + dy
-      if (digitSize[0] !== spec.digitSize[0] || digitSize[1] !== spec.digitSize[1]) {
+    for (const n of date?.numbers ?? template.numbers) {
+      let px = n.position[0] + (date ? 0 : dx)
+      let py = n.position[1] + (date ? 0 : dy)
+      if (!date && (digitSize[0] !== spec.digitSize[0] || digitSize[1] !== spec.digitSize[1])) {
         const cx = px + Math.floor((n.count * spec.digitSize[0]) / 2)
         const cy = py + Math.floor(spec.digitSize[1] / 2)
         px = cx - Math.floor((n.count * digitSize[0]) / 2)
@@ -286,8 +355,9 @@ export function layout(data: DataStyle, spec: ComplicationsSpec) {
         wy = cy - Math.floor(weekdaySize[1] / 2)
       }
       weekdayPosition = [wx, wy]
+      if (date?.parts.weekday) weekdayPosition = date.parts.weekday
       weekday = {
-        position: [wx, wy],
+        position: weekdayPosition,
         size: weekdaySize,
         listKey: weekKey,
         aboveHands: style.aboveHands,
@@ -310,8 +380,9 @@ export function layout(data: DataStyle, spec: ComplicationsSpec) {
 
 export function moduleExportPayload(data: DataStyle, spec: ComplicationsSpec) {
   const { entries } = layout(data, spec)
-  return entries.map(({ item, digitSize, weekdaySize, listKey, aboveHands, spec: template }) => {
+  return entries.map(({ item, digitSize, weekdaySize, listKey, aboveHands, dateParts, spec: template }) => {
     const payload: Record<string, unknown> = { id: item.id, x: item.x, y: item.y }
+    if (dateParts) payload.dateParts = dateParts
     if (template.numbers.length && (digitSize[0] !== spec.digitSize[0] || digitSize[1] !== spec.digitSize[1])) {
       payload.digitSize = digitSize
     }

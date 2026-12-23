@@ -5,7 +5,7 @@ import { ImagePlus, Trash2, Type } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { EditTool } from './canvas'
 import { MarkControls, MarkEffectFields } from './MarkControls'
-import { NumberEffectFields, NumberingControls } from './NumberingControls'
+import { HourShortcuts, NumberEffectFields, NumberingControls } from './NumberingControls'
 import { ColorField, EffectFields, NumberField } from './PropertyFields'
 import { colonWidth, type DigitalStyle } from './digital'
 import { positions, replaceModule } from './modules'
@@ -138,14 +138,14 @@ function ResourceEffects({ layer, slot, onEdit, onDial, onArtEffects }: {
 }
 
 export function Inspector({ tab, setTab, layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
-  hour, markGroup, markIndex, onMarkIndex, moduleFocus, onModuleFocus, progressFocus, onProgressFocus, onShowLayer, onDeleteText, onData, onProgress, onDigital, digitalFace, onToggleVisible,
+  hour, onHourFocus, markGroup, markIndex, onMarkIndex, moduleFocus, onModuleFocus, progressFocus, onProgressFocus, onShowLayer, onDeleteText, onData, onProgress, onDigital, digitalFace, onToggleVisible,
   onImport, onChoose, onRemove, onArtEffects, fonts, onFont }: {
   tab: InspectorTab; setTab: (tab: InspectorTab) => void
   layer: Layer; profile: Profile; working: boolean; tool: EditTool; setTool: (tool: EditTool) => void
   onEdit: (update: Partial<Transform>) => void; onSize: (size: Pair) => void; onReset: () => void
   onDial: (update: Partial<DialStyle>) => void; onData: (update: Partial<DataStyle>, enableLayer?: boolean) => void
-  onProgress: (next: ProgressStyle, enableLayer?: boolean) => void
-  hour?: number; markGroup?: MarkGroup; markIndex?: number; onMarkIndex: (index?: number) => void; moduleFocus?: string
+  onProgress: (next: ProgressStyle, enableLayer?: boolean, texture?: { slot: string; artId: string }) => void
+  hour?: number; onHourFocus: (hour: number) => void; markGroup?: MarkGroup; markIndex?: number; onMarkIndex: (index?: number) => void; moduleFocus?: string
   onModuleFocus: (id: string) => void; progressFocus?: string; onProgressFocus: (id?: string) => void; onShowLayer: () => void; onDeleteText?: () => void
   digitalFace: boolean
   onDigital: (update: Partial<DigitalStyle>) => void
@@ -180,6 +180,7 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
       <button type="button" className="secondary-button" onClick={onShowLayer}>Volver</button>
     </div>
     <div className="inspector-body">
+      {hour !== undefined && <HourShortcuts layer={layer} hour={hour} onSelect={onHourFocus} />}
       {source && <div className="generated-notice"><p>La imagen de la capa tapa los elementos generados.</p>
         <button type="button" className="secondary-button" onClick={() => onChoose('main', null)}>Mostrar el dial generado</button></div>}
       {markGroup ? <MarkControls key={markGroup} layer={layer} group={markGroup} selectedIndex={markIndex} onSelectIndex={onMarkIndex}
@@ -372,6 +373,7 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
       <button type="button" aria-pressed={tab === 'art'} onClick={() => setTab('art')}>Recursos</button>
     </div>
     <div className="inspector-body">
+      {layer.dial && layerKind(layer.id) === 'numbers' && <HourShortcuts layer={layer} onSelect={onHourFocus} />}
       {tab !== 'art' && <section className="property-section">
         <h3>Efectos de la capa</h3>
         <EffectFields value={layer.transform} onChange={onEdit} />

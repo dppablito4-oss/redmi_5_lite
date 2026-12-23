@@ -11,6 +11,19 @@ const fields = [
   ['spacing', 'Espaciado de caracteres', -8, 30, 'px'],
 ] as const
 
+export function HourShortcuts({ layer, hour, onSelect }: {
+  layer: Layer; hour?: number; onSelect: (hour: number) => void
+}) {
+  const imported = Array.from({ length: 12 }, (_, index) => index)
+    .filter(index => activeArt(layer, 'hour-' + index))
+  const shown = imported.length ? imported : [0, 3, 6, 9]
+  return <div className="dial-hour-shortcuts" role="group" aria-label="Ajustar cifras del dial">
+    {shown.map(index => <button key={index} type="button" className="secondary-button"
+      aria-label={'Ajustar número ' + (index || 12)} aria-pressed={index === hour}
+      onClick={() => onSelect(index)}>{index || 12}</button>)}
+  </div>
+}
+
 function AppearanceFields({ value, onChange }: {
   value: NumberAppearance; onChange: (change: Partial<NumberAppearance>) => void
 }) {
@@ -99,6 +112,13 @@ export function NumberingControls({ layer, hour, onDial, fonts, onImport, workin
         }} />
     </section> : <section className="property-section">
       <div className="number-item-fields" key={hour}>
+        <div className="field-grid">
+          <NumberField label="Desplazamiento X" value={individual?.x ?? 0} min={-410} max={410} onChange={x => updateHour({ x })} />
+          <NumberField label="Desplazamiento Y" value={individual?.y ?? 0} min={-502} max={502} onChange={y => updateHour({ y })} />
+          <NumberField label="Ángulo en el dial" unit="°" value={dial.angles[hour] ?? hour * 30}
+            min={-360} max={360} onChange={angle => onDial({ angles: { ...dial.angles, [hour]: angle } })} />
+          <NumberField label="Tamaño individual" value={style.fontSize} min={6} max={120} onChange={fontSize => updateHour({ fontSize })} />
+        </div>
         <label className="wide-field"><span>Mostrar como</span>
           <select name="hour-number-mode" value={individual?.mode ?? ''}
             onChange={event => updateHour({ mode: (event.currentTarget.value || undefined) as HourOverride['mode'] })}>
@@ -121,13 +141,6 @@ export function NumberingControls({ layer, hour, onDial, fonts, onImport, workin
             placeholder={numberLabel(hour, numbering.mode)}
             onChange={event => updateHour({ text: event.currentTarget.value || undefined })} />
         </label>
-        <div className="field-grid">
-          <NumberField label="Desplazamiento X" value={individual?.x ?? 0} min={-410} max={410} onChange={x => updateHour({ x })} />
-          <NumberField label="Desplazamiento Y" value={individual?.y ?? 0} min={-502} max={502} onChange={y => updateHour({ y })} />
-          <NumberField label="Ángulo en el dial" unit="°" value={dial.angles[hour] ?? hour * 30}
-            min={-360} max={360} onChange={angle => onDial({ angles: { ...dial.angles, [hour]: angle } })} />
-          <NumberField label="Tamaño individual" value={style.fontSize} min={6} max={120} onChange={fontSize => updateHour({ fontSize })} />
-        </div>
         <label className="wide-field"><span>Fuente individual</span>
           <select name="hour-number-font" value={individual?.font ?? ''} style={{ fontFamily: style.font }}
             onChange={event => updateHour({ font: event.currentTarget.value || undefined })}>

@@ -101,7 +101,7 @@ DATA_STYLE_BOOLS = {"showPanels", "bevel", "aboveHands"}
 DATA_STYLE_KEYS = DATA_STYLE_COLORS | DATA_STYLE_BOOLS | {"strokePx", "halo"}
 MODULE_STYLE_KEYS = DATA_STYLE_KEYS | {
     "fontSize", "label", "iconPosition", "iconSize", "iconDx", "iconDy",
-    "panelScale", "panelDx", "panelDy",
+    "panelScale", "panelDx", "panelDy", "dateFormat", "dateWeekday", "valueRow", "unit",
 }
 ICON_POSITIONS = ("top", "top-left", "left", "right")
 
@@ -181,6 +181,16 @@ def _validate_module_style(style: object, module_id: object) -> dict:
     label = f"modules[{module_id}].style"
     if not isinstance(style, dict) or set(style) - MODULE_STYLE_KEYS:
         raise ValueError(f"Campo {label} inválido en esfera.json.")
+    if "dateFormat" in style and (module_id != "date" or style["dateFormat"] not in (
+        "day-month", "month-day", "day-month-year",
+    )):
+        raise ValueError(f"{label}.dateFormat inválido para este módulo.")
+    if "dateWeekday" in style and (module_id != "date" or type(style["dateWeekday"]) is not bool):
+        raise ValueError(f"{label}.dateWeekday inválido para este módulo.")
+    if "valueRow" in style and type(style["valueRow"]) is not bool:
+        raise ValueError(f"{label}.valueRow debe ser booleano.")
+    if "unit" in style and (not isinstance(style["unit"], str) or len(style["unit"]) > 8):
+        raise ValueError(f"{label}.unit debe ser texto de hasta 8 caracteres.")
     base_part = {k: v for k, v in style.items() if k in DATA_STYLE_KEYS}
     if base_part:
         _validate_data_style(base_part, label=label)
@@ -305,6 +315,10 @@ def _manifest(raw: bytes) -> dict:
             _validate_module_style(item["style"], item.get("id"))
         clean_modules.append({k: v for k, v in item.items() if k != "style"})
     read_modules(clean_modules, preview=True)
+    if any(item.get("id") == "year" for item in modules) and any(
+        item.get("id") == "date" and item.get("style", {}).get("dateFormat") == "day-month-year" for item in modules
+    ):
+        raise ValueError("El año ya está incluido en el formato de fecha.")
     if "progress" in data:
         data["progress"] = _validate_progress_list(data["progress"])
     return data

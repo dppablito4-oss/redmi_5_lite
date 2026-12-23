@@ -127,6 +127,13 @@ small { font-size: 11px; }
 .number-details summary { color: var(--muted); cursor: pointer; font-size: 12px; }
 .number-details[open] > summary { margin-bottom: 8px; }
 .button-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.dial-hour-shortcuts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.dial-hour-shortcuts button { font-variant-numeric: tabular-nums; padding-inline: 4px; }
+.dial-hour-shortcuts button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); }
+.texture-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: start; gap: 8px; }
+.texture-row img { width: 36px; height: 36px; object-fit: contain; background: var(--background); border-radius: 4px; }
+.texture-row > div { display: grid; gap: 5px; }
+.texture-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .native-sizes .secondary-button { padding-inline: 6px; min-height: 27px; font-size: 10px; }
 .assets-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .asset-option {

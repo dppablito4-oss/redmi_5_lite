@@ -2,7 +2,7 @@ import { ImagePlus, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { inside, positions, rectFor, replaceModule, resolvedStyle } from './modules'
 import { ColorField, EffectFields, NumberField } from './PropertyFields'
-import { activeArt, type ComplicationsSpec, type DataStyle, type FontOption, type IconPosition, type Layer, type ModulePosition, type ModuleStyleOverride } from './model'
+import { activeArt, type ComplicationsSpec, type DataStyle, type DateFormat, type FontOption, type IconPosition, type Layer, type ModulePosition, type ModuleStyleOverride } from './model'
 
 export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, digitalFace, layer, working, onImport, onChoose }: {
   focus: string
@@ -29,6 +29,7 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
   const [error, setError] = useState('')
   const iconInput = useRef<HTMLInputElement>(null)
   const panelInput = useRef<HTMLInputElement>(null)
+  const digitInput = useRef<HTMLInputElement>(null)
   const effective = resolvedStyle(data, selected)
   const hasStyle = Boolean(selected.style && Object.keys(selected.style).length > 0)
   const iconSlot = 'icon-' + id
@@ -37,6 +38,7 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
   const panelArt = activeArt(layer, panelSlot)
   const defaultPanelArt = activeArt(layer, 'panel-default')
   const hasAnyPanel = Boolean(panelArt || defaultPanelArt)
+  const hasDigitSet = Array.from({ length: 10 }, (_, digit) => activeArt(layer, `digit-${id}-${digit}`)).every(Boolean)
 
   function change(patch: Partial<ModulePosition>) {
     const next = { ...selected, ...patch }
@@ -55,6 +57,52 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
 
   return <>
     {entry.previewOnly && <p className="property-note">{entry.previewOnly}. Desactiva este indicador para FPRJ o BIN.</p>}
+    {id === 'date' && <section className="property-section">
+      <label className="wide-field"><span>Formato de fecha</span>
+        <select name="date-format" value={selected.style?.dateFormat ?? ''}
+          onChange={event => changeStyle({ dateFormat: (event.currentTarget.value || undefined) as DateFormat | undefined })}>
+          <option value="">Fecha y semana clásica</option>
+          <option value="day-month">DD/MM</option>
+          <option value="month-day">MM/DD</option>
+          <option value="day-month-year">DD/MM/AAAA</option>
+        </select>
+      </label>
+      {selected.style?.dateFormat && <label className="checkbox-field">
+        <input type="checkbox" checked={selected.style.dateWeekday ?? false}
+          onChange={event => changeStyle({ dateWeekday: event.currentTarget.checked })} />
+        <span>Mostrar día de la semana</span>
+      </label>}
+    </section>}
+    {entry.numbers.length > 0 && <section className="property-section">
+      <h3>Cifras del indicador</h3>
+      <label className="wide-field"><span>Origen de las cifras</span>
+        <select value={selected.style?.imageDigits && hasDigitSet ? 'images' : 'font'}
+          onChange={event => changeStyle({ imageDigits: event.currentTarget.value === 'images' || undefined })}>
+          <option value="font">Tipografía</option>
+          <option value="images" disabled={!hasDigitSet}>Imágenes 0–9</option>
+        </select>
+      </label>
+      <button type="button" className="secondary-button" disabled={working} onClick={() => digitInput.current?.click()}>
+        {hasDigitSet ? 'Cambiar PNG de cifras' : 'Cargar PNG de 0 a 9'}
+      </button>
+      <input ref={digitInput} type="file" hidden multiple accept=".png" aria-label="PNG de 0 a 9"
+        onChange={event => {
+          const files = Array.from(event.currentTarget.files ?? [])
+          event.currentTarget.value = ''
+          if (files.length) onImport('digit-set:' + id, files)
+        }} />
+      {id !== 'date' && <>
+        <label className="checkbox-field">
+          <input type="checkbox" checked={selected.style?.valueRow ?? false} onChange={event =>
+            changeStyle({ valueRow: event.currentTarget.checked, unit: selected.style?.unit ?? (id === 'battery' ? '%' : undefined) })} />
+          <span>Icono, valor y unidad en una fila</span>
+        </label>
+        {selected.style?.valueRow && <label className="wide-field"><span>Unidad fija</span>
+          <input type="text" maxLength={8} value={selected.style.unit ?? ''}
+            onChange={event => changeStyle({ unit: event.currentTarget.value })} />
+        </label>}
+      </>}
+    </section>}
     <div className="field-grid">
       <NumberField label="X" value={l} min={0} max={410 - r + l} onChange={x => change({ x: Math.round(x) })} />
       <NumberField label="Y" value={t} min={0} max={502 - b + t} onChange={y => change({ y: Math.round(y) })} />
@@ -110,14 +158,14 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
     </section>
     <section className="property-section">
       <h3>Estilo de este indicador</h3>
-      <label className="wide-field"><span>Etiqueta</span>
+      {!selected.style?.valueRow && <label className="wide-field"><span>{id === 'date' ? 'Separador de fecha' : 'Etiqueta'}</span>
         <input name="module-label" type="text" maxLength={16} placeholder={entry.label[0]}
           value={selected.style?.label ?? ''}
           onChange={e => {
             const val = e.currentTarget.value
             changeStyle({ label: val.length === 0 ? undefined : val })
           }} />
-      </label>
+      </label>}
       <label className="wide-field"><span>Fuente propia</span>
         <select name="module-font" value={selected.style?.font ?? ''}
           onChange={e => changeStyle({ font: e.currentTarget.value || undefined })}>

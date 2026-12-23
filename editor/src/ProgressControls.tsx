@@ -6,11 +6,20 @@ import {
   defaultBar,
   MAX_PROGRESS_WIDGETS,
   progressSources,
+  unassignedProgressTextures,
   type ProgressItem,
   type ProgressKind,
   type ProgressStyle,
 } from './progress'
 import { activeArt, type Layer, type Profile } from './model'
+
+const textureSources: Record<string, string> = {
+  battery: '0841', bateria: '0841', bat: '0841',
+  heart: '0822', pulso: '0822', bpm: '0822', lpm: '0822',
+  steps: '0821', pasos: '0821', calories: '0823', calorias: '0823',
+  stepgoal: '1021', meta_pasos: '1021', caloriegoal: '1023', meta_calorias: '1023',
+  sleepscore: '0828', stress: '0826', estres: '0826',
+}
 
 export function ProgressControls({
   layer,
@@ -34,7 +43,7 @@ export function ProgressControls({
   visible: boolean
   working: boolean
   onFocus: (id?: string) => void
-  onChange: (next: ProgressStyle, enableLayer?: boolean) => void
+  onChange: (next: ProgressStyle, enableLayer?: boolean, texture?: { slot: string; artId: string }) => void
   onToggleVisible: () => void
   onImport: (slot: string, files: File[]) => void
   onChoose: (slot: string, id: string | null) => void
@@ -44,12 +53,18 @@ export function ProgressControls({
   const selected = focusId ? items.find(item => item.id === focusId) : undefined
   const textureInput = useRef<HTMLInputElement>(null)
 
-  function add(kind: ProgressKind) {
+  const pendingTextures = unassignedProgressTextures(layer)
+
+  function add(kind: ProgressKind, texture?: (typeof pendingTextures)[number]) {
     if (items.length >= MAX_PROGRESS_WIDGETS) return
+    const source = texture && Object.hasOwn(textureSources, texture.id)
+      ? textureSources[texture.id] : kind === 'arc' ? '0841' : '0821'
+    const sourceSpec = sources.find(s => s.code === source)
     const item = kind === 'arc'
-      ? defaultArc('0841', sources.find(s => s.code === '0841'))
-      : defaultBar('0821', sources.find(s => s.code === '0821'))
-    onChange({ items: [...items, item] }, true)
+      ? defaultArc(source, sourceSpec)
+      : defaultBar(source, sourceSpec)
+    if (texture) item.id = texture.id
+    onChange({ items: [...items, item] }, true, texture && { slot: texture.slot, artId: texture.art.id })
     onFocus(item.id)
   }
 
@@ -202,6 +217,21 @@ export function ProgressControls({
       </div>
       <p className="property-note">Compilan de forma nativa en Redmi Watch 5 Lite (perfil 3652). La pista se integra al fondo y el color activo se genera como PNG independiente.</p>
     </section>
+    {pendingTextures.length > 0 && <section className="property-section">
+      <h3>Texturas sin asignar</h3>
+      {pendingTextures.map(texture => <div key={texture.slot} className="texture-row">
+        <img src={texture.art.image.src} alt="" />
+        <div>
+          <span title={texture.art.name}>{texture.art.name}</span>
+          <div className="button-row">
+            <button type="button" className="secondary-button" aria-label={'Crear arco con ' + texture.art.name}
+              disabled={working || items.length >= MAX_PROGRESS_WIDGETS} onClick={() => add('arc', texture)}>+ Arco</button>
+            <button type="button" className="secondary-button" aria-label={'Crear barra con ' + texture.art.name}
+              disabled={working || items.length >= MAX_PROGRESS_WIDGETS} onClick={() => add('bar', texture)}>+ Barra</button>
+          </div>
+        </div>
+      </div>)}
+    </section>}
     {items.length > 0 && (
       <section className="property-section">
         <h3>Elementos ({items.length}/{MAX_PROGRESS_WIDGETS})</h3>

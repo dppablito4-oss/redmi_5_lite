@@ -55,6 +55,15 @@ export function progressSources(profile?: Profile): ProgressSourceSpec[] {
   return profile?.progress?.sources?.length ? profile.progress.sources : FALLBACK_PROGRESS_SOURCES
 }
 
+export function unassignedProgressTextures(layer: Layer) {
+  const assigned = new Set(layer.progress?.items.map(item => 'progress-' + item.id))
+  return Object.entries(layer.libraries).flatMap(([slot, library]) => {
+    const id = slot.slice('progress-'.length)
+    if (!slot.startsWith('progress-') || !PROGRESS_ID_RE.test(id) || assigned.has(slot) || !library.entries.length) return []
+    return [{ slot, id, art: library.entries.find(art => art.id === library.active) ?? library.entries[0] }]
+  })
+}
+
 export function createProgressLayer(canvas: Pair): Layer {
   return {
     id: 'progress',
