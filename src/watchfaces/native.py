@@ -9,11 +9,12 @@ import zlib
 from PIL import Image
 
 from .assets import THUMBNAIL, face_geometry, make_assets, read_png
-from .binary import ID_FIELD, TITLE_FIELD, TOOLKIT_SHA256, inspect_layout, load_toolkit, verify_pixels
+from .binary import ID_FIELD, TITLE_FIELD, TOOLKIT_SHA256, _check_progress_descriptor, inspect_layout, load_toolkit, verify_pixels
 from .build import check_compiler_tools, compile_face, sha256
 from .complications import Selection, LISTS, layout_for, data_over_hands, selection_from_xml
 from .digital import CLOCK_SOURCES, THUMBNAIL_COLORS, digital_thumbnail, is_digital_project, validate_digital_project
 from .preview import PREVIEW_TIMES, render, write_previews
+from .progress import ProgressWidget, progress_from_xml
 from .project import NATIVE_TITLE, project_xml, uses_wide_hands, write_project
 from .validate import validate_previews, validate_project
 
@@ -153,24 +154,55 @@ def replace_blocks(data: bytes, layout, replacements: dict[int, bytes]) -> bytes
     return bytes(header) + bytes(body)
 
 
+def _analog_sec2_plan(wide_hands: bool, progress: tuple[ProgressWidget, ...]):
+    geometry = face_geometry(True, wide_hands)
+    below_prog = [w for w in progress if not w.above_hands]
+    above_prog = [w for w in progress if w.above_hands]
+    plan: list[tuple[str, bool]] = [(geometry.images[0][0], False)]
+    plan.extend((w.image_name, False) for w in below_prog)
+    plan.extend((name, True) for name, _ in geometry.images[1:4])
+    plan.extend((w.image_name, False) for w in above_prog)
+    plan.append((geometry.images[4][0], False))
+    return plan
+
+
 def inspect_native_layout(data: bytes, toolkit, *, complications: Selection = False, data_above_hands: bool = False,
-                          wide_hands: bool = False):
+                          wide_hands: bool = False, progress: tuple[ProgressWidget, ...] = (),
+                          aod: bool = False):
     # The toolkit understands this container but recognizes only compressed image
-    # wrappers. Normalize the three compatible-size wrapper tags in a temporary
-    # copy for its bounds checks. The actual bytes are decoded separately below.
-    if len(data) < 0x100 or struct.unpack_from("<H", data, 0x1C)[0] != 1:
-        raise ValueError("Se esperaba una sola pantalla activa")
+    # wrappers. Normalize the compatible-size indexed hand wrapper tags in a
+    # temporary copy for its bounds checks. The actual bytes are decoded separately.
+    expected_screens = 2 if aod else 1
+    if len(data) < 0x100 or struct.unpack_from("<H", data, 0x1C)[0] != expected_screens:
+        raise ValueError(f"Se esperaba(n) {expected_screens} pantalla(s)")
+    plan = _analog_sec2_plan(wide_hands, progress)
     count, table = struct.unpack_from("<II", data, 0xA8 + 8 + 2 * 8)
-    if count != len(face_geometry(True, wide_hands).images) or not 0x100 <= table <= len(data) - count * 16:
+    if count != len(plan) or not 0x100 <= table <= len(data) - count * 16:
         raise ValueError("Tabla de imágenes del prototipo fuera de los límites")
     normalized = bytearray(data)
-    for i in range(1, 4):
+    for i, (_, is_hand) in enumerate(plan):
+        if not is_hand:
+            continue
         offset, size = struct.unpack_from("<II", data, table + i * 16 + 8)
         if not table + count * 16 <= offset <= len(data) - size or data[offset:offset + 4] != INDEXED:
             raise ValueError("Una aguja no usa el recurso indexado sin compresión")
         normalized[offset:offset + 4] = COMPRESSED
+    if aod:
+        word0 = struct.unpack_from("<I", data, 0xA8)[0]
+        hdr1 = 0xA8 + (0xA0 if word0 & 0x80000000 else 0x58)
+        if len(data) < hdr1 + 0x58:
+            raise ValueError("Cabecera AOD fuera de los límites")
+        aod_count, aod_table = struct.unpack_from("<II", data, hdr1 + 8 + 2 * 8)
+        if aod_count != 4 or not 0x100 <= aod_table <= len(data) - aod_count * 16:
+            raise ValueError("Tabla de imágenes AOD fuera de los límites")
+        for i in (1, 2):
+            offset, size = struct.unpack_from("<II", data, aod_table + i * 16 + 8)
+            if not aod_table + aod_count * 16 <= offset <= len(data) - size or data[offset:offset + 4] != INDEXED:
+                raise ValueError("Una aguja AOD no usa el recurso indexado sin compresión")
+            normalized[offset:offset + 4] = COMPRESSED
     return inspect_layout(bytes(normalized), toolkit, native=True, complications=complications,
-                          data_above_hands=data_above_hands, wide_hands=wide_hands)
+                          data_above_hands=data_above_hands, wide_hands=wide_hands,
+                          progress=progress, aod=aod)
 
 
 def encode_image_list(images: Path, size, names, toolkit) -> bytes:
@@ -201,23 +233,45 @@ def verify_native(data: bytes, project: Path, face_id: str, toolkit):
     root = ET.parse(project).getroot()
     title = root.find("Screen").get("Title", "")
     complications = selection_from_xml(root)
+    progress = progress_from_xml(root)
     wide_hands = uses_wide_hands(root)
+    aod_project = project.parent / "AOD" / "AOD.fprj"
+    has_aod = aod_project.is_file()
     if (data[ID_FIELD].split(b"\0", 1)[0] != face_id.encode()
             or data[TITLE_FIELD].split(b"\0", 1)[0] != title.encode()):
         raise ValueError("El ID o el título del BIN no coincide con el proyecto")
     desc = inspect_native_layout(data, toolkit, complications=complications,
-                                 data_above_hands=data_over_hands(root), wide_hands=wide_hands)
+                                 data_above_hands=data_over_hands(root), wide_hands=wide_hands,
+                                 progress=progress, aod=has_aod)
     images = project.parent / "images"
-    records = [record for record in desc.records if record.section_idx == 2]
-    for i, (record, (name, size)) in enumerate(zip(records, face_geometry(True, wide_hands).images, strict=True)):
+    plan = _analog_sec2_plan(wide_hands, progress)
+    records = [record for record in desc.records if record.screen_idx == 0 and record.section_idx == 2]
+    for record, (name, is_hand) in zip(records, plan, strict=True):
         block = data[record.doff:record.doff + record.dsz]
-        image = decode_indexed(block) if 1 <= i <= 3 else decode_palette_strips(block, toolkit)
-        if image.size != size or image.tobytes() != read_png(images / name).tobytes():
+        image = decode_indexed(block) if is_hand else decode_palette_strips(block, toolkit)
+        source_img = read_png(images / name)
+        if image.size != source_img.size or image.tobytes() != source_img.tobytes():
             raise ValueError(f"El recurso decodificado no coincide con {name}")
     start, end = desc.preview_span
     verify_pixels(data[start + IMAGE_HEADER.size:end], read_png(images / "thumbnail.png"), toolkit)
     if complications:
         verify_image_lists(data, desc, images, toolkit, layout_for(complications).lists_for(data_over_hands(root)))
+    if has_aod:
+        aod_images = aod_project.parent / "images"
+        geometry = face_geometry(True, wide_hands)
+        aod_plan = [
+            (geometry.images[0][0], False),
+            (geometry.images[1][0], True),
+            (geometry.images[2][0], True),
+            (geometry.images[4][0], False),
+        ]
+        aod_records = [r for r in desc.records if r.screen_idx == 1 and r.section_idx == 2]
+        for record, (name, is_hand) in zip(aod_records, aod_plan, strict=True):
+            block = data[record.doff:record.doff + record.dsz]
+            image = decode_indexed(block) if is_hand else decode_palette_strips(block, toolkit)
+            source_img = read_png(aod_images / name)
+            if image.size != source_img.size or image.tobytes() != source_img.tobytes():
+                raise ValueError(f"El recurso AOD decodificado no coincide con {name}")
     return desc
 
 
@@ -228,12 +282,14 @@ def select_thumbnail_colors(
     wide_hands: bool = False,
     complications: Selection = False,
     data_above_hands: bool = False,
+    progress: tuple[ProgressWidget, ...] = (),
     candidates: tuple[int, ...] = (256, 128, 64, 32, 16, 8, 4, 2),
 ) -> int:
     """Pick the largest thumbnail palette size that fits EasyFace's 65,536-byte selector limit."""
     base = render(
         source_dir, PREVIEW_TIMES[-1], native=True,
-        complications=complications, data_above_hands=data_above_hands, wide_hands=wide_hands,
+        complications=complications, data_above_hands=data_above_hands,
+        wide_hands=wide_hands, progress=progress,
     ).resize(THUMBNAIL, Image.Resampling.LANCZOS).convert("RGB")
     for colors in candidates:
         quantized = base.quantize(colors=colors).convert("RGBA")
@@ -248,26 +304,34 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
                  source_images: Path | None = None, title: str | None = None,
                  thumbnail_colors: int | None = None, complications: Selection = False,
                  data_above_hands: bool = False, wide_hands: bool = False,
+                 progress: tuple[ProgressWidget, ...] = (),
+                 aod_images: Path | None = None,
                  digital_project: Path | None = None) -> Path:
     if digital_project is not None:
         return build_digital(compiler, toolkit_dir, output, face_id, digital_project, wine, launcher)
     if thumbnail_colors is not None and not 1 <= thumbnail_colors <= 256:
         raise ValueError("La miniatura admite entre 1 y 256 colores")
     project_xml(face_id, native=True, title=title, complications=complications,
-                data_above_hands=data_above_hands, wide_hands=wide_hands)
+                data_above_hands=data_above_hands, wide_hands=wide_hands, progress=progress)
     check_compiler_tools(compiler, wine, launcher)
     image_layout = face_geometry(True, wide_hands).images
     names = [name for name, _ in image_layout]
     if wide_hands and source_images is None:
         raise ValueError("Las agujas anchas requieren --images con sus sprites")
+    if (complications or progress) and source_images is None:
+        raise ValueError("Los indicadores y barras/arcos requieren --images con sus recursos")
     if complications:
-        if source_images is None:
-            raise ValueError("Los indicadores requieren --images con sus glifos")
         names.extend(dict.fromkeys(name for _, glyphs in layout_for(complications).lists_for(data_above_hands) for name in glyphs))
+    names.extend(w.image_name for w in progress)
     if source_images is not None:
         for name in names:
             if not (source_images / name).is_file():
                 raise FileNotFoundError(f"Falta {source_images / name}")
+    aod_names = (image_layout[0][0], image_layout[1][0], image_layout[2][0], image_layout[4][0])
+    if aod_images is not None:
+        for name in aod_names:
+            if not (aod_images / name).is_file():
+                raise FileNotFoundError(f"Falta {aod_images / name}")
     toolkit = load_toolkit(toolkit_dir)
     output.mkdir(parents=True, exist_ok=False)
     project_dir = output / "project"
@@ -279,37 +343,61 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
         for name in names:
             shutil.copyfile(source_images / name, images / name)
     write_previews(images, project_dir / "previews", native=True, complications=complications,
-                   data_above_hands=data_above_hands, wide_hands=wide_hands)
+                   data_above_hands=data_above_hands, wide_hands=wide_hands, progress=progress)
     resolved_colors = (
         select_thumbnail_colors(
             images, toolkit, wide_hands=wide_hands,
-            complications=complications, data_above_hands=data_above_hands,
+            complications=complications, data_above_hands=data_above_hands, progress=progress,
         )
         if thumbnail_colors is None
         else thumbnail_colors
     )
     project = write_project(project_dir, face_id, native=True, title=title,
                             thumbnail_colors=resolved_colors, complications=complications,
-                            data_above_hands=data_above_hands, wide_hands=wide_hands)
+                            data_above_hands=data_above_hands, wide_hands=wide_hands,
+                            progress=progress)
+    if aod_images is not None:
+        aod_dir = project_dir / "AOD"
+        (aod_dir / "images").mkdir(parents=True)
+        for name in aod_names:
+            shutil.copyfile(aod_images / name, aod_dir / "images" / name)
+        write_project(aod_dir, face_id, native=True, title=title, thumbnail_colors=min(resolved_colors, 64),
+                      wide_hands=wide_hands, include_second=False, filename="AOD.fprj")
     validate_previews(project_dir, native=True, complications=complications,
-                      data_above_hands=data_above_hands, wide_hands=wide_hands)
+                      data_above_hands=data_above_hands, wide_hands=wide_hands, progress=progress)
     raw_path = compile_face(project, compiler, output / "compiled", wine, launcher)
     raw = raw_path.read_bytes()
+    has_aod = aod_images is not None
     # The compiled thumbnail is discarded. Enforce the selector limit on the
     # re-encoded thumbnail when verifying the final artifact.
     before = inspect_layout(raw, toolkit, native=True, check_preview_size=False, complications=complications,
-                            data_above_hands=data_above_hands, wide_hands=wide_hands)
+                            data_above_hands=data_above_hands, wide_hands=wide_hands,
+                            progress=progress, aod=has_aod)
 
     replacements = {}
-    records = [record for record in before.records if record.section_idx == 2]
-    for i, (record, (name, _)) in enumerate(zip(records, image_layout, strict=True)):
+    plan = _analog_sec2_plan(wide_hands, progress)
+    records = [record for record in before.records if record.screen_idx == 0 and record.section_idx == 2]
+    for record, (name, is_hand) in zip(records, plan, strict=True):
         image = read_png(images / name)
-        replacements[record.doff] = (encode_indexed(image) if 1 <= i <= 3
+        replacements[record.doff] = (encode_indexed(image) if is_hand
                                      else encode_palette_strips(image, toolkit))
     if complications:
-        records = [record for record in before.records if record.section_idx == 3]
+        records = [record for record in before.records if record.screen_idx == 0 and record.section_idx == 3]
         for record, (size, glyphs) in zip(records, layout_for(complications).lists_for(data_above_hands), strict=True):
             replacements[record.doff] = encode_image_list(images, size, glyphs, toolkit)
+    if has_aod:
+        aod_dir_imgs = project_dir / "AOD" / "images"
+        aod_plan = [
+            (image_layout[0][0], False),
+            (image_layout[1][0], True),
+            (image_layout[2][0], True),
+            (image_layout[4][0], False),
+        ]
+        aod_records = [r for r in before.records if r.screen_idx == 1 and r.section_idx == 2]
+        for record, (name, is_hand) in zip(aod_records, aod_plan, strict=True):
+            image = read_png(aod_dir_imgs / name)
+            replacements[record.doff] = (encode_indexed(image) if is_hand
+                                         else encode_palette_strips(image, toolkit))
     thumb = read_png(images / "thumbnail.png")
     preview = toolkit._pad4_block(toolkit.encode_4c18_block(thumb))
     replacements[before.preview_off] = IMAGE_HEADER.pack(COMPRESSED, *thumb.size, len(preview)) + preview
@@ -329,13 +417,23 @@ def build_native(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
         "status": "VALIDATION_OK", "profile": "Redmi Watch 5 Lite / 3652 / FW 5.2.154",
         "id": face_id, "title": NATIVE_TITLE if title is None else title,
         "sha256": sha256(path), "size": len(candidate),
-        "raw_palette_hands": 3, "compressed_palette_images": 2, "preview_codec": "4c182000",
+        "raw_palette_hands": 3 + (2 if has_aod else 0),
+        "compressed_palette_images": 2 + len(progress) + (2 if has_aod else 0),
+        "preview_codec": "4c182000",
+        "has_aod": has_aod,
         "device_tested": False,
     }
     if complications:
         below, above = layout_for(complications).ordered_widgets(data_above_hands)
         validation["complication_sources"] = [widget.source for widget in (*below, *above)]
         validation["data_above_hands"] = bool(above) and not below
+    if progress:
+        validation["progress_sources"] = [w.source for w in progress]
+    if progress or has_aod:
+        validation["experimental_features"] = [
+            *(["progress"] if progress else []),
+            *(["aod"] if has_aod else []),
+        ]
     (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n", encoding="utf-8")
     return path
 
@@ -347,6 +445,9 @@ def digital_resources(screen: ET.Element, images: Path):
         if "Bitmap" in widget.attrib:
             name = widget.attrib["Bitmap"]
             singles[name] = read_png(images / name)
+        elif widget.attrib.get("Shape") == "42":
+            name = widget.attrib["Foreground_ImageName"]
+            singles[name] = read_png(images / name)
         elif widget.attrib["BitmapList"] not in lists:
             names = widget.attrib["BitmapList"]
             files = tuple(name.rsplit(":", 1)[-1] for name in names.split("|"))
@@ -354,47 +455,59 @@ def digital_resources(screen: ET.Element, images: Path):
     return singles, lists
 
 
-def verify_digital(path: Path, project: Path, toolkit) -> None:
-    root = ET.parse(project).getroot()
-    if not is_digital_project(root):
-        raise ValueError("El FPRJ no coincide con el perfil digital experimental.")
-    face_id = validate_project(project)
-    toolkit.verify_bin(path)
-    data = path.read_bytes()
-    desc = toolkit._parse_bin_descriptors(data)
-    if any(not 0 <= span.start < span.end <= len(data) for span in desc.spans):
-        raise ValueError("Bloque fuera de los límites del BIN digital.")
-    screen = root.find("Screen")
-    if (desc.screen_count != 1 or desc.preview_dims != THUMBNAIL
-            or desc.preview_span[1] - desc.preview_span[0] > 65536
-            or data[ID_FIELD].split(b"\0", 1)[0] != face_id.encode()
-            or data[TITLE_FIELD].split(b"\0", 1)[0] != screen.get("Title").encode()):
-        raise ValueError("Cabecera o miniatura incorrecta para el BIN digital.")
+def _verify_digital_screen(data: bytes, desc, screen_idx: int, screen: ET.Element, images: Path, toolkit) -> None:
     widgets = screen.findall("Widget")
-    layers = [record for record in desc.records if record.section_idx == 0]
-    singles = [record for record in desc.records if record.section_idx == 2]
-    lists = [record for record in desc.records if record.section_idx == 3]
-    pointers = [record for record in desc.records if record.section_idx == 7]
-    images = project.parent / "images"
+    s_records = [r for r in desc.records if r.screen_idx == screen_idx]
+    layers = [r for r in s_records if r.section_idx == 0]
+    singles = [r for r in s_records if r.section_idx == 2]
+    lists = [r for r in s_records if r.section_idx == 3]
+    pointers = [r for r in s_records if r.section_idx == 7]
     single_images, image_lists = digital_resources(screen, images)
     single_names, list_names = list(single_images), list(image_lists)
-    if (len(desc.records) != len(layers) + len(singles) + len(lists) + len(pointers)
-            or len(layers) != len(widgets) or len(singles) != len(single_names) or len(lists) != len(list_names)
-            or len(pointers) != len(widgets) - len(single_names)):
+    expected_pointers = sum(1 for w in widgets if "Bitmap" not in w.attrib)
+    if (len(s_records) != len(layers) + len(singles) + len(lists) + len(pointers)
+            or len(layers) != len(widgets) or len(singles) != len(single_names)
+            or len(lists) != len(list_names) or len(pointers) != expected_pointers):
         raise ValueError("La estructura compilada no coincide con el FPRJ digital.")
     for record, image in zip(singles, single_images.values(), strict=True):
         if IMAGE_HEADER.unpack_from(data, record.doff) != (COMPRESSED, *image.size, record.dsz - IMAGE_HEADER.size):
             raise ValueError("Cabecera de imagen digital incorrecta.")
         verify_pixels(data[record.doff + IMAGE_HEADER.size:record.doff + record.dsz], image, toolkit)
-    preview_start, preview_end = desc.preview_span
-    verify_pixels(data[preview_start + IMAGE_HEADER.size:preview_end], read_png(images / "thumbnail.png"), toolkit)
-    verify_image_lists(data, desc, images, toolkit, image_lists.values())
+    for record, (size, names) in zip(lists, image_lists.values(), strict=True):
+        at = record.doff
+        if data[at + 1] != len(names) or struct.unpack_from("<HH", data, at + 4) != size:
+            raise ValueError("Dimensiones o cantidad de imágenes incorrectas en el indicador")
+        sizes = struct.unpack_from(f"<{len(names)}I", data, at + IMAGE_HEADER.size)
+        start = at + IMAGE_HEADER.size + 4 * len(names)
+        if start + sum(sizes) != at + record.dsz:
+            raise ValueError("La lista de imágenes del indicador tiene límites incorrectos")
+        for name, length in zip(names, sizes, strict=True):
+            verify_pixels(data[start:start + length], read_png(images / name), toolkit)
+            start += length
     dynamic = iter(pointers)
     for widget, layer in zip(widgets, layers, strict=True):
         x, y = int(widget.get("X")), int(widget.get("Y"))
         bitmap = widget.get("Bitmap")
         if bitmap is not None:
             ref = singles[single_names.index(bitmap)].rid
+            if layer.dsz != 16 or struct.unpack_from("<IHH", data, layer.doff) != (ref, x, y):
+                raise ValueError(f"Posición o referencia incorrecta para {widget.get('Name')}.")
+        elif widget.get("Shape") == "42":
+            pointer = next(dynamic)
+            img = singles[single_names.index(widget.get("Foreground_ImageName"))]
+            is_bar = widget.get("Name", "").lower().startswith("lineprogress_")
+            expected_w = ProgressWidget(
+                id=widget.get("Name", "").removeprefix("LineProgress_").removeprefix("Arc_"),
+                kind="bar" if is_bar else "arc",
+                source=widget.get("Range_Val_Src", "").zfill(4),
+                x=x, y=y, width=int(widget.get("Width")), height=int(widget.get("Height")),
+                range_min=int(widget.get("Range_Min", "0")), range_max=int(widget.get("Range_Max", "100")),
+                radius=int(widget.get("Radius")), line_width=int(widget.get("Line_Width")),
+                start_angle=0 if is_bar else int(widget.get("StartAngle")),
+                end_angle=100 if is_bar else int(widget.get("EndAngle")),
+                round_caps=widget.get("Butt_cap_ending_style_En", "0") != "1",
+            )
+            _check_progress_descriptor(data, pointer, layer, img, expected_w)
         else:
             pointer = next(dynamic)
             ref = pointer.rid
@@ -409,8 +522,35 @@ def verify_digital(path: Path, project: Path, toolkit) -> None:
                     raise ValueError("Cantidad incorrecta de cifras digitales.")
                 if widget.get("Alignment") == "1":
                     x += int(widget.get("Width")) // 2
-        if layer.dsz != 16 or struct.unpack_from("<IHH", data, layer.doff) != (ref, x, y):
-            raise ValueError(f"Posición o referencia incorrecta para {widget.get('Name')}.")
+            if layer.dsz != 16 or struct.unpack_from("<IHH", data, layer.doff) != (ref, x, y):
+                raise ValueError(f"Posición o referencia incorrecta para {widget.get('Name')}.")
+
+
+def verify_digital(path: Path, project: Path, toolkit) -> None:
+    root = ET.parse(project).getroot()
+    if not is_digital_project(root):
+        raise ValueError("El FPRJ no coincide con el perfil digital experimental.")
+    face_id = validate_project(project)
+    toolkit.verify_bin(path)
+    data = path.read_bytes()
+    desc = toolkit._parse_bin_descriptors(data)
+    if any(not 0 <= span.start < span.end <= len(data) for span in desc.spans):
+        raise ValueError("Bloque fuera de los límites del BIN digital.")
+    aod_project = project.parent / "AOD" / "AOD.fprj"
+    has_aod = aod_project.is_file()
+    screen = root.find("Screen")
+    if (desc.screen_count != (2 if has_aod else 1) or desc.preview_dims != THUMBNAIL
+            or desc.preview_span[1] - desc.preview_span[0] > 65536
+            or data[ID_FIELD].split(b"\0", 1)[0] != face_id.encode()
+            or data[TITLE_FIELD].split(b"\0", 1)[0] != screen.get("Title").encode()):
+        raise ValueError("Cabecera o miniatura incorrecta para el BIN digital.")
+    images = project.parent / "images"
+    preview_start, preview_end = desc.preview_span
+    verify_pixels(data[preview_start + IMAGE_HEADER.size:preview_end], read_png(images / "thumbnail.png"), toolkit)
+    _verify_digital_screen(data, desc, 0, screen, images, toolkit)
+    if has_aod:
+        aod_root = ET.parse(aod_project).getroot()
+        _verify_digital_screen(data, desc, 1, aod_root.find("Screen"), aod_project.parent / "images", toolkit)
 
 
 def build_digital(compiler: Path, toolkit_dir: Path, output: Path, face_id: str, source: Path,
@@ -429,6 +569,10 @@ def build_digital(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
     shutil.copy2(source, project)
     shutil.copytree(source.parent / "images", project.parent / "images")
     shutil.copytree(source.parent / "previews", project.parent / "previews")
+    source_aod = source.parent / "AOD"
+    has_aod = (source_aod / "AOD.fprj").is_file()
+    if has_aod:
+        shutil.copytree(source_aod, project.parent / "AOD")
     frame = read_png(project.parent / "previews" / f"{PREVIEW_TIMES[-1]:%H%M%S}.png")
     for colors in (THUMBNAIL_COLORS, 16, 8, 4, 2):
         thumbnail = digital_thumbnail(frame, colors)
@@ -443,16 +587,20 @@ def build_digital(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
     before = toolkit._parse_bin_descriptors(raw)
     # EasyFace may mix indexed and true-color blocks. Re-encode each from its
     # original PNG, just like the native data widgets, for exact pixel checks.
-    images = project.parent / "images"
-    singles, lists = digital_resources(root.find("Screen"), images)
     replacements = {before.preview_off: IMAGE_HEADER.pack(COMPRESSED, *THUMBNAIL, len(block)) + block}
-    single_records = [r for r in before.records if r.section_idx == 2]
-    list_records = [r for r in before.records if r.section_idx == 3]
-    for record, image in zip(single_records, singles.values(), strict=True):
-        encoded = toolkit._pad4_block(toolkit.encode_4c18_block(image))
-        replacements[record.doff] = IMAGE_HEADER.pack(COMPRESSED, *image.size, len(encoded)) + encoded
-    for record, (size, names) in zip(list_records, lists.values(), strict=True):
-        replacements[record.doff] = encode_image_list(images, size, names, toolkit)
+    for s_idx, s_root, s_images in (
+        (0, root, project.parent / "images"),
+        *(([(1, ET.parse(project.parent / "AOD" / "AOD.fprj").getroot(), project.parent / "AOD" / "images")]
+           if has_aod else [])),
+    ):
+        singles, lists = digital_resources(s_root.find("Screen"), s_images)
+        single_records = [r for r in before.records if r.screen_idx == s_idx and r.section_idx == 2]
+        list_records = [r for r in before.records if r.screen_idx == s_idx and r.section_idx == 3]
+        for record, image in zip(single_records, singles.values(), strict=True):
+            encoded = toolkit._pad4_block(toolkit.encode_4c18_block(image))
+            replacements[record.doff] = IMAGE_HEADER.pack(COMPRESSED, *image.size, len(encoded)) + encoded
+        for record, (size, names) in zip(list_records, lists.values(), strict=True):
+            replacements[record.doff] = encode_image_list(s_images, size, names, toolkit)
     normalized = bytearray(raw)
     normalized[ID_FIELD] = face_id.encode().ljust(ID_FIELD.stop - ID_FIELD.start, b"\0")
     path = output / "digital.bin"
@@ -469,12 +617,20 @@ def build_digital(compiler: Path, toolkit_dir: Path, output: Path, face_id: str,
             if old.section_idx in (0, 7) and raw[old.doff:old.doff + old.dsz] != final[new.doff:new.doff + new.dsz]:
                 raise ValueError("Cambió un descriptor de datos digitales.")
         candidate.replace(path)
+        progress = progress_from_xml(root)
         validation = {
             "status": "VALIDATION_OK", "profile": "Redmi Watch 5 Lite / 3652 / digital experimental",
             "id": face_id, "size": len(final), "sha256": sha256(path), "raw_sha256": sha256(raw_path),
             "toolkit_sha256": TOOLKIT_SHA256, "clock_sources": list(CLOCK_SOURCES), "thumbnail_colors": colors,
-            "device_tested": False, "codec": "4c182000", "title": root.find("Screen").get("Title"),
+            "has_aod": has_aod, "device_tested": False, "codec": "4c182000", "title": root.find("Screen").get("Title"),
             "complication_sources": list(layout_for(selection).sources) if (selection := selection_from_xml(root)) else [],
         }
+        if progress:
+            validation["progress_sources"] = [w.source for w in progress]
+        if progress or has_aod:
+            validation["experimental_features"] = [
+                *(["progress"] if progress else []),
+                *(["aod"] if has_aod else []),
+            ]
         (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n", encoding="utf-8")
     return path

@@ -13,10 +13,10 @@ export function IconAction({ title, active, disabled, click, children }: {
     className="icon-button" onClick={click}>{children}</button>
 }
 
-export function ToolRail({ mode, choose, pan, togglePan, guides, toggleGuides, text, widgets, digital, canCrop,
+export function ToolRail({ mode, choose, pan, togglePan, guides, toggleGuides, text, widgets, progress, digital, canCrop,
   preview, togglePreview, focused, focus, panel, togglePanel }: {
   mode: EditTool; choose: (mode: EditTool) => void; pan: boolean; togglePan: () => void
-  guides: boolean; toggleGuides: () => void; text: () => void; widgets: () => void; digital: () => void; canCrop: boolean
+  guides: boolean; toggleGuides: () => void; text: () => void; widgets: () => void; progress: () => void; digital: () => void; canCrop: boolean
   preview: boolean; togglePreview: () => void; focused: boolean; focus: () => void; panel: boolean; togglePanel: () => void
 }) {
   const editing = !preview && !pan
@@ -28,6 +28,7 @@ export function ToolRail({ mode, choose, pan, togglePan, guides, toggleGuides, t
       <summary title="Datos del reloj (D)" aria-label="Datos del reloj (D)" className="icon-button"><LayoutGrid /></summary>
       <div onClick={e => { e.currentTarget.closest('details')!.open = false }}>
         <button type="button" onClick={widgets}>Fecha, día, pasos y calorías</button>
+        <button type="button" onClick={progress}>Arcos y barras de progreso</button>
         <button type="button" onClick={digital}>Hora digital</button>
       </div>
     </details>

@@ -10,8 +10,6 @@ import zlib
 from PIL import Image
 
 from .asset_pack import MAX_TOTAL
-from .complications import MODULES
-from . import mi_create
 
 
 def _path(name: str) -> str:
@@ -79,12 +77,3 @@ def read_bundle(data: bytes) -> dict | None:
     except (zipfile.BadZipFile, zlib.error, OSError, EOFError, struct.error, SyntaxError,
             UnicodeError, Image.DecompressionBombError, OverflowError, NotImplementedError) as error:
         raise ValueError("ZIP, descriptor UTF-8 o PNG dañado.") from error
-
-
-def catalog() -> dict:
-    sources = {n.source: n.name.removeprefix("Data") for m in MODULES for n in m.numbers}
-    sources.update({"0811": "Hora", "1011": "Minuto", "1811": "Segundo", "2012": "Día semanal"})
-    base = {"key": "redmi_watch_5_lite", "name": "Redmi Watch 5 Lite",
-            "width": 410, "height": 502, "radius": 110, "sources": sources}
-    devices = {"3652": base, **mi_create.devices()}
-    return {"devices": devices, "embedded": mi_create.backend is not None}

@@ -18,6 +18,7 @@ export interface InitialTab {
   id: string
   name: string
   layers: Layer[]
+  aodLayers?: Layer[]
   closed?: boolean
   etag?: string
 }
@@ -29,6 +30,7 @@ export interface TabDoc {
   past: Layer[][]
   present: Layer[]
   future: Layer[][]
+  aodLayers?: Layer[]
 }
 
 export interface CoalesceState {
@@ -154,11 +156,14 @@ export function appendTabState(tabs: TabDoc[], added: TabDoc): TabDoc[] {
   return [...tabs, added]
 }
 
-export function reloadTabState(tabs: TabDoc[], id: string, name: string, layers: Layer[]): TabDoc[] {
+export function reloadTabState(tabs: TabDoc[], id: string, name: string, layers: Layer[], aodLayers?: Layer[]): TabDoc[] {
   return tabs.map(tab => {
     if (tab.id !== id) return tab
     const selected = layers.some(layer => layer.id === tab.selected) ? tab.selected : 'background'
-    return { ...tab, name, selected, present: layers, past: [], future: [] }
+    const base: TabDoc = { ...tab, name, selected, present: layers, past: [], future: [] }
+    if (aodLayers !== undefined) base.aodLayers = aodLayers
+    else delete base.aodLayers
+    return base
   })
 }
 

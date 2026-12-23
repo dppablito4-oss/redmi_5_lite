@@ -53,6 +53,9 @@ def compile_face(project: Path, compiler_dir: Path, output: Path,
     staging = output / "input"
     (staging / "output").mkdir(parents=True)
     shutil.copytree(project.parent / "images", staging / "images")
+    aod_dir = project.parent / "AOD"
+    if (aod_dir / "AOD.fprj").is_file():
+        shutil.copytree(aod_dir, staging / "AOD")
     staged_project = staging / project.name
     shutil.copy2(project, staged_project)
     face = output / f"{project.stem}.face"
@@ -70,6 +73,11 @@ def compile_face(project: Path, compiler_dir: Path, output: Path,
     metadata["png_sha256"] = {
         path.name: sha256(path) for path in sorted((staging / "images").glob("*.png"))
     }
+    if (staging / "AOD" / "AOD.fprj").is_file():
+        metadata["aod_project_sha256"] = sha256(staging / "AOD" / "AOD.fprj")
+        metadata["aod_png_sha256"] = {
+            path.name: sha256(path) for path in sorted((staging / "AOD" / "images").glob("*.png"))
+        }
     if launcher is not None:
         metadata["launcher_sha256"] = sha256(launcher)
     log_path = output / "compiler.log"

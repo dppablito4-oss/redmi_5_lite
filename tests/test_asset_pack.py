@@ -125,3 +125,70 @@ def test_pack_accepts_valid_fonts_and_rejects_bad_or_missing():
     with pytest.raises(ValueError, match="excesivo"):
         import_pack(bundle({"1.png": mark(), "big.ttf": b"\x00\x01\x00\x00" + b"\x00" * (2 * 1024**2)}))
 
+
+def test_v3_destinations_and_full_bundle():
+    assert destination("icono_pulso_neon.png") == ("data", "icon-heart")
+    assert destination("icon_battery.png") == ("data", "icon-battery")
+    assert destination("icon_heartZone.png") == ("data", "icon-heartZone")
+    assert destination("marco_fecha.png") == ("data", "panel-date")
+    assert destination("panel_module.png") == ("data", "panel-default")
+    assert destination("capsula_calorias_oro.png") == ("data", "panel-calories")
+    assert destination("progreso_bateria.png") == ("progress", "progress-bateria")
+    assert destination("fondo_aod.png") == ("aod_background", "main")
+    assert destination("background_aod_dark.png") == ("aod_background", "main")
+
+    bg = png_bytes(Image.new("RGBA", CANVAS, (0, 0, 0, 255)))
+    aod_bg = png_bytes(Image.new("RGBA", CANVAS, (5, 5, 10, 255)))
+    prog_tex = png_bytes(Image.new("RGBA", (92, 92), (0, 212, 255, 255)))
+    manifest = json.dumps({
+        "version": 1,
+        "name": "Dragon Neon",
+        "aod": True,
+        "dataStyle": {"valueColor": "#eaf6f2", "labelColor": "#ff5566", "halo": 2, "strokePx": 1},
+        "modules": [
+            {"id": "date", "x": 149, "y": 111, "style": {"label": "/", "panelScale": 1.1, "panelDx": 2, "panelDy": -1}},
+            {"id": "heart", "x": 270, "y": 122, "style": {"label": "BPM", "iconPosition": "top-left", "iconSize": 20, "iconDx": -2, "iconDy": 1}},
+        ],
+        "progress": [
+            {"id": "bateria", "kind": "arc", "source": "battery", "x": 50, "y": 106, "width": 92, "height": 92, "color": "#00d4ff"},
+            {"id": "pulso", "kind": "bar", "source": "heart", "x": 115, "y": 356, "width": 180, "height": 20},
+        ],
+    })
+    pack = import_pack(bundle({
+        "background.png": bg,
+        "fondo_aod.png": aod_bg,
+        "icono_pulso_neon.png": mark(),
+        "marco_fecha.png": mark(),
+        "panel_module.png": mark(),
+        "progreso_bateria.png": prog_tex,
+        "esfera.json": manifest,
+    }))
+    slots = {(a["layer"], a["slot"]) for a in pack["assets"]}
+    assert ("data", "icon-heart") in slots
+    assert ("data", "panel-date") in slots
+    assert ("data", "panel-default") in slots
+    assert ("progress", "progress-bateria") in slots
+    assert ("aod_background", "main") in slots
+    assert [p["source"] for p in pack["manifest"]["progress"]] == ["0841", "0822"]
+    assert pack["manifest"]["dataStyle"]["valueColor"] == "#eaf6f2"
+    assert pack["manifest"]["modules"][1]["style"]["iconPosition"] == "top-left"
+
+
+@pytest.mark.parametrize("files", [
+    {"icon_heart.png": mark(), "icono_pulso.png": mark()},
+    {"marco_fecha.png": mark(), "capsula_date.png": mark()},
+    {"icono_pulso.png": png_bytes(Image.new("RGBA", (16, 16), (255, 0, 0, 255)))},
+    {"marco_fecha.png": png_bytes(Image.new("RGBA", (16, 16), (255, 0, 0, 255)))},
+    {"fondo_aod.png": png_bytes(Image.new("RGBA", CANVAS, (0, 0, 0, 0)))},
+    {"1.png": mark(), "esfera.json": json.dumps({"version": 1, "dataStyle": {"valueColor": "red"}})},
+    {"1.png": mark(), "esfera.json": json.dumps({"version": 1, "modules": [{"id": "heart", "x": 48, "y": 185, "style": {"iconPosition": "bottom"}}]})},
+    {"1.png": mark(), "esfera.json": json.dumps({"version": 1, "modules": [{"id": "heart", "x": 48, "y": 185, "style": {"iconSize": 99}}]})},
+    {"1.png": mark(), "esfera.json": json.dumps({"version": 1, "modules": [{"id": "heart", "x": 48, "y": 185, "style": {"panelScale": 3.0}}]})},
+    {"1.png": mark(), "esfera.json": json.dumps({"version": 1, "progress": [{"id": "p1", "source": "invalid", "x": 10, "y": 10, "width": 50, "height": 50}]})},
+    {"1.png": mark(), "esfera.json": json.dumps({"version": 1, "aod": "yes"})},
+])
+def test_v3_rejects_invalid_assets_and_manifest(files):
+    with pytest.raises(ValueError):
+        import_pack(bundle(files))
+
+

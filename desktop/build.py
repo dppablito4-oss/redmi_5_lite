@@ -1,5 +1,4 @@
 """Build both Windows x64 distributions from a clean staging directory."""
-import argparse
 import hashlib
 from importlib import metadata
 import os
@@ -12,8 +11,6 @@ import tomllib
 import zipfile
 
 from PIL import Image, ImageDraw
-
-from tools.prepare_mi_create import MODULE, prepare
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "Esfera Studio"
@@ -36,11 +33,9 @@ def iscc() -> Path:
 
 
 def verify_bundle(bundle: Path, executable_name: str = f"{NAME}.exe") -> None:
-    engine_data = {bundle / "_internal" / MODULE / "data" / name for name in ("devices.json", "sources.json")}
     for file in bundle.rglob("*"):
         if (file.suffix.lower() in {".log", ".bin", ".db", ".jar", ".face"}
-                or (file.suffix.lower() == ".json" and file.name != "Python.Runtime.deps.json"
-                    and file not in engine_data)
+                or (file.suffix.lower() == ".json" and file.name != "Python.Runtime.deps.json")
                 or file.name == "xiaomi_bin_fixer.py"
                 or (file.suffix.lower() == ".exe" and file != bundle / executable_name)):
             raise RuntimeError(f"Archivo inesperado en la distribución: {file.name}")
@@ -68,52 +63,24 @@ def notices(bundle: Path):
         for file in dist.files:
             if file.name.lower().startswith(("license", "copying")):
                 shutil.copyfile(file.locate(), dest / f"{name}-{dist.version}-{file.name}.txt")
-    for name in ("react", "react-dom", "scheduler", "lucide-react", "@fontsource-variable/geist",
+    for name in ("react", "react-dom", "scheduler", "lucide-react", "fflate", "@fontsource-variable/geist",
                  "@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono"):
         source = ROOT / "editor/node_modules" / name / "LICENSE"
         shutil.copyfile(source, dest / (source.parent.name + ".txt"))
     shutil.copyfile(ROOT / "desktop/LEEME.txt", bundle / "LEEME.txt")
 
 
-def engine_options(stage: Path, enabled: bool) -> tuple[list[str], Path | None]:
-    if not enabled:
-        return ["--exclude-module", MODULE], None
-    metadata.distribution("xmltodict")
-    package = prepare(stage)
-    options = ["--paths", str(stage), "--hidden-import", MODULE,
-               "--add-data", f"{package / 'data'}:{MODULE}/data"]
-    return options, package
-
-
-def engine_notices(bundle: Path, package: Path) -> None:
-    folder = bundle / "Licencias"
-    shutil.copyfile(ROOT / "THIRD_PARTY_NOTICES.md", folder / "integracion-mi-create.md")
-    shutil.copyfile(package / "LICENSE", folder / "Mi-Create-GPLv3.txt")
-    dist = metadata.distribution("xmltodict")
-    for file in dist.files:
-        if file.name.lower().startswith(("license", "copying")):
-            shutil.copyfile(file.locate(), folder / f"xmltodict-{file.name}.txt")
-    with zipfile.ZipFile(folder / "Mi-Create-fuentes.zip", "w", zipfile.ZIP_DEFLATED) as archive:
-        for source in sorted(package.rglob("*")):
-            if source.is_file():
-                archive.write(source, source.relative_to(package.parent))
-        for name in ("tools/prepare_mi_create.py", "src/watchfaces/mi_create.py", "desktop/mi-create-requirements.txt"):
-            archive.write(ROOT / name, name)
-
-
-def build(with_mi_create: bool = False):
+def build():
     if sys.platform != "win32" or sys.maxsize <= 2**32 or sys.version_info[:2] != (3, 12):
         raise RuntimeError("Usa Python 3.12 para Windows x64.")
     compiler = iscc()
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     subprocess.run(["npm.cmd", "--prefix", "editor", "run", "build"], cwd=ROOT, check=True)
-    output = OUTPUT / "mi-create" if with_mi_create else OUTPUT
-    output.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output, prefix="empaquetado-") as temp:
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=OUTPUT, prefix="empaquetado-") as temp:
         stage = Path(temp)
         icon = stage / "esfera.ico"
         make_icon(icon)
-        options, package = engine_options(stage, with_mi_create)
         subprocess.run([
             sys.executable, "-m", "PyInstaller", "--noconfirm", "--windowed", "--onedir", "--noupx",
             "--log-level", "WARN", "--name", NAME, "--icon", str(icon),
@@ -122,14 +89,12 @@ def build(with_mi_create: bool = False):
             "--add-data", f"{ROOT / 'editor/dist'}:editor",
             "--hidden-import", "webview.platforms.edgechromium",
             "--hidden-import", "webview.platforms.winforms",
-            "--hidden-import", "heapq", *options, str(ROOT / "desktop/launcher.py"),
+            "--hidden-import", "heapq", str(ROOT / "desktop/launcher.py"),
         ], cwd=ROOT, check=True)
         bundle = stage / "dist" / NAME
         # pywebview's upstream hook also collects its Android library on Windows.
         (bundle / "_internal/webview/lib/pywebview-android.jar").unlink(missing_ok=True)
         notices(bundle)
-        if package:
-            engine_notices(bundle, package)
         verify_bundle(bundle)
         subprocess.run([str(compiler), "/Q", f"/DStudioVersion={version}", f"/DStudioIcon={icon}",
                         f"/DBundle={bundle}", f"/O{stage}", str(ROOT / "desktop/setup.iss")], check=True)
@@ -143,12 +108,10 @@ def build(with_mi_create: bool = False):
         for file in (stage / "installer.exe", portable):
             with file.open("rb") as stream:
                 hashes.append(hashlib.file_digest(stream, "sha256").hexdigest() + "  " + file.name)
-            file.replace(output / file.name)
-        (output / "SHA256SUMS.txt").write_text("\n".join(hashes) + "\n", encoding="ascii")
-        print(output, *hashes, sep="\n")
+            file.replace(OUTPUT / file.name)
+        (OUTPUT / "SHA256SUMS.txt").write_text("\n".join(hashes) + "\n", encoding="ascii")
+        print(OUTPUT, *hashes, sep="\n")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--with-mi-create", action="store_true", help="Integrar el backend GPLv3 en el ejecutable local")
-    build(parser.parse_args().with_mi_create)
+    build()

@@ -107,3 +107,43 @@ it('preserves OPTIMUS numeral PNG scale when computing dial fontSize', () => {
   assert.equal(packDialFontSize([]), 25)
 })
 
+it('validates and resolves v3.0 icon, label, and capsule style overrides', () => {
+  const spec: ComplicationsSpec = {
+    modules: [
+      { id: 'battery', title: 'Batería (%)', previewOnly: '', panel: [161, 55, 249, 102], label: ['BAT %', 205, 70],
+        numbers: [{ name: 'DataBattery', preview: '87', count: 3, position: [184, 78] }] },
+    ],
+    panels: [], labels: [], numbers: [], digitSize: [14, 24], weekdaySize: [70, 24],
+    weekdayPosition: [170, 147], weekdays: [], weekdayPreview: 'VIE',
+  }
+  const base = createDataLayer([410, 502]).data!
+  const item = {
+    id: 'battery', x: 161, y: 55, visible: true,
+    style: {
+      label: '',
+      iconPosition: 'left' as const,
+      iconSize: 22,
+      iconDx: -3,
+      iconDy: 2,
+      panelScale: 1.25,
+      panelDx: 4,
+      panelDy: -2,
+    },
+  }
+  checkModules([item], spec)
+  const resolved = layout({ ...base, modules: [item] }, spec).entries[0].style
+  assert.equal(resolved.label, '')
+  assert.equal(resolved.iconPosition, 'left')
+  assert.equal(resolved.iconSize, 22)
+  assert.equal(resolved.iconDx, -3)
+  assert.equal(resolved.iconDy, 2)
+  assert.equal(resolved.panelScale, 1.25)
+  assert.equal(resolved.panelDx, 4)
+  assert.equal(resolved.panelDy, -2)
+
+  assert.throws(() => checkModules([{ ...item, style: { iconSize: 8 } }], spec))
+  assert.throws(() => checkModules([{ ...item, style: { iconPosition: 'bottom' as 'left' } }], spec))
+  assert.throws(() => checkModules([{ ...item, style: { panelScale: 2.5 } }], spec))
+  assert.throws(() => checkModules([{ ...item, style: { label: 'x'.repeat(17) } }], spec))
+})
+

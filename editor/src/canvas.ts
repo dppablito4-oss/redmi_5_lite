@@ -1,9 +1,10 @@
 import { renderDataPanelsCanvas, renderDataValuesCanvas } from './data'
 import { layout } from './modules'
+import { renderProgressTracksCanvas, renderProgressValuesCanvas } from './progress'
 import { addEffects, inkBounds } from './effects'
 import { drawDial } from './dial'
 import { colonWidth, drawDigital } from './digital'
-import { activeArt, handAngle, initialTime, isData, isHand, isWidget, type DialPart, type Layer, type LayerPart,
+import { activeArt, handAngle, initialTime, isData, isHand, isProgress, isWidget, type DialPart, type Layer, type LayerPart,
   type Pair, type Profile, type Rect } from './model'
 
 const guideAccent = '#f2bc6b'
@@ -221,12 +222,13 @@ function guides(context: CanvasRenderingContext2D, layer: Layer, center: Pair, a
 
 export function drawComposition(
   context: CanvasRenderingContext2D, profile: Profile, layers: Layer[], at: string,
+  samplePercent?: number,
 ) {
   const [width, height] = profile.canvas
   context.fillStyle = '#000'
   context.fillRect(0, 0, width, height)
   const drawLayer = (layer: Layer) => {
-    if (!layer.visible || isData(layer.id)) return
+    if (!layer.visible || isData(layer.id) || isProgress(layer.id)) return
     if (layer.digital) {
       drawDigital(context, layer.digital, at, layer.transform)
       return
@@ -237,22 +239,32 @@ export function drawComposition(
     context.restore()
   }
   const dataLayer = layers.find(layer => isData(layer.id))
+  const progressLayer = layers.find(layer => isProgress(layer.id))
   for (const layer of layers) {
     if (!isHand(layer.id) && layer.id !== 'center' && !isWidget(layer.id)) drawLayer(layer)
   }
   if (dataLayer?.visible) {
     context.drawImage(renderDataPanelsCanvas(dataLayer, profile.complications), 0, 0)
   }
+  if (progressLayer?.visible && progressLayer.progress?.items.length) {
+    context.drawImage(renderProgressTracksCanvas(progressLayer), 0, 0)
+  }
   const clock = layers.find(layer => layer.digital)
   if (clock) drawLayer(clock)
   if (dataLayer?.visible) {
     context.drawImage(renderDataValuesCanvas(dataLayer, profile.complications, 'below'), 0, 0)
+  }
+  if (progressLayer?.visible && progressLayer.progress?.items.length) {
+    context.drawImage(renderProgressValuesCanvas(progressLayer, profile, 'below', samplePercent), 0, 0)
   }
   for (const layer of layers) {
     if (isHand(layer.id)) drawLayer(layer)
   }
   if (dataLayer?.visible) {
     context.drawImage(renderDataValuesCanvas(dataLayer, profile.complications, 'above'), 0, 0)
+  }
+  if (progressLayer?.visible && progressLayer.progress?.items.length) {
+    context.drawImage(renderProgressValuesCanvas(progressLayer, profile, 'above', samplePercent), 0, 0)
   }
   for (const layer of layers) {
     if (layer.id === 'center') drawLayer(layer)
@@ -281,6 +293,7 @@ export function measurePureBlack(profile: Profile, layers: Layer[], at: string):
 export function render(
   canvas: HTMLCanvasElement, profile: Profile, layers: Layer[], at: string, selected: Layer | undefined,
   tool: EditTool, origin: Pair, zoom: number, frame = false, dpr = 1, part?: LayerPart,
+  samplePercent?: number,
 ) {
   const context = canvas.getContext('2d')!
   const [width, height] = profile.canvas
@@ -296,7 +309,7 @@ export function render(
   context.beginPath()
   context.roundRect(0, 0, width, height, frame ? 110 : 0)
   context.clip()
-  drawComposition(context, profile, layers, at)
+  drawComposition(context, profile, layers, at, samplePercent)
   context.restore()
   if (selected?.visible) {
     if (selected.digital) {
@@ -307,8 +320,13 @@ export function render(
         if (part?.kind === 'module' && item.id !== part.id) continue
         drawHaloFrame(context, panel, unit, dpr)
       }
+    } else if (selected.progress) {
+      for (const item of selected.progress.items) {
+        if (part?.kind === 'progress' && item.id !== part.id) continue
+        drawHaloFrame(context, [item.x, item.y, item.x + item.width, item.y + item.height], unit, dpr)
+      }
     } else {
-      const mask = selectionMask(selected, part?.kind === 'module' ? undefined : part)
+      const mask = selectionMask(selected, part?.kind === 'module' || part?.kind === 'progress' ? undefined : part)
       const bounds = mask ? spriteBounds(mask) : null
       if (bounds) {
         context.save()

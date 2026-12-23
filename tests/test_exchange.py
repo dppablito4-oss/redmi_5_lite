@@ -1,16 +1,13 @@
 import base64
-import http.client
 import io
-import json
 import stat
-import threading
 import zipfile
 
 import pytest
 from PIL import Image
 
-from watchfaces import exchange, mi_create
-from watchfaces.editor import EditorServer, png_bytes
+from watchfaces import exchange
+from watchfaces.editor import png_bytes
 
 
 def archive(*files):
@@ -70,51 +67,3 @@ def test_exchange_rejects_forged_file_size(monkeypatch):
     monkeypatch.setattr(zipfile.ZipFile, "open", forged_open)
     with pytest.raises(ValueError, match="Tamaño de entrada incorrecto"):
         exchange.read_bundle(data)
-
-
-def test_catalog_has_base_profile_without_backend(monkeypatch):
-    monkeypatch.setattr(mi_create, "backend", None)
-    assert not exchange.catalog()["embedded"]
-    assert exchange.catalog()["devices"]["3652"]["width"] == 410
-
-
-@pytest.mark.skipif(mi_create.backend is None, reason="Requiere preparar el motor de Mi Create")
-def test_embedded_engine_and_local_endpoint(tmp_path):
-    # Duplicate suppression and legacy arc conversion come from Mi Create.
-    source = ('<FaceProject><Screen Title="Test">'
-              '<Widget Name="arc" Shape="29"/><Widget Name="arc" Shape="100"/>'
-              '<Widget Name="unknown" Shape="99"/></Screen></FaceProject>')
-    assert mi_create.inspect("fprj", source, False) == {"widgets": 2, "types": ["99"]}
-    assert mi_create.inspect("gmf", '{"elementsNormal":[],"elementsAod":[{"type":"element"}]}', True) == {
-        "widgets": 1, "types": [],
-    }
-    assert len(exchange.catalog()["devices"]) == 22
-    assert len(exchange.catalog()["devices"]["3652"]["sources"]) == 44
-    with EditorServer(0, tmp_path, projects_dir=tmp_path) as server:
-        worker = threading.Thread(target=server.serve_forever, daemon=True)
-        worker.start()
-
-        def inspect(project, origin=None):
-            headers = {"Content-Type": "application/json"}
-            if origin:
-                headers["Origin"] = origin
-            conn = http.client.HTTPConnection(server.host, timeout=10)
-            try:
-                conn.request("POST", "/api/mi-create/inspect", json.dumps(project), headers)
-                response = conn.getresponse()
-                return response.status, json.loads(response.read())
-            finally:
-                conn.close()
-
-        try:
-            payload = {"format": "fprj", "source": source}
-            local = f"http://{server.host}"
-            assert inspect(payload)[0] == 403
-            assert inspect(payload, "https://example.org")[0] == 403
-            assert inspect(payload, local) == (200, {"widgets": 2, "types": ["99"]})
-            assert inspect({"format": "fprj", "source": "<!DOCTYPE a><FaceProject/>"}, local)[0] == 422
-            assert inspect({"format": "gmf", "source": "[]"}, local)[0] == 422
-            assert not list(tmp_path.iterdir())
-        finally:
-            server.shutdown()
-            worker.join()

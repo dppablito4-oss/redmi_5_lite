@@ -1,7 +1,52 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { test as base, expect } from '@playwright/test'
+import { zipSync, strToU8 } from 'fflate'
+import { deflateSync } from 'node:zlib'
+
+function crc32(buf) {
+  let c = 0xffffffff
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i]
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0)
+  }
+  return (c ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4)
+  len.writeUInt32BE(data.length, 0)
+  const tag = Buffer.from(type, 'ascii')
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(Buffer.concat([tag, data])), 0)
+  return Buffer.concat([len, tag, data, crc])
+}
+
+function makePng(width, height, r, g, b, a, transparentCorner = false, yRange = null) {
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8 // bit depth
+  ihdr[9] = 6 // RGBA
+  const raw = Buffer.alloc((width * 4 + 1) * height)
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * 4 + 1)
+    raw[row] = 0
+    for (let x = 0; x < width; x++) {
+      const p = row + 1 + x * 4
+      const inY = !yRange || (y >= yRange[0] && y <= yRange[1])
+      const alpha = !inY || (transparentCorner && x === 0 && y === 0) ? 0 : a
+      raw[p] = r; raw[p + 1] = g; raw[p + 2] = b; raw[p + 3] = alpha
+    }
+  }
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
 
 const test = base.extend({
   editor: async ({ page }, use, info) => {
@@ -59,9 +104,9 @@ test('a conflict keeps both versions after saving a copy', async ({ editor, cont
   await renamed
   await editor.getByRole('button', { name: 'Añadir texto (T)' }).click()
   await editor.getByRole('button', { name: 'Deshacer' }).click()
-  await expect(editor.getByText('9 capas')).toBeVisible()
-  await editor.getByRole('button', { name: 'Rehacer' }).click()
   await expect(editor.getByText('10 capas')).toBeVisible()
+  await editor.getByRole('button', { name: 'Rehacer' }).click()
+  await expect(editor.getByText('11 capas')).toBeVisible()
   const conflict = editor.getByRole('region', { name: 'Conflicto de guardado' })
   await expect(conflict).toBeInViewport({ ratio: 1 })
   await conflict.getByRole('button', { name: 'Guardar como copia' }).click()
@@ -69,9 +114,9 @@ test('a conflict keeps both versions after saving a copy', async ({ editor, cont
   await expect(editor.getByText('Guardado local')).toBeVisible()
   await editor.reload()
   await expect(editor.getByRole('tab', { selected: true })).toHaveText('Reactor · copia 1')
-  await expect(editor.getByText('10 capas')).toBeVisible()
+  await expect(editor.getByText('11 capas')).toBeVisible()
   await editor.getByRole('tab', { name: 'Remoto' }).click()
-  await expect(editor.getByText('9 capas')).toBeVisible()
+  await expect(editor.getByText('10 capas')).toBeVisible()
 })
 
 test('the editor can export an FPRJ without the native compiler', async ({ editor }) => {
@@ -84,139 +129,136 @@ test('the editor can export an FPRJ without the native compiler', async ({ edito
   await expect(editor.getByText('PROJECT_OK · FPRJ preparado')).toBeVisible()
 })
 
-async function exchangeProject(editor) {
-  await editor.getByRole('button', { name: 'Exportar' }).click()
-  await editor.getByRole('button', { name: 'Editar widgets y AOD' }).click()
-  const dialog = editor.getByRole('dialog', { name: 'Intercambio con Mi Create' })
-  await expect(dialog).toBeVisible()
-  await expect(dialog.getByText('Recursos · 6 PNG')).toBeVisible()
-  return dialog
-}
-
-async function saveExchange(editor, dialog) {
-  const download = editor.waitForEvent('download')
-  await dialog.getByRole('button', { name: 'Guardar ZIP' }).click()
-  return { name: 'proyecto.zip', mimeType: 'application/zip', buffer: await readFile(await (await download).path()) }
-}
-
-test('a static FPRJ image returns to an editable, persistent Esfera layer', async ({ editor }) => {
-  const dialog = await exchangeProject(editor)
-  await dialog.locator('summary').click()
-  const title = dialog.getByLabel('Título', { exact: true })
-  await title.fill('Mi esfera')
-  await title.press('Enter')
-  await dialog.getByLabel('Recurso PNG').selectOption('center.png')
-  await dialog.getByRole('button', { name: '+ Imagen' }).click()
-  const x = dialog.getByLabel('X', { exact: true })
-  await x.fill('75')
-  await x.press('Enter')
-  await expect(dialog.getByRole('button', { name: 'Convertir a capas' })).toBeDisabled()
-  const archive = await saveExchange(editor, dialog)
-  await dialog.getByRole('button', { name: 'Cerrar intercambio' }).click()
-  await editor.getByLabel('Abrir proyecto o ZIP').setInputFiles(archive)
-  await expect(dialog.locator('summary')).toHaveText('Proyecto · Mi esfera')
-  await dialog.locator('.exchange-rows button').last().click()
-  await expect(x).toHaveValue('75')
-  await dialog.getByRole('button', { name: 'Convertir a capas' }).click()
-  await expect(dialog).toBeHidden()
-  await expect(editor.getByText('10 capas')).toBeVisible()
+test('native progress arcs, bars, and AOD persist across reload and FPRJ round-trip', async ({ editor }) => {
+  await editor.locator('.layer-select', { hasText: 'Progreso' }).click()
+  await editor.getByRole('button', { name: 'Arco', exact: true }).click()
+  await editor.locator('.layer-select', { hasText: 'Progreso' }).click()
+  await editor.getByRole('button', { name: 'Barra', exact: true }).click()
+  await editor.getByRole('button', { name: '+ AOD' }).click()
+  await expect(editor.getByText('Pantalla AOD', { exact: true })).toBeVisible()
+  await editor.getByRole('button', { name: 'Activa', exact: true }).click()
+  await editor.getByRole('button', { name: 'AOD', exact: true }).click()
   await expect(editor.getByText('Guardado local')).toBeVisible()
+
   await editor.reload()
-  await expect(editor.getByText('10 capas')).toBeVisible()
-})
+  await expect(editor.getByRole('button', { name: 'AOD', exact: true })).toBeVisible()
+  await editor.locator('.layer-select', { hasText: 'Progreso' }).click()
+  await expect(editor.getByRole('button', { name: /Arco ·/ })).toBeVisible()
+  await expect(editor.getByRole('button', { name: /Barra ·/ })).toBeVisible()
 
-test('themes, progress and AOD survive ZIP exchange and stay outside native compilation', async ({ editor }) => {
-  const dialog = await exchangeProject(editor)
-  const button = name => dialog.getByRole('button', { name })
-  await button('+ Arco').click()
-  await button('Copiar widget').click()
-  await button('Crear AOD').click()
-  await expect(dialog.getByLabel('Pantalla', { exact: true })).toHaveValue('AOD/AOD.fprj')
-  await button('Pegar').click()
-  await button('+ Barra').click()
-  await expect(dialog.getByText('Widgets · 6')).toBeVisible()
-  if (process.env.ESFERA_SCREENSHOT) await editor.screenshot({ path: process.env.ESFERA_SCREENSHOT })
-  const archive = await saveExchange(editor, dialog)
-  if (process.env.ESFERA_ARCHIVE) await writeFile(process.env.ESFERA_ARCHIVE, archive.buffer)
-  await expect(button('Convertir a capas')).toBeDisabled()
-  await button('Duplicar tema').click()
-  await button('Eliminar widget').click()
-  await expect(dialog.getByText('Widgets · 5')).toBeVisible()
-  await button('Cerrar intercambio').click()
-  await button('Descartar cambios').click()
-  await editor.getByLabel('Abrir proyecto o ZIP').setInputFiles(archive)
-  await expect(dialog.getByText('Widgets · 4')).toBeVisible()
-  await button('Convertir a capas').click()
-  await expect(dialog.getByRole('alert')).toContainText('perfil nativo no admite')
-  await dialog.getByLabel('Pantalla', { exact: true }).selectOption('AOD/AOD.fprj')
-  await expect(dialog.getByText('Widgets · 6')).toBeVisible()
-  for (const width of [320, 390, 880, 920, 1440]) {
-    await editor.setViewportSize({ width, height: 800 })
-    expect(await dialog.evaluate(n => n.scrollWidth <= n.clientWidth)).toBeTruthy()
+  const closed = workspaceSaved(editor)
+  await editor.getByRole('button', { name: 'Cerrar pestaña Reactor' }).click()
+  await closed
+  const reopened = workspaceSaved(editor)
+  await editor.getByRole('combobox', { name: 'Reabrir proyecto' }).selectOption({ label: 'Reactor' })
+  await reopened
+  await expect(editor.getByRole('button', { name: 'AOD', exact: true })).toBeVisible()
+
+  await editor.getByRole('button', { name: 'Exportar' }).click()
+  await expect(editor.getByRole('radio', { name: /Proyecto FPRJ/ })).toBeChecked()
+  const download = editor.waitForEvent('download')
+  await editor.getByRole('button', { name: 'Descargar ZIP' }).click()
+  const archive = {
+    name: 'reactor-native.zip',
+    mimeType: 'application/zip',
+    buffer: await readFile(await (await download).path()),
   }
+  await expect(editor.getByText('PROJECT_OK · FPRJ preparado')).toBeVisible()
+
+  await editor.getByLabel('Abrir proyecto o ZIP').setInputFiles(archive)
+  await expect(editor.getByText(/Proyecto FPRJ 3652 importado.*\(con pantalla AOD\)/)).toBeVisible()
+  await expect(editor.getByRole('dialog', { name: 'Intercambio con Mi Create' })).toHaveCount(0)
 })
 
-test('an experimental GMF can be edited and malformed descriptors are rejected', async ({ editor }) => {
+test('digital project supports native progress and AOD export', async ({ editor }) => {
+  await editor.getByLabel('Nuevo proyecto').click()
+  await editor.getByRole('button', { name: 'Digital', exact: true }).click()
+  await expect(editor.getByRole('tab', { name: 'Núcleo' })).toBeVisible()
+  await editor.locator('.layer-select', { hasText: 'Progreso' }).click()
+  await editor.getByRole('button', { name: 'Barra', exact: true }).click()
+  await editor.getByRole('button', { name: '+ AOD' }).click()
+  await expect(editor.getByText('Pantalla AOD', { exact: true })).toBeVisible()
+
+  await editor.getByRole('button', { name: 'Exportar' }).click()
+  await expect(editor.getByRole('radio', { name: /Proyecto FPRJ/ })).toBeChecked()
+  const download = editor.waitForEvent('download')
+  await editor.getByRole('button', { name: 'Descargar ZIP' }).click()
+  expect((await download).suggestedFilename()).toMatch(/\.zip$/)
+  await expect(editor.getByText('PROJECT_OK · FPRJ preparado')).toBeVisible()
+})
+
+test('malformed XML, non-3652 profiles, and removed /api/mi-create are rejected', async ({ editor }) => {
   const open = (name, content) => editor.getByLabel('Abrir proyecto o ZIP').setInputFiles({
     name, mimeType: 'application/octet-stream', buffer: Buffer.from(content),
   })
   await open('example.fprj', '<!DOCTYPE foo><FaceProject/>')
-  await expect(editor.getByText(/no admite DTD/)).toBeVisible()
-  await open('wfDef.json', JSON.stringify({ elementsNormal: [{ type: 'element', x: 55, image: 'abc' }] }))
-  const dialog = editor.getByRole('dialog', { name: 'Intercambio con Mi Create' })
-  await expect(dialog.getByText(/GMF experimental/)).toBeVisible()
-  const x = dialog.getByLabel('x', { exact: true })
-  await x.fill('64')
-  await x.press('Enter')
-  await dialog.getByRole('button', { name: 'Crear AOD' }).click()
-  await expect(x).toHaveValue('64')
-  await expect(dialog.getByRole('button', { name: 'Convertir a capas' })).toBeDisabled()
+  await expect(editor.getByRole('status').filter({ hasText: /no admite DTD/ })).toBeVisible()
+  await open('watch.fprj', '<FaceProject DeviceType="465"><Screen Title="Other"/></FaceProject>')
+  await expect(editor.getByRole('status').filter({ hasText: /3652/ })).toBeVisible()
+
+  const removed = await editor.request.get(new URL('/api/mi-create', editor.url()).href)
+  expect(removed.status()).toBe(404)
+
+  for (const width of [390, 1440]) {
+    await editor.setViewportSize({ width, height: 844 })
+    expect(await editor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
+  }
 })
 
-test('a number widget library carries its glyphs into a fresh project', async ({ editor }) => {
-  const dialog = await exchangeProject(editor)
-  const button = name => dialog.getByRole('button', { name })
-  await button('+ Cifras').click()
-  await expect(dialog.getByText('Recursos · 16 PNG')).toBeVisible()
-  const downloaded = editor.waitForEvent('download')
-  await button('Guardar widget').click()
-  const data = await readFile(await (await downloaded).path())
-  await button('Cerrar intercambio').click()
-  await button('Descartar cambios').click()
-  await exchangeProject(editor)
-  await dialog.getByLabel('Cargar widget').setInputFiles({ name: 'widget.zip', mimeType: 'application/zip', buffer: data })
-  await expect(dialog.getByText('Recursos · 16 PNG')).toBeVisible()
-  await button('+ Lista').click()
-  await expect(dialog.getByText('Recursos · 23 PNG')).toBeVisible()
-  await saveExchange(editor, dialog)
-  await button('Convertir a capas').click()
-  await expect(dialog).toBeHidden()
+test('v3.0 watchface_assets.zip imports icons, capsules, progress texture, and AOD persistently', async ({ editor }) => {
+  const bg = makePng(410, 502, 0, 0, 0, 255)
+  const aodBg = makePng(410, 502, 8, 8, 12, 255)
+  const hand = makePng(20, 502, 240, 240, 240, 255, true, [140, 260])
+  const sec = makePng(44, 502, 255, 60, 80, 255, true, [110, 270])
+  const cap = makePng(20, 20, 220, 180, 100, 255, true)
+  const icon = makePng(24, 24, 255, 50, 90, 255, true)
+  const capsule = makePng(96, 52, 20, 30, 48, 220, true)
+  const tex = makePng(92, 92, 0, 212, 255, 255)
+  const manifest = JSON.stringify({
+    version: 1,
+    name: 'Dragon E2E',
+    aod: true,
+    dataStyle: { valueColor: '#eaf6f2', labelColor: '#ff5566', halo: 1 },
+    modules: [
+      { id: 'date', x: 149, y: 111, style: { label: '/', panelScale: 1.05 } },
+      { id: 'heart', x: 260, y: 120, style: { label: 'BPM', iconPosition: 'top-left', iconSize: 18 } },
+    ],
+    progress: [
+      { id: 'bateria', kind: 'arc', source: 'battery', x: 50, y: 106, width: 92, height: 92, color: '#00d4ff' },
+    ],
+  })
+  const zipBytes = zipSync({
+    'background.png': bg,
+    'hour_hand.png': hand,
+    'minute_hand.png': hand,
+    'second_hand.png': sec,
+    'pivot_cap.png': cap,
+    'fondo_aod.png': aodBg,
+    'icon_heart.png': icon,
+    'marco_fecha.png': capsule,
+    'marco_modulo.png': capsule,
+    'progreso_bateria.png': tex,
+    'esfera.json': strToU8(manifest),
+  })
+  await editor.getByLabel('Abrir proyecto o ZIP').setInputFiles({
+    name: 'dragon_assets.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.from(zipBytes),
+  })
+  await expect(editor.getByText(/organizados en Dragon E2E \(con pantalla AOD\)/)).toBeVisible()
+  await expect(editor.getByRole('button', { name: 'AOD', exact: true })).toBeVisible()
   await expect(editor.getByText('Guardado local')).toBeVisible()
-})
 
-test('digital project exchange preserves an editable clock', async ({ editor }) => {
-  await editor.getByLabel('Nuevo proyecto').click()
-  await editor.getByRole('button', { name: 'Digital', exact: true }).click()
-  await expect(editor.getByRole('tab', { name: 'Núcleo' })).toBeVisible()
+  await editor.reload()
+  await expect(editor.getByRole('tab', { selected: true })).toHaveText('Dragon E2E')
+  await expect(editor.getByRole('button', { name: 'AOD', exact: true })).toBeVisible()
+  await editor.locator('.layer-select', { hasText: 'Progreso' }).click()
+  await expect(editor.getByRole('button', { name: /Arco ·/ })).toBeVisible()
+
   await editor.getByRole('button', { name: 'Exportar' }).click()
-  await editor.getByRole('button', { name: 'Editar widgets y AOD' }).click()
-  const dialog = editor.getByRole('dialog', { name: 'Intercambio con Mi Create' })
-  await expect(dialog.getByText('Widgets · 9')).toBeVisible()
-  await dialog.getByRole('button', { name: 'Convertir a capas' }).click()
-  await expect(dialog).toBeHidden()
-  await expect(editor.getByRole('tab', { selected: true })).toContainText(/Nucleo/)
-})
-
-test('folder selection opens a non-native profile with preview only', async ({ editor }, info) => {
-  const path = info.outputPath('watch')
-  await mkdir(path)
-  await writeFile(path + '/watch.fprj', '<FaceProject DeviceType="465"><Screen Title="Other"/></FaceProject>')
-  await editor.getByLabel('Carpeta Mi Create').setInputFiles(path)
-  const dialog = editor.getByRole('dialog', { name: 'Intercambio con Mi Create' })
-  const catalog = await (await editor.request.get(new URL('/api/mi-create', editor.url()).href)).json()
-  await expect(dialog.getByText((catalog.devices['465']?.name ?? 'Perfil 465') + ' ·', { exact: false })).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Convertir a capas' })).toBeDisabled()
-  const credits = editor.waitForEvent('download')
-  await dialog.getByRole('link', { name: 'Créditos y licencias' }).click()
-  expect(await readFile(await (await credits).path(), 'utf-8')).toContain('github.com/ooflet/Mi-Create')
+  await expect(editor.getByRole('radio', { name: /Proyecto FPRJ/ })).toBeChecked()
+  const download = editor.waitForEvent('download')
+  await editor.getByRole('button', { name: 'Descargar ZIP' }).click()
+  expect((await download).suggestedFilename()).toMatch(/\.zip$/)
+  await expect(editor.getByText('PROJECT_OK · FPRJ preparado')).toBeVisible()
 })

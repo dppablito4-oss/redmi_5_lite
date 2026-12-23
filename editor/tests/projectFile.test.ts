@@ -164,4 +164,49 @@ describe('projectFile validation & serialization', () => {
     assert.match(formatProjectSize(2048), /KiB/)
     assert.match(formatProjectSize(2 * 1024 * 1024), /MiB/)
   })
+
+  it('validates optional native progress and aod screens in v1 projects', () => {
+    const valid = JSON.stringify({
+      version: 1,
+      layers: [
+        {
+          id: 'progress',
+          visible: true,
+          progress: {
+            items: [{
+              id: 'bat1', kind: 'arc', source: '0841', x: 115, y: 161, width: 180, height: 180,
+              rangeMin: 0, rangeMax: 100, radius: 86, lineWidth: 10, startAngle: -135, endAngle: 135,
+              roundCaps: true, aboveHands: false, color: '#e5a64b', showTrack: true, trackColor: '#252932',
+            }],
+          },
+        },
+      ],
+      aod: [{ id: 'background', visible: true }],
+    })
+    assert.equal(readProject(valid, base, CANVAS).aod?.length, 1)
+
+    const bad = JSON.stringify({
+      version: 1,
+      layers: [{
+        id: 'progress',
+        progress: { items: [{ id: 'bad id!', kind: 'arc' }] },
+      }],
+    })
+    assert.throws(() => readProject(bad, base, CANVAS), /barras o arcos/)
+
+    const withIcons = JSON.stringify({
+      version: 1,
+      layers: [{
+        id: 'data',
+        visible: true,
+        libraries: {
+          'icon-heart': { active: 'i1', entries: [{ id: 'i1', name: 'icono_pulso.png', png: 'iVBORw0KGgo=' }] },
+          'panel-default': { active: 'p1', entries: [{ id: 'p1', name: 'marco_modulo.png', png: 'iVBORw0KGgo=' }] },
+        },
+      }],
+    })
+    const parsedIcons = readProject(withIcons, base, CANVAS)
+    assert.equal(parsedIcons.layers[0].libraries['icon-heart']?.active, 'i1')
+    assert.equal(parsedIcons.layers[0].libraries['panel-default']?.active, 'p1')
+  })
 })

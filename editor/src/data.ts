@@ -1,6 +1,6 @@
 import { addEffects } from './effects'
 import { layout, type ResolvedModuleStyle } from './modules'
-import type { ComplicationsSpec, Layer, Pair, Transform } from './model'
+import { activeArt, type ComplicationsSpec, type Layer, type Pair, type Transform } from './model'
 
 const panelsCache = new WeakMap<Layer, HTMLCanvasElement>()
 const valuesBelowCache = new WeakMap<Layer, HTMLCanvasElement>()
@@ -76,37 +76,91 @@ export function renderDataPanelsCanvas(layer: Layer, spec: ComplicationsSpec): H
   const data = layer.data
   if (data) {
     const context = canvas.getContext('2d')!
+    context.imageSmoothingQuality = 'high'
     const { entries } = layout(data, spec)
-    for (const { panel: [left, top, right, bottom], label, style } of entries) {
+    for (const { item, panel: [left, top, right, bottom], label, style } of entries) {
       if (style.showPanels) {
-        if (style.bevel) {
-          const path = [[left + 9, top], [right - 9, top], [right + 3, top + 12], [right + 3, bottom - 12],
-            [right - 9, bottom], [left + 9, bottom], [left - 3, bottom - 12], [left - 3, top + 12]]
-          context.beginPath()
-          for (const [x, y] of path) context.lineTo(x, y)
-          context.closePath()
-          context.strokeStyle = '#09090b'
-          context.lineWidth = 6
-          context.stroke()
-          const rim = context.createLinearGradient(left, top, right, bottom)
-          for (const [i, color] of [style.panelBorder, '#ffefc8', style.panelBorder, '#633b21',
-            style.panelBorder, '#ffefc8', style.panelBorder].entries()) rim.addColorStop(i / 6, color)
-          context.strokeStyle = rim
-          context.lineWidth = 3.5
+        const panelImg = activeArt(layer, 'panel-' + item.id)?.image ?? activeArt(layer, 'panel-default')?.image
+        if (panelImg) {
+          let pw = panelImg.naturalWidth || panelImg.width
+          let ph = panelImg.naturalHeight || panelImg.height
+          const boxW = right - left
+          const boxH = bottom - top
+          if (pw > boxW + 48 || ph > boxH + 64) {
+            const fit = Math.min((boxW + 20) / pw, (boxH + 20) / ph)
+            pw *= fit
+            ph *= fit
+          }
+          pw *= style.panelScale
+          ph *= style.panelScale
+          const cx = (left + right) / 2 + style.panelDx
+          const cy = (top + bottom) / 2 + style.panelDy
+          context.drawImage(panelImg, cx - pw / 2, cy - ph / 2, pw, ph)
         } else {
-          roundedRect(context, left, top, right, bottom, 8)
-          context.strokeStyle = style.panelBorder
-          context.lineWidth = 1
+          if (style.bevel) {
+            const path = [[left + 9, top], [right - 9, top], [right + 3, top + 12], [right + 3, bottom - 12],
+              [right - 9, bottom], [left + 9, bottom], [left - 3, bottom - 12], [left - 3, top + 12]]
+            context.beginPath()
+            for (const [x, y] of path) context.lineTo(x, y)
+            context.closePath()
+            context.strokeStyle = '#09090b'
+            context.lineWidth = 6
+            context.stroke()
+            const rim = context.createLinearGradient(left, top, right, bottom)
+            for (const [i, color] of [style.panelBorder, '#ffefc8', style.panelBorder, '#633b21',
+              style.panelBorder, '#ffefc8', style.panelBorder].entries()) rim.addColorStop(i / 6, color)
+            context.strokeStyle = rim
+            context.lineWidth = 3.5
+          } else {
+            roundedRect(context, left, top, right, bottom, 8)
+            context.strokeStyle = style.panelBorder
+            context.lineWidth = 1
+          }
+          context.fillStyle = style.panelFill
+          context.fill()
+          context.stroke()
         }
-        context.fillStyle = style.panelFill
-        context.fill()
-        context.stroke()
       }
+      const text = style.label !== undefined ? style.label : label.text
+      const iconImg = activeArt(layer, 'icon-' + item.id)?.image
       context.font = '600 13px ' + JSON.stringify(style.font) + ', sans-serif'
       context.textAlign = 'center'
       context.textBaseline = 'middle'
       context.fillStyle = style.labelColor
-      context.fillText(label.text, label.x, label.y)
+      if (iconImg) {
+        const natW = iconImg.naturalWidth || iconImg.width
+        const natH = iconImg.naturalHeight || iconImg.height
+        const scale = Math.min(style.iconSize / natW, style.iconSize / natH)
+        const iw = natW * scale
+        const ih = natH * scale
+        if (style.iconPosition === 'top-left') {
+          if (text) {
+            const tw = context.measureText(text).width
+            const gap = 4
+            const totalW = iw + gap + tw
+            const startX = label.x - totalW / 2
+            context.drawImage(iconImg, startX + style.iconDx, label.y - ih / 2 + style.iconDy, iw, ih)
+            context.fillText(text, startX + iw + gap + tw / 2, label.y)
+          } else {
+            context.drawImage(iconImg, label.x - iw / 2 + style.iconDx, label.y - ih / 2 + style.iconDy, iw, ih)
+          }
+        } else if (style.iconPosition === 'top') {
+          if (!text) {
+            context.drawImage(iconImg, label.x - iw / 2 + style.iconDx, label.y - ih / 2 + style.iconDy, iw, ih)
+          } else {
+            context.drawImage(iconImg, label.x - iw / 2 + style.iconDx, top - ih - 2 + style.iconDy, iw, ih)
+            context.fillText(text, label.x, label.y)
+          }
+        } else if (style.iconPosition === 'left') {
+          context.drawImage(iconImg, left - iw - 4 + style.iconDx, (top + bottom) / 2 - ih / 2 + style.iconDy, iw, ih)
+          if (text) context.fillText(text, label.x, label.y)
+        } else {
+          context.drawImage(iconImg, right + 4 + style.iconDx, (top + bottom) / 2 - ih / 2 + style.iconDy, iw, ih)
+          if (text) context.fillText(text, label.x, label.y)
+        }
+      } else if (text) {
+        context.fillText(text, label.x, label.y)
+      }
     }
   }
   panelsCache.set(layer, canvas)

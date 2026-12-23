@@ -65,7 +65,7 @@ export function useWorkspaceSync({
     const timer = window.setTimeout(() => {
       try {
         const currentTab = tabsRef.current.find(tab => tab.id === activeTabId)
-        if (currentTab) setProjectBytes(projectBlob(currentTab.present, fontOptions, currentTab.name).size)
+        if (currentTab) setProjectBytes(projectBlob(currentTab.present, fontOptions, currentTab.name, undefined, currentTab.aodLayers).size)
       } catch {
         setProjectBytes(undefined)
       }
@@ -118,7 +118,7 @@ export function useWorkspaceSync({
         if (!tab || conflicts.current.has(id)) continue
         try {
           const etag = projectRevisions.current.get(id)
-          const blob = projectBlob(tab.present, fontsRef.current, tab.name, maxProjectBytes)
+          const blob = projectBlob(tab.present, fontsRef.current, tab.name, maxProjectBytes, tab.aodLayers)
           if (id === activeTabIdRef.current) setProjectBytes(blob.size)
           const response = await fetch(projectUrl(id), {
             method: 'POST',
@@ -172,11 +172,6 @@ export function useWorkspaceSync({
 
   useEffect(() => {
     window.esferaClose = async () => {
-      const exchange = document.querySelector<HTMLDialogElement>('dialog.exchange[open]')
-      if (exchange) {
-        exchange.requestClose()
-        return 'busy'
-      }
       if (busyRef.current || exportDialogRef.current?.querySelector('fieldset:disabled') ||
           document.querySelector('.desktop-settings[aria-busy="true"]')) {
         setNotice({ text: 'Espera a que termine la operación antes de cerrar.', error: true })

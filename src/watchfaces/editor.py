@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from . import exchange, mi_create
+from . import exchange
 from .asset_pack import import_pack
 from .assets import BLACK, CANVAS, CENTER, NATIVE_GEOMETRY, WIDE_GEOMETRY, face_geometry, quantize_rgba
 from .binary import TOOLKIT_SHA256, load_toolkit
@@ -52,6 +52,7 @@ from .editor_workspace import (
 )
 from .native import build_native, select_thumbnail_colors
 from .preview import write_previews
+from .progress import ProgressWidget, progress_catalog, read_progress
 from .project import project_xml, write_project
 from .validate import validate_previews, validate_project
 
@@ -118,6 +119,9 @@ def _bootstrap_data() -> dict:
                  "preview": number.preview}
                 for number in NUMBERS
             ],
+        },
+        "progress": {
+            "sources": progress_catalog(),
         },
         "layers": [
             {"id": layer.key, "label": layer.label, "size": layer.size, "origin": layer.origin,
@@ -284,15 +288,74 @@ def read_panels(payload: dict) -> Image.Image | None:
     return rgba
 
 
+def _decode_png(encoded: str, size: tuple[int, int] | None, label: str) -> Image.Image:
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+        with Image.open(io.BytesIO(raw), formats=("PNG",)) as image:
+            if size is not None and image.size != size:
+                raise ValueError(f"{label}: se esperaban {size[0]} × {size[1]} px.")
+            if image.width > CANVAS[0] or image.height > CANVAS[1]:
+                raise ValueError(f"{label}: el recurso supera el lienzo de 410 × 502 px.")
+            rgba = image.convert("RGBA")
+    except (TypeError, binascii.Error, OSError, Image.DecompressionBombError) as error:
+        raise ValueError(f"La imagen PNG de {label} no es válida.") from error
+    rgba.info.clear()
+    return rgba
+
+
+def read_progress_payload(payload: dict) -> tuple[tuple[ProgressWidget, ...], dict[str, Image.Image], Image.Image | None]:
+    raw_items = payload.get("progressWidgets")
+    if not raw_items:
+        return (), {}, None
+    widgets = read_progress(raw_items)
+    if (any(w.source == "0826" for w in widgets) and payload.get("mode") != "png"
+            and payload.get("experimentalStress") is not True):
+        raise ValueError("El estrés requiere confirmar el formato experimental de EasyFace.")
+    encoded_imgs = payload.get("progressImages")
+    if not isinstance(encoded_imgs, dict):
+        raise ValueError("Faltan las imágenes PNG de barras o arcos.")
+    images: dict[str, Image.Image] = {}
+    for widget in widgets:
+        img = _decode_png(encoded_imgs.get(widget.image_name), (widget.width, widget.height), widget.image_name)
+        if img.getchannel("A").getextrema()[1] == 0:
+            raise ValueError(f"{widget.image_name}: la imagen no contiene píxeles visibles.")
+        images[widget.image_name] = quantize_rgba(img, 256)
+    tracks = _decode_png(payload["progressTracks"], CANVAS, "pistas de progreso") if payload.get("progressTracks") else None
+    return widgets, images, tracks
+
+
+def read_aod_analog(payload: dict, wide: bool) -> dict[str, Image.Image] | None:
+    raw_aod = payload.get("aod")
+    if not raw_aod:
+        return None
+    if not isinstance(raw_aod, dict):
+        raise ValueError("La configuración AOD no es válida.")
+    geometry = face_geometry(native=True, wide_hands=wide)
+    sizes = dict(geometry.images)
+    bg = _decode_png(raw_aod.get("background"), CANVAS, "fondo AOD")
+    background = Image.new("RGBA", CANVAS, BLACK)
+    background.alpha_composite(bg)
+    aod_images: dict[str, Image.Image] = {"background.png": quantize_rgba(background, 255)}
+    for hand_key, label in (("hour", "Horario AOD"), ("minute", "Minutero AOD"), ("center", "Tapa AOD")):
+        filename = f"{hand_key}.png"
+        sprite = _decode_png(raw_aod.get(hand_key), None, label)
+        fitted = fit_sprite(sprite, sizes[filename], label)
+        aod_images[filename] = _stretch_alpha_peak(
+            quantize_rgba(fitted, 255 if hand_key == "center" else 256)
+        )
+    return aod_images
+
+
 def prepare_native_project(
     layers: dict[str, Image.Image], payload: dict
-) -> tuple[str, str, bool, Selection, bool, dict[str, Image.Image]]:
+) -> tuple[str, str, bool, Selection, bool, tuple[ProgressWidget, ...], dict[str, Image.Image], dict[str, Image.Image] | None]:
     hidden = payload.get("hidden", [])
     profile = payload.get("geometry", "standard")
     if profile not in ("standard", "wide"):
         raise ValueError("Selecciona el perfil estándar o ancho.")
     wide = profile == "wide"
     complications = selection_for(payload)
+    progress, progress_images, progress_tracks = read_progress_payload(payload)
     data_above_hands = payload.get("dataAboveHands", False)
     if not isinstance(data_above_hands, bool):
         raise ValueError("Las opciones de indicadores no son válidas.")
@@ -309,7 +372,8 @@ def prepare_native_project(
         raise ValueError("Indica un nombre y un ID para el proyecto.")
     project_xml(
         face_id, native=True, title=title,
-        complications=complications, data_above_hands=data_above_hands, wide_hands=wide,
+        complications=complications, data_above_hands=data_above_hands,
+        wide_hands=wide, progress=progress,
     )
 
     background = Image.new("RGBA", CANVAS, BLACK)
@@ -327,6 +391,8 @@ def prepare_native_project(
         if panels is not None:
             background.alpha_composite(panels)
         glyphs = read_glyphs(payload, complications, default_above=data_above_hands)
+    if progress_tracks is not None:
+        background.alpha_composite(progress_tracks)
     background = quantize_rgba(background, 255)
 
     native_images: dict[str, Image.Image] = {"background.png": background}
@@ -339,11 +405,13 @@ def prepare_native_project(
                 quantize_rgba(image, 255 if layer.key == "center" else 256)
             )
     native_images.update(glyphs)
-    return face_id, title, wide, complications, data_above_hands, native_images
+    native_images.update(progress_images)
+    aod_images = read_aod_analog(payload, wide)
+    return face_id, title, wide, complications, data_above_hands, progress, native_images, aod_images
 
 
 def project_archive(archive: zipfile.ZipFile, layers: dict[str, Image.Image], payload: dict) -> None:
-    face_id, title, wide, complications, data_above_hands, native_images = prepare_native_project(layers, payload)
+    face_id, title, wide, complications, data_above_hands, progress, native_images, aod_images = prepare_native_project(layers, payload)
     with tempfile.TemporaryDirectory(prefix="esfera-studio-") as temp:
         directory = Path(temp)
         images = directory / "images"
@@ -352,16 +420,25 @@ def project_archive(archive: zipfile.ZipFile, layers: dict[str, Image.Image], pa
             image.save(images / filename, optimize=True)
         project = write_project(
             directory, face_id, title=title, native=True, wide_hands=wide,
-            complications=complications, data_above_hands=data_above_hands,
+            complications=complications, data_above_hands=data_above_hands, progress=progress,
         )
         write_previews(
             images, directory / "previews", native=True, wide_hands=wide,
-            complications=complications, data_above_hands=data_above_hands,
+            complications=complications, data_above_hands=data_above_hands, progress=progress,
         )
+        if aod_images is not None:
+            aod_dir = directory / "AOD"
+            (aod_dir / "images").mkdir(parents=True)
+            for filename, image in aod_images.items():
+                image.save(aod_dir / "images" / filename, optimize=True)
+            write_project(
+                aod_dir, face_id, title=title, native=True, wide_hands=wide,
+                thumbnail_colors=64, include_second=False, filename="AOD.fprj",
+            )
         validate_project(project)
         validate_previews(
             directory, native=True, wide_hands=wide,
-            complications=complications, data_above_hands=data_above_hands,
+            complications=complications, data_above_hands=data_above_hands, progress=progress,
         )
         for path in sorted(directory.rglob("*")):
             if path.is_file():
@@ -375,6 +452,7 @@ def choose_thumbnail_colors(
     wide_hands: bool = False,
     complications: Selection = False,
     data_above_hands: bool = False,
+    progress: tuple[ProgressWidget, ...] = (),
 ) -> int:
     """Pick the largest thumbnail palette size that fits EasyFace's 65,536-byte selector limit."""
     toolkit = load_toolkit(toolkit_dir)
@@ -384,13 +462,14 @@ def choose_thumbnail_colors(
         wide_hands=wide_hands,
         complications=complications,
         data_above_hands=data_above_hands,
+        progress=progress,
     )
 
 
 def compile_binary(
     layers: dict[str, Image.Image], payload: dict, compiler: CompilerConfig
 ) -> tuple[bytes, dict[str, str]]:
-    face_id, title, wide, complications, data_above_hands, native_images = prepare_native_project(layers, payload)
+    face_id, title, wide, complications, data_above_hands, progress, native_images, aod_images = prepare_native_project(layers, payload)
     status = compiler_status(compiler)
     if not status["available"]:
         raise FileNotFoundError(str(status["reason"]))
@@ -398,13 +477,21 @@ def compile_binary(
     compiler.builds_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     with tempfile.TemporaryDirectory(prefix="esfera-studio-src-") as temp:
-        source_dir = Path(temp)
+        source_dir = Path(temp) / "active"
+        source_dir.mkdir()
         for filename, image in native_images.items():
             image.save(source_dir / filename, optimize=True)
+        aod_dir: Path | None = None
+        if aod_images is not None:
+            aod_dir = Path(temp) / "aod"
+            aod_dir.mkdir()
+            for filename, image in aod_images.items():
+                image.save(aod_dir / filename, optimize=True)
         thumb_colors = (
             choose_thumbnail_colors(
                 source_dir, compiler.toolkit_dir,
-                wide_hands=wide, complications=complications, data_above_hands=data_above_hands,
+                wide_hands=wide, complications=complications,
+                data_above_hands=data_above_hands, progress=progress,
             )
             if (compiler.toolkit_dir / "xiaomi_bin_fixer.py").is_file()
             else 256
@@ -424,6 +511,8 @@ def compile_binary(
                 wide_hands=wide,
                 complications=complications,
                 data_above_hands=data_above_hands,
+                progress=progress,
+                aod_images=aod_dir,
             )
     bin_bytes = bin_path.read_bytes()
     return bin_bytes, {
@@ -456,6 +545,12 @@ def export(payload: dict) -> bytes:
                 archive.writestr("capas/data-panels.png", png_bytes(panels))
             for name, glyph in read_glyphs(payload, complications, default_above=payload.get("dataAboveHands", False)).items():
                 archive.writestr(f"capas/glyphs/{name}", png_bytes(glyph))
+        if mode == "png":
+            _, progress_images, progress_tracks = read_progress_payload(payload)
+            if progress_tracks is not None:
+                archive.writestr("capas/progress-tracks.png", png_bytes(progress_tracks))
+            for name, img in progress_images.items():
+                archive.writestr(f"capas/{name}", png_bytes(img))
     return data.getvalue()
 
 
@@ -521,6 +616,13 @@ def export_digital_artifact(payload: dict, compiler: CompilerConfig) -> tuple[by
             else:
                 background.alpha_composite(panels)
         images.update(read_glyphs(payload, complications))
+    progress, progress_images, progress_tracks = read_progress_payload(payload)
+    if progress_tracks is not None:
+        if mode == "png":
+            images["progress-tracks.png"] = progress_tracks
+        else:
+            background.alpha_composite(progress_tracks)
+    images.update(progress_images)
     images["background.png"] = background
     if mode == "png":
         data = io.BytesIO()
@@ -534,7 +636,23 @@ def export_digital_artifact(payload: dict, compiler: CompilerConfig) -> tuple[by
         (directory / "images").mkdir()
         for name, image in images.items():
             image.save(directory / "images" / name)
-        project = write_digital_project(directory, face_id, title, geometry, complications)
+        project = write_digital_project(directory, face_id, title, geometry, complications, progress)
+        raw_aod = payload.get("aod")
+        if raw_aod:
+            if not isinstance(raw_aod, dict):
+                raise ValueError("La configuración AOD digital no es válida.")
+            aod_req = raw_aod.get("clock") or requested
+            aod_geom = DigitalGeometry(*(aod_req.get(key) for key in ("x", "y", "width", "height")))
+            aod_glyphs = raw_aod.get("clockGlyphs") or assets
+            aod_imgs = {name: read_image(aod_glyphs.get(name), size, f"AOD {name}") for name, size in aod_geom.glyph_sizes().items()}
+            aod_bg = Image.new("RGBA", CANVAS, BLACK)
+            aod_bg.alpha_composite(read_image(raw_aod.get("background"), CANVAS, "AOD background.png"))
+            aod_imgs["background.png"] = aod_bg
+            aod_dir = directory / "AOD"
+            (aod_dir / "images").mkdir(parents=True)
+            for name, image in aod_imgs.items():
+                image.save(aod_dir / "images" / name)
+            write_digital_project(aod_dir, face_id, title, aod_geom, filename="AOD.fprj", is_aod=True)
         if mode == "project":
             data = io.BytesIO()
             with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -569,7 +687,6 @@ class EditorServer(ThreadingHTTPServer):
         compiler: CompilerConfig | None = None,
         projects_dir: Path | None = None,
     ):
-        self.catalog = exchange.catalog()
         super().__init__(("127.0.0.1", port), EditorHandler)
         self.dist = dist.resolve()
         self.host = f"127.0.0.1:{self.server_port}"
@@ -623,8 +740,6 @@ class EditorHandler(BaseHTTPRequestHandler):
         if not self.from_local_editor():
             return self.error(403, "Abre el editor desde la dirección local que indica Python.")
         url = urlsplit(self.path).path
-        if url == "/api/mi-create":
-            return self.respond(json.dumps(self.server.catalog).encode(), "application/json")
         if url == "/api/editor":
             return self.respond(bootstrap(self.server.compiler), "application/json")
         if url == "/api/projects":
@@ -720,7 +835,6 @@ class EditorHandler(BaseHTTPRequestHandler):
             "/api/import-pack": ("application/octet-stream", MAX_UPLOAD),
             "/api/import": ("application/octet-stream", MAX_UPLOAD),
             "/api/export": ("application/json", MAX_PROJECT_SAVE),
-            "/api/mi-create/inspect": ("application/json", 7 * 1024**2),
         }
         if url not in routes:
             return self.error(404, "Operación no encontrada.")
@@ -733,17 +847,6 @@ class EditorHandler(BaseHTTPRequestHandler):
                 bundle = exchange.read_bundle(data)
                 pack = {"bundle": bundle} if bundle is not None else import_pack(data)
                 return self.respond(json.dumps(pack).encode(), "application/json")
-            if url == "/api/mi-create/inspect":
-                if not self.server.catalog["embedded"]:
-                    return self.error(404, "Esta edición no incluye el motor de Mi Create.")
-                if self.headers.get("Origin") != f"http://{self.server.host}":
-                    return self.error(403, "Abre Esfera Studio para revisar un proyecto.")
-                payload = json.loads(data)
-                source = payload.get("source") if isinstance(payload, dict) else None
-                if not isinstance(source, str) or len(source.encode("utf-8")) > 1024**2:
-                    raise ValueError("Envía un descriptor de hasta 1 MiB.")
-                result = mi_create.inspect(payload.get("format"), source, payload.get("aod") is True)
-                return self.respond(json.dumps(result).encode(), "application/json")
             if url == "/api/import":
                 return self.respond(png_bytes(prepare_import(data)), "image/png")
             result, media_type, headers = export_artifact(json.loads(data), self.server.compiler)

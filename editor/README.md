@@ -1,6 +1,6 @@
 # Esfera Studio
 
-[Intercambio con Mi Create de ooflet y colaboradores](../docs/mi-create.md) · [Créditos y licencias](../THIRD_PARTY_NOTICES.md)
+[Arcos, barras, AOD e importación FPRJ 3652 (inspirado en Mi Create)](../docs/mi-create.md) · [Créditos y licencias](../THIRD_PARTY_NOTICES.md)
 
 Para crear o usar el **instalador y el portable para Windows**, consulta la [guía de escritorio](../docs/editor-desktop.md). Las rutas `out/editor-projects/` y `out/editor-builds/` descritas aquí corresponden al servidor de desarrollo.
 

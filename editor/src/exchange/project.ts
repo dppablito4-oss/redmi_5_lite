@@ -1,14 +1,9 @@
 import { strToU8, zipSync, type Zippable } from 'fflate'
-import { base64ToBytes, bytesToBase64 } from '../projectFile'
 import { checkedResponse, decodeImage } from '../model'
 
 // Files are text descriptors or base64 PNGs. The server checks every uploaded archive.
 export type Files = Record<string, string>
 export type Widget = Record<string, string>
-export interface Device {
-  key: string; name: string; width: number; height: number; radius: number; sources: Record<string, string>
-}
-export interface Catalog { embedded: boolean; devices: Record<string, Device> }
 export interface Sheet {
   path: string; gmf: boolean; aod: boolean; title: string; device: string; folder: string; widgets: Widget[]
   projectId?: string
@@ -45,27 +40,6 @@ export async function readBundle(file: Blob): Promise<Files> {
   const { bundle } = await response.json()
   if (!bundle) throw Error('Falta el archivo de proyecto.')
   return bundle
-}
-
-export async function downloadProject(files: Files, filename: string) {
-  const entries: Zippable = Object.create(null)
-  let total = 0
-  for (const [name, data] of Object.entries(files)) {
-    const bytes = png(name) ? base64ToBytes(data) : strToU8(data)
-    total += bytes.length
-    if (total > 32 * 1024 ** 2 || (!png(name) && bytes.length > 1024 ** 2) || Object.keys(entries).length >= 512)
-      throw Error('El proyecto excede los límites de intercambio.')
-    entries[name] = bytes
-  }
-  const blob = new Blob([new Uint8Array(zipSync(entries, { level: 1 }))], { type: 'application/zip' })
-  // Keep the archive within the same path, pixel and size constraints used on import.
-  await readBundle(blob)
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename + '.zip'
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
 
 function parseXml(source: string) {
@@ -135,35 +109,6 @@ export function sheet(files: Files, path: string, aod = false): Sheet {
     } }
 }
 
-export function metadata(text: string, field: 'Title' | 'Id', value: string) {
-  const { xml, root, screen } = parseXml(text)
-  if (field === 'Id' && !/^\d{9}$/.test(value)) throw Error('Usa nueve dígitos para el ID.')
-  if (field === 'Title' && (!value.trim() || value.length > 80)) throw Error('Usa un título de 1 a 80 caracteres.')
-  const target = field === 'Id' ? root : screen
-  target.setAttribute(field, value)
-  return new XMLSerializer().serializeToString(xml)
-}
-
-export function addAod(files: Files, active: Sheet): Files {
-  const dir = directory(active.path)
-  const result = { ...files }
-  if (active.gmf) {
-    const json = JSON.parse(files[active.path])
-    if (json.elementsAod?.length) throw Error('Ya hay una pantalla AOD.')
-    json.elementsAod = json.elementsNormal
-    result[active.path] = JSON.stringify(json, null, 2)
-  } else {
-    const path = dir + 'AOD/AOD.fprj'
-    if (Object.keys(files).some(name => name.toLowerCase().startsWith((dir + 'AOD/').toLowerCase())))
-      throw Error('El proyecto ya contiene una carpeta AOD.')
-    result[path] = files[active.path]
-  }
-  for (const [name, data] of Object.entries(files)) {
-    if (name.startsWith(active.folder)) result[dir + (active.gmf ? 'images_aod/' : 'AOD/images/') + name.slice(active.folder.length)] = data
-  }
-  return result
-}
-
 export async function resources(files: Files, folder: string) {
   const images = new Map<string, HTMLImageElement>()
   for (const [path, data] of Object.entries(files)) {
@@ -174,39 +119,10 @@ export async function resources(files: Files, folder: string) {
   return images
 }
 
-export function generatedPng(width: number, height: number, color: string) {
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const c = canvas.getContext('2d')!
-  c.fillStyle = color
-  c.fillRect(0, 0, width, height)
-  return canvas.toDataURL().split(',')[1]
-}
-
-export async function importResource(file: File, limit: number) {
-  if (file.size > limit) throw Error('Imagen demasiado grande.')
-  const response = await checkedResponse(await fetch('/api/import', {
-    method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
-  }))
-  return bytesToBase64(await response.arrayBuffer())
-}
-
-// A component is a single FPRJ widget and just the PNGs it references.
-export function component(files: Files, active: Sheet, index: number) {
-  const { xml, screen } = parseXml(files[active.path])
-  const widget = active.widgets[index]
-  const node = screen.querySelectorAll(':scope > Widget')[index]
-  if (!node || node.children.length) throw Error('Selecciona un widget FPRJ individual.')
-  screen.replaceChildren(node)
-  screen.setAttribute('Bitmap', '')
-  const result: Files = { 'widget.fprj': new XMLSerializer().serializeToString(xml) }
-  const refs = Object.values(widget).flatMap(v => v.split('|')).map(v => v.replace(/^\(\d+\):/, '').toLowerCase())
-  const wanted = new Set(refs)
+export function asZip(files: Files): Blob {
+  const entries: Zippable = Object.create(null)
   for (const [name, data] of Object.entries(files)) {
-    if (!name.toLowerCase().startsWith(active.folder.toLowerCase())) continue
-    const file = name.slice(active.folder.length)
-    if (wanted.has(file.toLowerCase())) result['images/' + file] = data
+    entries[name] = strToU8(data)
   }
-  return result
+  return new Blob([new Uint8Array(zipSync(entries, { level: 0 }))], { type: 'application/zip' })
 }

@@ -10,6 +10,7 @@ from PIL import Image, ImageChops
 from .assets import CANVAS, THUMBNAIL, read_png
 from .complications import Selection, layout_for, selection_from_xml, render_data, write_widgets
 from .preview import PREVIEW_TIMES
+from .progress import ProgressWidget, progress_from_xml, render_progress, write_progress_widgets
 from .project import DEVICE_TYPE, shape
 
 COLON_WIDTH = 24
@@ -47,7 +48,8 @@ def is_digital_project(root: ET.Element) -> bool:
     return root.find("Screen/Widget[@Name='DigitalHours']") is not None
 
 
-def digital_xml(face_id: str, title: str, geometry: DigitalGeometry, complications: Selection) -> ET.Element:
+def digital_xml(face_id: str, title: str, geometry: DigitalGeometry, complications: Selection,
+                progress: tuple[ProgressWidget, ...] = ()) -> ET.Element:
     if not isinstance(face_id, str) or len(face_id) != 9 or not face_id.isascii() or not face_id.isdecimal():
         raise ValueError("El ID de este proyecto debe tener nueve dígitos ASCII.")
     if not isinstance(title, str) or not 1 <= len(title) <= 23 or not title.isascii() or not title.isprintable():
@@ -65,10 +67,13 @@ def digital_xml(face_id: str, title: str, geometry: DigitalGeometry, complicatio
                   Bitmap="colon.png")
     if complications:
         write_widgets(screen, complications)
+    if progress:
+        write_progress_widgets(screen, progress)
     return root
 
 
-def render_digital(images: Path, geometry: DigitalGeometry, at: time, complications: Selection) -> Image.Image:
+def render_digital(images: Path, geometry: DigitalGeometry, at: time, complications: Selection,
+                   progress: tuple[ProgressWidget, ...] = ()) -> Image.Image:
     image = read_png(images / "background.png")
     for number, left, digit_names in zip((at.hour, at.minute), (geometry.x, geometry.minute_x),
                                         CLOCK_DIGITS, strict=True):
@@ -77,6 +82,8 @@ def render_digital(images: Path, geometry: DigitalGeometry, at: time, complicati
     image.alpha_composite(read_png(images / "colon.png"), (geometry.x + 2 * geometry.width, geometry.y))
     if complications:
         render_data(image, images, complications)
+    if progress:
+        render_progress(image, images, progress)
     return image
 
 
@@ -85,22 +92,25 @@ def digital_thumbnail(frame: Image.Image, colors: int = THUMBNAIL_COLORS) -> Ima
 
 
 def write_digital_project(directory: Path, face_id: str, title: str, geometry: DigitalGeometry,
-                          complications: Selection = False) -> Path:
-    root = digital_xml(face_id, title, geometry, complications)
+                          complications: Selection = False,
+                          progress: tuple[ProgressWidget, ...] = (),
+                          *, filename: str = "digital.fprj", is_aod: bool = False) -> Path:
+    root = digital_xml(face_id, title, geometry, complications, progress)
     images = directory / "images"
     previews = directory / "previews"
-    previews.mkdir()
+    previews.mkdir(exist_ok=True)
     for at in PREVIEW_TIMES:
-        render_digital(images, geometry, at, complications).save(previews / f"{at:%H%M%S}.png")
-    digital_thumbnail(render_digital(images, geometry, PREVIEW_TIMES[-1], complications)).save(images / "thumbnail.png")
-    path = directory / "digital.fprj"
+        render_digital(images, geometry, at, complications, progress).save(previews / f"{at:%H%M%S}.png")
+    digital_thumbnail(render_digital(images, geometry, PREVIEW_TIMES[-1], complications, progress)).save(images / "thumbnail.png")
+    path = directory / filename
     ET.indent(root)
     ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
-    validate_digital_project(path, root, previews=True)
+    validate_digital_project(path, root, previews=not is_aod, check_aod=not is_aod)
     return path
 
 
-def validate_digital_project(path: Path, root: ET.Element, *, previews: bool = False) -> str:
+def validate_digital_project(path: Path, root: ET.Element, *, previews: bool = False,
+                             check_aod: bool = True) -> str:
     hours = root.find("Screen/Widget[@Name='DigitalHours']")
     if hours is None:
         raise ValueError("Falta el descriptor de horas digitales.")
@@ -110,7 +120,8 @@ def validate_digital_project(path: Path, root: ET.Element, *, previews: bool = F
         raise ValueError("Geometría de hora digital inválida.") from error
     title, face_id = root.find("Screen").get("Title"), root.get("Id", "")
     complications = selection_from_xml(root)
-    expected = digital_xml(face_id, title, geometry, complications)
+    progress = progress_from_xml(root)
+    expected = digital_xml(face_id, title, geometry, complications, progress)
     if [(el.tag, el.attrib, len(el)) for el in root.iter()] != [
             (el.tag, el.attrib, len(el)) for el in expected.iter()]:
         raise ValueError("El FPRJ no coincide con el perfil digital experimental.")
@@ -123,6 +134,10 @@ def validate_digital_project(path: Path, root: ET.Element, *, previews: bool = F
         alpha = image.getchannel("A").getextrema()
         if image.size != size or alpha[0] != 0 or alpha[1] == 0:
             raise ValueError(f"{name}: dimensiones o transparencia incorrectas.")
+    for widget in progress:
+        p_img = read_png(images / widget.image_name)
+        if p_img.size != (widget.width, widget.height) or p_img.getchannel("A").getextrema()[1] == 0:
+            raise ValueError(f"{widget.image_name}: dimensiones o transparencia incorrectas.")
     background = read_png(images / "background.png")
     thumbnail = read_png(images / "thumbnail.png")
     if (background.size != CANVAS or thumbnail.size != THUMBNAIL
@@ -132,7 +147,14 @@ def validate_digital_project(path: Path, root: ET.Element, *, previews: bool = F
     if previews:
         for at in PREVIEW_TIMES:
             actual = read_png(path.parent / "previews" / f"{at:%H%M%S}.png")
-            expected = render_digital(images, geometry, at, complications)
+            expected = render_digital(images, geometry, at, complications, progress)
             if actual.size != CANVAS or ImageChops.difference(actual, expected).getbbox(alpha_only=False):
                 raise ValueError(f"La vista previa digital {at} difiere de los glifos del proyecto.")
+    if check_aod:
+        aod_path = path.parent / "AOD" / "AOD.fprj"
+        if aod_path.is_file():
+            aod_root = ET.parse(aod_path).getroot()
+            if not is_digital_project(aod_root) or selection_from_xml(aod_root) or progress_from_xml(aod_root):
+                raise ValueError("La pantalla AOD digital solo admite fondo y hora digital.")
+            validate_digital_project(aod_path, aod_root, previews=False, check_aod=False)
     return face_id

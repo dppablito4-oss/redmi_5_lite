@@ -119,6 +119,13 @@ export function LayerList({ layers, selected, part, spec, busy, thumbnail, onSel
           spec.modules.find(item => item.id === id)!.title, part?.kind === 'module' && part.id === id))
           : <li className="layer-empty">Selecciona Datos para añadir un indicador.</li>)
       }
+      if (layer.progress) {
+        const items = layer.progress.items
+        return row(layer, layer.label, items.length ? items.map(item => child(layer.id, { kind: 'progress', id: item.id },
+          (item.kind === 'arc' ? 'Arco' : 'Barra') + ' · ' + item.source,
+          part?.kind === 'progress' && part.id === item.id))
+          : <li className="layer-empty">Selecciona Progreso para añadir arcos o barras.</li>)
+      }
       return row(layer)
     })}
   </ul>

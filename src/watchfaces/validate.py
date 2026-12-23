@@ -8,6 +8,7 @@ from .assets import CANVAS, CENTER, THUMBNAIL, face_geometry, read_png
 from .complications import Selection, layout_for, data_over_hands, selection_from_xml
 from .digital import is_digital_project, validate_digital_project
 from .preview import PREVIEW_TIMES, render
+from .progress import ProgressWidget, progress_from_xml
 from .project import project_xml, uses_native_geometry, uses_wide_hands
 
 
@@ -21,7 +22,8 @@ def check_png(path: Path, size: tuple[int, int], transparent: bool = False) -> I
 
 
 def validate_assets(directory: Path, *, native: bool = False, complications: Selection = False,
-                    data_above_hands: bool = False, wide_hands: bool = False) -> None:
+                    data_above_hands: bool = False, wide_hands: bool = False,
+                    progress: tuple[ProgressWidget, ...] = (), include_second: bool = True) -> None:
     geometry = face_geometry(native, wide_hands)
     background = check_png(directory / "background.png", CANVAS)
     if native and background.getcolors(maxcolors=256) is None:
@@ -39,8 +41,18 @@ def validate_assets(directory: Path, *, native: bool = False, complications: Sel
             for name in dict.fromkeys(names):
                 if check_png(directory / name, size, transparent=True).getcolors(maxcolors=256) is None:
                     raise ValueError(f"{name}: los recursos nativos admiten hasta 256 colores RGBA")
+    for widget in progress:
+        p_img = read_png(directory / widget.image_name)
+        if p_img.size != (widget.width, widget.height):
+            raise ValueError(f"{widget.image_name}: se esperaban dimensiones {(widget.width, widget.height)}, se obtuvo {p_img.size}")
+        if p_img.getchannel("A").getextrema()[1] == 0:
+            raise ValueError(f"{widget.image_name}: canal alfa incorrecto")
+        if native and p_img.getcolors(maxcolors=256) is None:
+            raise ValueError(f"{widget.image_name}: los recursos nativos admiten hasta 256 colores RGBA")
     max_radius = min(*CENTER, CANVAS[0] - CENTER[0], CANVAS[1] - CENTER[1])
     for hand in geometry.hands:
+        if hand.name == "second" and not include_second:
+            continue
         image = check_png(directory / hand.filename, hand.size, transparent=True)
         if native and image.getcolors(maxcolors=256) is None:
             raise ValueError(f"{hand.filename}: los recursos nativos admiten hasta 256 colores RGBA")
@@ -66,40 +78,57 @@ def validate_assets(directory: Path, *, native: bool = False, complications: Sel
 
 
 def validate_previews(directory: Path, *, native: bool = False, complications: Selection = False,
-                      data_above_hands: bool = False, wide_hands: bool = False) -> None:
+                      data_above_hands: bool = False, wide_hands: bool = False,
+                      progress: tuple[ProgressWidget, ...] = (), include_second: bool = True) -> None:
     images = directory / "images"
     validate_assets(images, native=native, complications=complications,
-                    data_above_hands=data_above_hands, wide_hands=wide_hands)
+                    data_above_hands=data_above_hands, wide_hands=wide_hands,
+                    progress=progress, include_second=include_second)
     for at in PREVIEW_TIMES:
         preview = check_png(directory / "previews" / f"{at:%H%M%S}.png", CANVAS)
         expected = render(images, at, native=native, complications=complications,
-                          data_above_hands=data_above_hands, wide_hands=wide_hands)
+                          data_above_hands=data_above_hands, wide_hands=wide_hands,
+                          progress=progress, include_second=include_second)
         if ImageChops.difference(preview, expected).getbbox(alpha_only=False):
             raise ValueError(f"Vista previa {at} no coincide con la composición")
 
 
-def validate_project(path: Path) -> str:
-    if (path.parent / "AOD" / path.name).exists():
-        raise ValueError("La esfera de prueba solo admite una pantalla activa")
-    root = ET.parse(path).getroot()
-    if is_digital_project(root):
-        return validate_digital_project(path, root)
+def _validate_analog_screen(path: Path, root: ET.Element, *, include_second: bool = True) -> str:
     face_id = root.get("Id", "")
     native = uses_native_geometry(root)
     wide_hands = uses_wide_hands(root)
     complications = selection_from_xml(root)
+    progress = progress_from_xml(root)
     title = root.find("Screen").get("Title") if native else None
     above = data_over_hands(root)
     expected = project_xml(face_id, native=native, title=title, complications=complications,
-                           data_above_hands=above, wide_hands=wide_hands)
+                           data_above_hands=above, wide_hands=wide_hands,
+                           progress=progress, include_second=include_second)
     actual_elements = [(element.tag, element.attrib, len(element)) for element in root.iter()]
     expected_elements = [(element.tag, element.attrib, len(element)) for element in expected.iter()]
     if actual_elements != expected_elements:
         raise ValueError("El FPRJ no coincide con la esfera analógica de prueba")
     images = path.parent / "images"
     validate_assets(images, native=native, complications=complications,
-                    data_above_hands=above, wide_hands=wide_hands)
+                    data_above_hands=above, wide_hands=wide_hands,
+                    progress=progress, include_second=include_second)
     thumbnail = check_png(images / "thumbnail.png", THUMBNAIL)
     if thumbnail.getcolors(maxcolors=256) is None:
         raise ValueError("EasyFace admite hasta 256 colores en la miniatura")
+    return face_id
+
+
+def validate_project(path: Path) -> str:
+    if (path.parent / "AOD" / path.name).exists() and path.name != "AOD.fprj":
+        raise ValueError("Usa AOD/AOD.fprj para la pantalla siempre encendida")
+    root = ET.parse(path).getroot()
+    if is_digital_project(root):
+        return validate_digital_project(path, root)
+    face_id = _validate_analog_screen(path, root, include_second=True)
+    aod_path = path.parent / "AOD" / "AOD.fprj"
+    if aod_path.is_file():
+        aod_root = ET.parse(aod_path).getroot()
+        if not uses_native_geometry(aod_root):
+            raise ValueError("La pantalla AOD requiere geometría nativa")
+        _validate_analog_screen(aod_path, aod_root, include_second=False)
     return face_id

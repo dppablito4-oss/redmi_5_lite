@@ -1,8 +1,9 @@
 import type { DigitalStyle } from './digital'
+import type { ProgressSourceSpec, ProgressStyle } from './progress'
 
 export type Pair = [number, number]
 export type Rect = [number, number, number, number]
-export type LayerId = `extra-${string}` | 'background' | 'ticks' | 'numbers' | 'letters' | 'data' | 'hour' | 'minute' | 'second' | 'center' | 'digital'
+export type LayerId = `extra-${string}` | 'background' | 'ticks' | 'numbers' | 'letters' | 'data' | 'progress' | 'hour' | 'minute' | 'second' | 'center' | 'digital'
 export type Fit = 'contain' | 'cover' | 'stretch'
 export type Geometry = 'standard' | 'wide'
 export type DialShape = 'circle' | 'ellipse' | 'square' | 'roundedRect'
@@ -28,9 +29,12 @@ export interface ComplicationNumberSpec {
   preview: string
 }
 
+export type IconPosition = 'top' | 'top-left' | 'left' | 'right'
+
 export interface ModuleStyleOverride extends ArtEffects {
   font?: string
   fontSize?: number
+  label?: string
   valueColor?: string
   labelColor?: string
   showPanels?: boolean
@@ -38,6 +42,13 @@ export interface ModuleStyleOverride extends ArtEffects {
   panelBorder?: string
   bevel?: boolean
   aboveHands?: boolean
+  iconPosition?: IconPosition
+  iconSize?: number
+  iconDx?: number
+  iconDy?: number
+  panelScale?: number
+  panelDx?: number
+  panelDy?: number
 }
 
 export interface ModulePosition {
@@ -90,6 +101,7 @@ export interface Profile {
   compiler: { available: boolean; reason?: string }
   geometries: Record<Geometry, Partial<Record<LayerId, Pair>>>
   complications: ComplicationsSpec
+  progress?: { sources: ProgressSourceSpec[] }
   layers: LayerDefinition[]
 }
 
@@ -154,7 +166,7 @@ export type MarkShape = 'line' | 'rectangle' | 'circle' | 'triangle' | 'diamond'
 export const markGroupLabels = { minor: 'Marcas de segundos', major: 'Marcas cada 5 minutos' } as const
 export type MarkGroup = keyof typeof markGroupLabels
 export type DialPart = { kind: 'hour'; hour: number } | { kind: 'marks'; group: MarkGroup; index?: number }
-export type LayerPart = DialPart | { kind: 'module'; id: string }
+export type LayerPart = DialPart | { kind: 'module'; id: string } | { kind: 'progress'; id: string }
 
 export interface MarkOverride extends ArtEffects {
   x?: number
@@ -228,6 +240,7 @@ export interface Layer extends Omit<LayerDefinition, 'png'> {
   libraries: Record<string, Library>
   dial?: DialStyle
   data?: DataStyle
+  progress?: ProgressStyle
   digital?: DigitalStyle
 }
 
@@ -238,7 +251,8 @@ export const initialTime = '10:08:35'
 export const referenceTimes = ['00:00:00', '03:15:30', '06:30:45', initialTime]
 export const isHand = (id: LayerId) => id === 'hour' || id === 'minute' || id === 'second'
 export const isData = (id: LayerId) => id === 'data'
-export const isWidget = (id: LayerId) => isData(id) || id === 'digital'
+export const isProgress = (id: LayerId) => id === 'progress'
+export const isWidget = (id: LayerId) => isData(id) || isProgress(id) || id === 'digital'
 export const customSize = (id: LayerId) => isHand(id) || id === 'center'
 export interface FontOption {
   family: string
@@ -448,6 +462,16 @@ export async function createBlankLayers(profile: Profile): Promise<Layer[]> {
     makeDialLayer('numbers', 'Números'),
     makeDialLayer('letters', 'Letras'),
     createDataLayer(profile.canvas),
+    {
+      id: 'progress',
+      label: 'Progreso',
+      size: profile.canvas,
+      origin: [0, 0],
+      visible: false,
+      transform: defaultTransform({ id: 'progress', size: profile.canvas }),
+      libraries: {},
+      progress: { items: [] },
+    },
     makeArtLayer('hour', 'Horario', hourSize, centeredOrigin(hourSize), hourImg),
     makeArtLayer('minute', 'Minutero', minuteSize, centeredOrigin(minuteSize), minuteImg),
     makeArtLayer('second', 'Segundero', secondSize, centeredOrigin(secondSize), secondImg),

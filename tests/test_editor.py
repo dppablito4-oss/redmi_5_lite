@@ -228,7 +228,7 @@ def test_same_second_compilations_use_unique_output_directories(tmp_path, monkey
     monkeypatch.setattr(editor_module, "datetime", FixedClock)
     monkeypatch.setattr(editor_module, "compiler_status", lambda _cfg: {"available": True})
     monkeypatch.setattr(editor_module, "prepare_native_project",
-                        lambda *_: ("746000123", "Orbita", False, False, False, {}))
+                        lambda *_: ("746000123", "Orbita", False, False, False, (), {}, None))
     monkeypatch.setattr(editor_module, "choose_thumbnail_colors", choose_thumbnail_colors)
     monkeypatch.setattr(editor_module, "build_native", fake_build_native)
 

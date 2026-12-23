@@ -1,18 +1,17 @@
 import { ArrowDownToLine, X } from 'lucide-react'
 import { useState, type FormEvent, type RefObject } from 'react'
-import { readBundle, type Files } from './exchange/project'
 import { moduleExportPayload, positions } from './modules'
+import { progressExportPayload, renderProgressSprites, renderProgressTracksCanvas } from './progress'
 import { clippedEffect } from './effects'
 import { sprite } from './canvas'
 import { renderComplicationGlyphs, renderDataPanelsCanvas } from './data'
 import { digitalGlyphs } from './digital'
-import { decorative, checkedResponse, customSize, faceIdForTitle, formatSize, isData, isExtra, slugForTitle, type Geometry, type Layer, type Profile } from './model'
+import { decorative, checkedResponse, customSize, faceIdForTitle, formatSize, isData, isExtra, isProgress, slugForTitle, type Geometry, type Layer, type Profile } from './model'
 
 type ExportMode = 'bin' | 'project' | 'png'
 
-export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defaultTitle, onSuccess, onExchange }: {
-  onExchange: (files: Files) => void
-  profile: Profile; layers: Layer[]; dialog: RefObject<HTMLDialogElement | null>; blocked: boolean
+export function ExportDialog({ profile, layers, aodLayers, dialog, blocked, pureBlack, defaultTitle, onSuccess }: {
+  profile: Profile; layers: Layer[]; aodLayers?: Layer[]; dialog: RefObject<HTMLDialogElement | null>; blocked: boolean
   pureBlack: number; defaultTitle: string; onSuccess: (message: string) => void
 }) {
   const compilerReady = profile.compiler.available
@@ -27,11 +26,14 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
   const [error, setError] = useState('')
   const faceId = customId ?? faceIdForTitle(title)
   const dataLayer = layers.find(layer => isData(layer.id))
+  const progressLayer = layers.find(layer => isProgress(layer.id))
   const clock = layers.find(layer => layer.digital)
   const modules = dataLayer?.visible && dataLayer.data ? positions(dataLayer.data, profile.complications).filter(m => m.visible) : []
   const enabled = profile.complications.modules.filter(s => modules.some(m => m.id === s.id))
+  const progressItems = progressLayer?.visible && progressLayer.progress ? progressLayer.progress.items : []
   const complications = modules.length > 0
-  const needsStress = effectiveMode !== 'png' && modules.some(m => m.id === 'stress')
+  const hasAod = Boolean(aodLayers?.length)
+  const needsStress = effectiveMode !== 'png' && (modules.some(m => m.id === 'stress') || progressItems.some(p => p.source === '0826'))
   const wantsWide = layers.some(layer => profile.geometries.standard[layer.id]?.some((value, index) => layer.size[index] > value))
   const selected = geometry ?? (wantsWide ? 'wide' : 'standard')
   const sizes = profile.geometries[selected]
@@ -79,21 +81,21 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
           if (decorative(item.id) && item.visible) ctx.drawImage(sprite(item), 0, 0)
         }
         const nativeLayers = Object.fromEntries(
-          layers.filter(layer => !isData(layer.id) && !decorative(layer.id)).map(layer => [layer.id, png(sprite(layer))]),
+          layers.filter(layer => !isData(layer.id) && !isProgress(layer.id) && !decorative(layer.id)).map(layer => [layer.id, png(sprite(layer))]),
         )
         nativeLayers.background = png(merged)
         Object.assign(body, {
           geometry: selected,
           decorationOrder: ['background'],
           layers: nativeLayers,
-          hidden: layers.filter(layer => !layer.visible && !isData(layer.id) && !decorative(layer.id)).map(layer => layer.id),
+          hidden: layers.filter(layer => !layer.visible && !isData(layer.id) && !isProgress(layer.id) && !decorative(layer.id)).map(layer => layer.id),
         })
       } else {
         Object.assign(body, {
           geometry: selected,
           decorationOrder: layers.filter(layer => decorative(layer.id)).map(layer => layer.id),
-          layers: Object.fromEntries(layers.filter(layer => !isData(layer.id)).map(layer => [layer.id, png(sprite(layer))])),
-          hidden: layers.filter(layer => !layer.visible && !isData(layer.id)).map(layer => layer.id),
+          layers: Object.fromEntries(layers.filter(layer => !isData(layer.id) && !isProgress(layer.id)).map(layer => [layer.id, png(sprite(layer))])),
+          hidden: layers.filter(layer => !layer.visible && !isData(layer.id) && !isProgress(layer.id)).map(layer => layer.id),
         })
       }
       if (complications && dataLayer?.data) {
@@ -104,17 +106,46 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
         body.dataPanels = renderDataPanelsCanvas(dataLayer, profile.complications).toDataURL('image/png').split(',')[1]
         body.glyphs = renderComplicationGlyphs(dataLayer, profile.complications)
       }
-      const action = effectiveMode === 'project' ? ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value : ''
+      if (progressItems.length && progressLayer) {
+        if (needsStress) body.experimentalStress = experimentalStress
+        body.progressWidgets = progressExportPayload(progressLayer)
+        body.progressTracks = renderProgressTracksCanvas(progressLayer).toDataURL('image/png').split(',')[1]
+        body.progressImages = renderProgressSprites(progressLayer)
+      }
+      if (effectiveMode !== 'png' && aodLayers?.length) {
+        const aodMerged = document.createElement('canvas')
+        ;[aodMerged.width, aodMerged.height] = profile.canvas
+        const aodCtx = aodMerged.getContext('2d')!
+        aodCtx.fillStyle = '#000000'
+        aodCtx.fillRect(0, 0, aodMerged.width, aodMerged.height)
+        for (const item of aodLayers) {
+          if (decorative(item.id) && item.visible) aodCtx.drawImage(sprite(item), 0, 0)
+        }
+        const aodClock = aodLayers.find(l => l.digital)
+        if (aodClock?.digital) {
+          body.aod = {
+            background: png(aodMerged),
+            clock: aodClock.digital,
+            clockGlyphs: Object.fromEntries(Object.entries(digitalGlyphs(aodClock.digital, aodClock.transform)).map(([name, canvas]) => [name, png(canvas)])),
+          }
+        } else {
+          const getAod = (id: Layer['id']) => aodLayers.find(l => l.id === id)
+          const hour = getAod('hour'), minute = getAod('minute'), center = getAod('center')
+          if (hour && minute && center) {
+            body.aod = {
+              background: png(aodMerged),
+              hour: png(sprite(hour)),
+              minute: png(sprite(minute)),
+              center: png(sprite(center)),
+            }
+          }
+        }
+      }
       const response = await checkedResponse(await fetch('/api/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       }))
-      if (action === 'edit') {
-        onExchange(await readBundle(await response.blob()))
-        dialog.current?.close()
-        return
-      }
       const sha = response.headers.get('X-Watchface-Sha256')
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement('a')
@@ -184,6 +215,12 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
           {complications && dataLayer?.data && (
             <p className="export-advice">Indicadores incluidos: {enabled.map(m => m.title).join(', ')}{!clock && (dataLayer.data.aboveHands ? ' (sobre las agujas)' : ' (bajo las agujas)')}.</p>
           )}
+          {(progressItems.length > 0 || hasAod) && (
+            <p className="export-advice">
+              Incluye {[progressItems.length ? `${progressItems.length} barra(s)/arco(s) nativo(s)` : '', hasAod ? 'pantalla AOD' : ''].filter(Boolean).join(' y ')}.
+              Estado: <strong>VALIDATION_OK</strong> en escritorio (pendiente de prueba física en tu reloj).
+            </p>
+          )}
           {needsStress && <label className="checkbox-field">
             <input name="experimental-stress" type="checkbox" required checked={experimentalStress} onChange={e => setStress(e.target.checked)} />
             <span>Exportar estrés solo para ensayos. El perfil indica formato 102. Compatibilidad física sin verificar.</span>
@@ -201,13 +238,6 @@ export function ExportDialog({ profile, layers, dialog, blocked, pureBlack, defa
         Para FPRJ o BIN, restablece la opacidad al 100 % en {translucentParts.map(layer => layer.label).join(', ')}.
         Puedes guardar la opacidad actual en Capas PNG.
       </p>}
-      {effectiveMode === 'project' && <div className="exchange-options">
-        <small>Mi Create · ooflet y colaboradores · GPLv3</small>
-        <div className="button-row">
-          <button className="secondary-button" type="submit" value="edit" disabled={exporting || blocked || !!translucentParts.length}>
-            Editar widgets y AOD</button>
-        </div>
-      </div>}
       {error && <p role="alert" className="error-text">{error}</p>}
       <div className="export-actions">
         <button className="secondary-button" type="button" disabled={exporting} onClick={() => dialog.current?.close()}>

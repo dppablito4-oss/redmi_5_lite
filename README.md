@@ -23,7 +23,7 @@ Esferas analógicas originales de 410 × 502 px, con agujas movidas por el reloj
 
 ## Editor visual: Esfera Studio
 
-[Intercambio con Mi Create de ooflet y colaboradores](docs/mi-create.md) · [Créditos y licencias](THIRD_PARTY_NOTICES.md)
+[Arcos, barras, AOD e importación FPRJ 3652 (inspirado en Mi Create)](docs/mi-create.md) · [Créditos y licencias](THIRD_PARTY_NOTICES.md)
 
 La [edición experimental de escritorio para Windows](docs/editor-desktop.md) conserva el editor analógico y digital. Permite generar un instalador por usuario con Inno Setup y una edición portable en ZIP. Las dos usan Python, pywebview y WebView2.
 

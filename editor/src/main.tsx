@@ -5,6 +5,7 @@ import { reactor } from './presets'
 import { Editor, type InitialTab } from './Editor'
 import { checkedResponse, createDataLayer, fonts as builtInFonts, loadLayer, makeTabId,
   type FontOption, type Layer, type Profile } from './model'
+import { createProgressLayer } from './progress'
 import { parseProject } from './projectFile'
 import { readProject, readWorkspace, type WorkspaceVersion } from './workspace'
 import './style.css'
@@ -33,8 +34,9 @@ function App() {
         const sampleLayers = await Promise.all(profile.layers.map(loadLayer))
         const lettersIndex = sampleLayers.findIndex(layer => layer.id === 'letters')
         const dataLayer = createDataLayer(profile.canvas)
-        if (lettersIndex >= 0) sampleLayers.splice(lettersIndex + 1, 0, dataLayer)
-        else sampleLayers.push(dataLayer)
+        const progressLayer = createProgressLayer(profile.canvas)
+        if (lettersIndex >= 0) sampleLayers.splice(lettersIndex + 1, 0, dataLayer, progressLayer)
+        else sampleLayers.push(dataLayer, progressLayer)
 
         const mergedFonts: FontOption[] = [...builtInFonts]
         const tabs: InitialTab[] = []
@@ -55,7 +57,7 @@ function App() {
               for (const font of parsed.fonts) {
                 if (font.data && !mergedFonts.some(item => item.family === font.family)) mergedFonts.push(font)
               }
-              tabs.push({ id: entry.id, name: parsed.name || entry.name, layers: parsed.layers, closed: entry.closed, etag })
+              tabs.push({ id: entry.id, name: parsed.name || entry.name, layers: parsed.layers, aodLayers: parsed.aodLayers, closed: entry.closed, etag })
             } catch {
               // Skip unreadable project file so remaining tabs still open.
             }

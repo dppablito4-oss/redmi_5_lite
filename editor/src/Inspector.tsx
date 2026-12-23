@@ -1,4 +1,5 @@
 import { ModuleControls } from './ModuleControls'
+import { ProgressControls } from './ProgressControls'
 import { VisualControls } from './VisualControls'
 import { ImagePlus, Trash2, Type } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -8,8 +9,9 @@ import { NumberEffectFields, NumberingControls } from './NumberingControls'
 import { ColorField, EffectFields, NumberField } from './PropertyFields'
 import { colonWidth, type DigitalStyle } from './digital'
 import { positions, replaceModule } from './modules'
-import { activeArt, layerKind, customSize, formatSize, indexCount, isData, isHourIndex, library, markGroupLabels,
+import { activeArt, layerKind, customSize, formatSize, indexCount, isData, isHourIndex, isProgress, library, markGroupLabels,
   type ArtEffects, type DataStyle, type DialStyle, type Layer, type MarkGroup, type Pair, type Profile, type Transform } from './model'
+import type { ProgressStyle } from './progress'
 import { numberAppearance } from './numbering'
 
 function DialControls({ layer, onDial, fonts, onFont, onImport, onChoose, working }: {
@@ -136,14 +138,15 @@ function ResourceEffects({ layer, slot, onEdit, onDial, onArtEffects }: {
 }
 
 export function Inspector({ tab, setTab, layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
-  hour, markGroup, markIndex, onMarkIndex, moduleFocus, onModuleFocus, onShowLayer, onDeleteText, onData, onDigital, digitalFace, onToggleVisible,
+  hour, markGroup, markIndex, onMarkIndex, moduleFocus, onModuleFocus, progressFocus, onProgressFocus, onShowLayer, onDeleteText, onData, onProgress, onDigital, digitalFace, onToggleVisible,
   onImport, onChoose, onRemove, onArtEffects, fonts, onFont }: {
   tab: InspectorTab; setTab: (tab: InspectorTab) => void
   layer: Layer; profile: Profile; working: boolean; tool: EditTool; setTool: (tool: EditTool) => void
   onEdit: (update: Partial<Transform>) => void; onSize: (size: Pair) => void; onReset: () => void
   onDial: (update: Partial<DialStyle>) => void; onData: (update: Partial<DataStyle>, enableLayer?: boolean) => void
+  onProgress: (next: ProgressStyle, enableLayer?: boolean) => void
   hour?: number; markGroup?: MarkGroup; markIndex?: number; onMarkIndex: (index?: number) => void; moduleFocus?: string
-  onModuleFocus: (id: string) => void; onShowLayer: () => void; onDeleteText?: () => void
+  onModuleFocus: (id: string) => void; progressFocus?: string; onProgressFocus: (id?: string) => void; onShowLayer: () => void; onDeleteText?: () => void
   digitalFace: boolean
   onDigital: (update: Partial<DigitalStyle>) => void
   onToggleVisible: () => void; onImport: (slot: string, files: File[]) => void
@@ -155,6 +158,7 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
   const [selectedSlot, setSlot] = useState('main')
   const input = useRef<HTMLInputElement>(null)
   const fontInput = useRef<HTMLInputElement>(null)
+  const defaultPanelInput = useRef<HTMLInputElement>(null)
   const source = activeArt(layer)
   const { size } = layer
   const canvasSize = profile.canvas
@@ -225,6 +229,32 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
     </aside>
   }
 
+  if (isProgress(layer.id) && layer.progress) {
+    const selected = progressFocus ? layer.progress.items.find(i => i.id === progressFocus) : undefined
+    return <aside className="inspector panel" aria-label="Propiedades de capa">
+      <div className="panel-heading">
+        <h2>{selected ? (selected.kind === 'arc' ? 'Arco de progreso' : 'Barra de progreso') : 'Progreso'}</h2>
+        {selected && <button type="button" className="secondary-button" onClick={() => onProgressFocus(undefined)}>Volver</button>}
+      </div>
+      <div className="inspector-body">
+        <ProgressControls
+          layer={layer}
+          progress={layer.progress}
+          profile={profile}
+          focusId={progressFocus}
+          digitalFace={digitalFace}
+          visible={layer.visible}
+          working={working}
+          onFocus={onProgressFocus}
+          onChange={onProgress}
+          onToggleVisible={onToggleVisible}
+          onImport={onImport}
+          onChoose={onChoose}
+        />
+      </div>
+    </aside>
+  }
+
   if (isData(layer.id) && layer.data) {
     const data = layer.data
     const spec = profile.complications
@@ -236,7 +266,8 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
       </div>
       <div className="inspector-body property-section">
         <ModuleControls key={entry.id} focus={entry.id} onRemove={onShowLayer} data={data} spec={spec}
-          edit={onData} fonts={fonts} digitalFace={digitalFace} />
+          edit={onData} fonts={fonts} digitalFace={digitalFace}
+          layer={layer} working={working} onImport={onImport} onChoose={onChoose} />
       </div>
     </aside>
     const available = spec.modules.filter(item => !items.some(position => position.id === item.id && position.visible))
@@ -299,6 +330,24 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
             <span>Mostrar recuadros de fondo</span>
           </label>
           {data.showPanels && <>
+            <div className="button-row">
+              <button className="secondary-button" type="button" disabled={working}
+                onClick={() => defaultPanelInput.current?.click()}>
+                <ImagePlus size={14} /> Cargar marco general (PNG)
+              </button>
+              {activeArt(layer, 'panel-default') && (
+                <button className="secondary-button" type="button" disabled={working}
+                  onClick={() => onChoose('panel-default', null)}>
+                  <Trash2 size={14} /> Quitar marco general
+                </button>
+              )}
+            </div>
+            <input ref={defaultPanelInput} name="data-default-panel-file" type="file" hidden accept=".png,.webp,.jpg,.jpeg"
+              onChange={event => {
+                const files = Array.from(event.currentTarget.files ?? [])
+                event.currentTarget.value = ''
+                if (files.length) onImport('panel-default', files)
+              }} />
             {digitalFace && <label className="checkbox-field">
               <input name="data-bevel" type="checkbox" checked={data.bevel ?? false}
                 onChange={event => onData({ bevel: event.currentTarget.checked })} />

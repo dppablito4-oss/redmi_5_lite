@@ -1,10 +1,10 @@
-import { ArrowDownToLine, FilePlus2, FolderOpen, Upload, Pencil, Plus, RectangleVertical, CircleHelp, Redo2, Save, Sparkles, Undo2, Watch, X } from 'lucide-react'
+import { ArrowDownToLine, FilePlus2, FolderOpen, Moon, Upload, Pencil, Plus, RectangleVertical, CircleHelp, Redo2, Save, Sparkles, Undo2, Watch, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { measurePureBlack, sprite, type EditTool } from './canvas'
 import { dataPreviewSprite } from './data'
 import { createDigitalLayers, validDigital, type DigitalStyle } from './digital'
-import { ExchangeDialog } from './exchange/ExchangeDialog'
-import { descriptorNames, readFiles, sheet, type Catalog, type Files } from './exchange/project'
+import { importBundleToNative } from './exchange/layers'
+import { readFiles } from './exchange/project'
 import { ExportDialog } from './ExportDialog'
 import { DesktopSettings } from './DesktopSettings'
 import { Inspector, type InspectorTab } from './Inspector'
@@ -14,9 +14,10 @@ import { backgroundPreset, handPreset, reactor } from './presets'
 import { decorative, indexCount, isExtra, layerKind, markGroupLabels } from './model'
 import { Stage } from './Stage'
 import { activeArt, asciiTitle, checkedResponse, createBlankLayers, customSize, decodeImage, defaultTransform,
-  initialTime, isData, isWidget, library, makeTabId, resizeLayer, slugForTitle,
-  type Art, type ComplicationsSpec, type DataStyle, type DialStyle, type FontOption, type Layer,
+  initialTime, isData, isProgress, isWidget, library, makeTabId, resizeLayer, slugForTitle,
+  type Art, type DataStyle, type DialStyle, type FontOption, type Layer,
   type LayerId, type LayerPart, type Profile, type Rect, type Transform } from './model'
+import { progressPreviewSprite, type ProgressStyle } from './progress'
 import { isPack, unpack } from './assetPack'
 import { hourImageSlot } from './numbering'
 import { bytesToBase64, formatProjectSize, parseProject, projectBlob, rememberProjectImage } from './projectFile'
@@ -45,19 +46,23 @@ function thumbnailBounds(source: HTMLCanvasElement, trim: boolean): Rect {
   return right > left && bottom > top ? [left, top, right - left, bottom - top] : [0, 0, width, height]
 }
 
-function LayerThumbnail({ layer, complications }: { layer: Layer; complications: ComplicationsSpec }) {
+function LayerThumbnail({ layer, profile }: { layer: Layer; profile: Profile }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const context = ref.current?.getContext('2d')
     if (!context) return
-    const source = isData(layer.id) ? dataPreviewSprite(layer, complications) : sprite(layer)
+    const source = isData(layer.id)
+      ? dataPreviewSprite(layer, profile.complications)
+      : isProgress(layer.id)
+        ? progressPreviewSprite(layer, profile)
+        : sprite(layer)
     const bounds = thumbnailBounds(source, customSize(layer.id))
     const scale = Math.min(49 / bounds[2], 49 / bounds[3])
     const width = bounds[2] * scale
     const height = bounds[3] * scale
     context.clearRect(0, 0, 56, 56)
     context.drawImage(source, ...bounds, (56 - width) / 2, (56 - height) / 2, width, height)
-  }, [layer, complications])
+  }, [layer, profile])
   return <canvas ref={ref} width={56} height={56} aria-hidden="true" />
 }
 
@@ -71,7 +76,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   initialWorkspace?: WorkspaceVersion
 }) {
   const [tabs, setTabs] = useState<TabDoc[]>(() => initialTabs.filter(tab => !tab.closed).map(tab => ({
-    id: tab.id, name: tab.name, selected: 'background', past: [], present: tab.layers, future: [],
+    id: tab.id, name: tab.name, selected: 'background', past: [], present: tab.layers, future: [], aodLayers: tab.aodLayers,
   })))
   const [closedTabs, setClosedTabs] = useState<{ id: string; name: string }[]>(() =>
     initialTabs.filter(tab => tab.closed).map(({ id, name }) => ({ id, name })))
@@ -96,8 +101,11 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const [fontOptions, setFonts] = useState<FontOption[]>(initialFonts)
   const [notice, setNotice] = useState({ text: '', error: false })
 
+  const [screenMode, setScreenMode] = useState<'active' | 'aod'>('active')
   const activeTab = tabs.find(tab => tab.id === activeTabId) ?? tabs[0]
-  const layers = activeTab.present
+  const hasAod = Boolean(activeTab.aodLayers?.length)
+  const editingAod = screenMode === 'aod' && hasAod
+  const layers = editingAod ? activeTab.aodLayers! : activeTab.present
   const active = layers.find(layer => layer.id === activeTab.selected) ?? layers[0]
   const selected = active.id
   const activePart = partSelection?.tab === activeTab.id && partSelection.layer === selected ? partSelection.part : undefined
@@ -111,20 +119,6 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
 
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
-  const [exchange, setExchange] = useState<Files>()
-  const [catalog, setCatalog] = useState<Catalog>()
-  useEffect(() => {
-    fetch('/api/mi-create').then(checkedResponse).then(r => r.json()).then(setCatalog)
-      .catch(() => setNotice({ text: 'No se pudo cargar el catálogo de Mi Create.', error: true }))
-  }, [])
-  function showExchange(bundle: Files) {
-    if (!catalog) throw Error('Espera a que se cargue el catálogo de Mi Create.')
-    const names = descriptorNames(bundle)
-    if (!names.length) throw Error('No se encontró un FPRJ o wfDef.json.')
-    for (const name of names) sheet(bundle, name)
-    setNotice({ text: '', error: false })
-    setExchange(bundle)
-  }
   const folderInput = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLInputElement>(null)
   const tabList = useRef<HTMLDivElement>(null)
@@ -226,7 +220,17 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
 
   const commitLayers = useCallback((update: (previous: Layer[]) => Layer[], coalesceKey?: string, tabId = activeTabIdRef.current) => {
     const currentTab = tabsRef.current.find(tab => tab.id === tabId)
-    if (!currentTab || update(currentTab.present) === currentTab.present) return
+    if (!currentTab) return
+    if (screenMode === 'aod' && currentTab.aodLayers?.length) {
+      const nextAod = update(currentTab.aodLayers)
+      if (nextAod === currentTab.aodLayers) return
+      const nextTabs = tabsRef.current.map(tab => tab.id === tabId ? { ...tab, aodLayers: nextAod } : tab)
+      tabsRef.current = nextTabs
+      setTabs(nextTabs)
+      scheduleSave(tabId)
+      return
+    }
+    if (update(currentTab.present) === currentTab.present) return
     const nextTabs = tabsRef.current.map(tab => {
       if (tab.id !== tabId) return tab
       const next = update(tab.present)
@@ -237,7 +241,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     tabsRef.current = nextTabs
     setTabs(nextTabs)
     scheduleSave(tabId)
-  }, [scheduleSave])
+  }, [scheduleSave, screenMode])
 
   const undo = useCallback(() => {
     const tabId = activeTabIdRef.current
@@ -358,6 +362,49 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     changeLayer(id, layer => applyDialUpdate(layer, update), key, tabId)
   }
 
+  function editProgress(next: ProgressStyle, enableLayer = false) {
+    const tabId = activeTabIdRef.current
+    setNotice(prev => prev.error ? prev : { text: '', error: false })
+    const key = 'progress:' + tabId
+    changeLayer('progress', layer => ({ ...layer, visible: layer.visible || enableLayer, progress: next }), key, tabId)
+  }
+
+  function createAod() {
+    const tab = tabsRef.current.find(item => item.id === activeTabIdRef.current)
+    if (!tab || tab.aodLayers?.length) return
+    const aodLayers = tab.present.map(layer => {
+      if (layer.id === 'second' || layer.id === 'data' || layer.id === 'progress') return { ...layer, visible: false }
+      return { ...layer }
+    })
+    const nextTabs = tabsRef.current.map(item => item.id === tab.id ? { ...item, aodLayers, selected: 'background' as const } : item)
+    tabsRef.current = nextTabs
+    setTabs(nextTabs)
+    setScreenMode('aod')
+    scheduleSave(tab.id)
+    setNotice({ text: 'Pantalla AOD creada (sin segundero). Edita las capas y exporta el BIN.', error: false })
+  }
+
+  function removeAod() {
+    const tab = tabsRef.current.find(item => item.id === activeTabIdRef.current)
+    if (!tab?.aodLayers?.length) return
+    const nextTabs = tabsRef.current.map(item => item.id === tab.id ? { ...item, aodLayers: undefined, selected: 'background' as const } : item)
+    tabsRef.current = nextTabs
+    setTabs(nextTabs)
+    setScreenMode('active')
+    scheduleSave(tab.id)
+    setNotice({ text: 'Pantalla AOD eliminada.', error: false })
+  }
+
+  function selectProgress() {
+    setPanel(true)
+    setResources(false)
+    setFocusMode(false)
+    chooseMode('move')
+    select('progress')
+    const item = layers.find(layer => layer.id === 'progress')
+    if (item && !item.visible && !item.locked) changeLayer('progress', layer => ({ ...layer, visible: true }))
+  }
+
   function editData(id: LayerId, update: Partial<DataStyle>, enableLayer = false) {
     const tabId = activeTabIdRef.current
     if (update.font) {
@@ -387,6 +434,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     if (id === activeTab.id) return
     coalesceRef.current = { key: '', at: 0 }
     setRenamingId(null)
+    setScreenMode('active')
     setInspectorTab('transform')
     chooseMode('move')
     activeTabIdRef.current = id
@@ -395,9 +443,9 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     void flushDirty()
   }
 
-  async function appendTab(name: string, present: Layer[], selected: LayerId = 'background') {
+  async function appendTab(name: string, present: Layer[], selected: LayerId = 'background', aodLayers?: Layer[]) {
     const id = makeTabId()
-    const added: TabDoc = { id, name, selected, present, past: [], future: [] }
+    const added: TabDoc = { id, name, selected, present, past: [], future: [], aodLayers }
     const nextTabs = appendTabState(tabsRef.current, added)
     tabsRef.current = nextTabs
     setTabs(nextTabs)
@@ -418,9 +466,9 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     try {
       if (asCopy) {
         const name = nextTabName(tab.name.slice(0, 46) + ' · copia', [...tabsRef.current, ...closedTabsRef.current])
-        projectBlob(tab.present, fontsRef.current, name, profile.maxProjectBytes)
+        projectBlob(tab.present, fontsRef.current, name, profile.maxProjectBytes, tab.aodLayers)
         // Leave the original dirty unless its local snapshot is safely on disk.
-        if (!(await appendTab(name, tab.present, tab.selected))) return
+        if (!(await appendTab(name, tab.present, tab.selected, tab.aodLayers))) return
         savedCopy = name
       }
       const { raw, etag } = await readProject(tab.id)
@@ -442,7 +490,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         ...workspaceBaseline.current,
         tabs: workspaceBaseline.current.tabs.map(item => item.id === tab.id ? { ...item, name } : item),
       }
-      const nextTabs = reloadTabState(tabsRef.current, tab.id, name, loaded.layers)
+      const nextTabs = reloadTabState(tabsRef.current, tab.id, name, loaded.layers, loaded.aodLayers)
       tabsRef.current = nextTabs
       setTabs(nextTabs)
       await flushDirty()
@@ -538,7 +586,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       setClosedTabs(closedTabsRef.current)
       // switchTab flushes immediately, before React commits the render.
       const nextTabs = appendTabState(tabsRef.current, {
-        id, name, present: parsed.layers, selected: 'background', past: [], future: [],
+        id, name, present: parsed.layers, aodLayers: parsed.aodLayers, selected: 'background', past: [], future: [],
       })
       tabsRef.current = nextTabs
       setTabs(nextTabs)
@@ -573,7 +621,9 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       if (files.length !== 1) return setNotice({ text: 'Abre un solo ZIP a la vez.', error: true })
       return openProject(files[0])
     }
-    if (active.locked || busy.current || !files.length || isWidget(active.id)) return
+    const widgetArtSlot = (isData(active.id) && (slot.startsWith('icon-') || slot.startsWith('panel-')))
+      || (isProgress(active.id) && slot.startsWith('progress-'))
+    if (active.locked || busy.current || !files.length || (isWidget(active.id) && !widgetArtSlot)) return
     const target = active
     const tabId = activeTabIdRef.current
     busy.current = true
@@ -688,7 +738,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   function saveProject() {
     try {
       const filename = slugForTitle(activeTab.name) + '.esfera.json'
-      const blob = projectBlob(layers, fontOptions, activeTab.name, profile.maxProjectBytes)
+      const blob = projectBlob(activeTab.present, fontOptions, activeTab.name, profile.maxProjectBytes, activeTab.aodLayers)
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -720,22 +770,36 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         setNotice({ text: 'Validando recursos del ZIP…', error: false })
         const allTabs = [...tabsRef.current, ...closedTabsRef.current]
         const result = await unpack(file, profile, allTabs)
-        if ('bundle' in result) return showExchange(result.bundle)
-        const { name, layers, warnings, count, fonts: packFonts } = result
+        if ('bundle' in result) {
+          const imported = await importBundleToNative(result.bundle, profile)
+          const name = uniqueTabName(imported.title, allTabs)
+          const blob = projectBlob(imported.layers, fontsRef.current, name, profile.maxProjectBytes, imported.aodLayers)
+          await parseProject(await blob.text(), sampleLayersRef.current, profile)
+          setPreview(false)
+          setPan(false)
+          setTool('move')
+          setInspectorTab('transform')
+          const saved = await appendTab(name, imported.layers, 'background', imported.aodLayers)
+          const extra = imported.aodLayers ? ' (con pantalla AOD)' : ''
+          setNotice({ text: (saved ? 'Proyecto FPRJ 3652 importado: ' : 'Importado (guardado pendiente): ') + name + extra, error: !saved })
+          return
+        }
+        const { name, layers, aodLayers, warnings, count, fonts: packFonts } = result
         const mergedFonts = [...fontsRef.current]
         for (const font of packFonts) {
           if (font.data && !mergedFonts.some(item => item.family === font.family)) mergedFonts.push(font)
         }
-        projectBlob(layers, mergedFonts, name, profile.maxProjectBytes)
+        projectBlob(layers, mergedFonts, name, profile.maxProjectBytes, aodLayers)
         setFonts(mergedFonts)
         fontsRef.current = mergedFonts
         setPreview(false)
         setPan(false)
         setTool('move')
         setInspectorTab('transform')
-        const saved = await appendTab(name, layers, layers.find(l => l.visible)?.id)
+        const saved = await appendTab(name, layers, layers.find(l => l.visible)?.id, aodLayers)
         if (!saved) warnings.push('Guardado pendiente.')
-        setNotice({ text: [count + ' PNG organizados en ' + name + '.', ...warnings].join(' '), error: !!warnings.length })
+        const extra = aodLayers ? ' (con pantalla AOD)' : ''
+        setNotice({ text: [count + ' PNG organizados en ' + name + extra + '.', ...warnings].join(' '), error: !!warnings.length })
         return
       }
       const raw = await file.text()
@@ -748,7 +812,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       fontsRef.current = mergedFonts
       const baseName = loaded.name || file.name.replace(/(\.esfera)?\.json$/i, '').trim() || 'Esfera'
       const name = uniqueTabName(baseName, [...tabsRef.current, ...closedTabsRef.current])
-      const saved = await appendTab(name, loaded.layers)
+      const saved = await appendTab(name, loaded.layers, undefined, loaded.aodLayers)
       setNotice({ text: saved ? 'Proyecto abierto en nueva pestaña: ' + name
         : 'Proyecto abierto. El guardado local está pendiente.', error: !saved })
     } catch (reason) {
@@ -971,7 +1035,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
               menu.open = false
               menu.querySelector('summary')?.focus()
             }}>
-              <button type="button" disabled={uploading} onClick={() => folderInput.current?.click()}><FolderOpen /> Carpeta Mi Create</button>
+              <button type="button" disabled={uploading} onClick={() => folderInput.current?.click()}><FolderOpen /> Carpeta FPRJ (3652)</button>
               <button type="button" disabled={uploading} onClick={() => void addTab('blank')}><FilePlus2 /> En blanco</button>
               <button type="button" disabled={uploading} onClick={() => void addTab('template')}><Sparkles /> Plantilla Órbita</button>
               <button type="button" disabled={uploading} onClick={() => void addTab('reactor')}><Watch /> Reactor</button>
@@ -1003,7 +1067,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         </div>
         <input ref={projectInput} name="project-file" type="file" hidden aria-label="Abrir proyecto o ZIP"
           accept=".json,.esfera.json,.fprj,.zip,.png" multiple onChange={openSelection} />
-        <input ref={folderInput} type="file" hidden multiple aria-label="Carpeta Mi Create"
+        <input ref={folderInput} type="file" hidden multiple aria-label="Carpeta FPRJ 3652"
           {...{ webkitdirectory: '' }} onChange={openSelection} />
         <button className="primary-button" type="button" disabled={uploading} onClick={() => dialog.current?.showModal()}>
           <ArrowDownToLine size={17} /> Exportar
@@ -1012,7 +1076,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     </header>
     <div className="editor-grid">
       <ToolRail mode={tool} choose={chooseMode} pan={pan || space} togglePan={() => setPan(value => !value)}
-        guides={guides} toggleGuides={() => setGuides(value => !value)} text={() => insertDecoration(false)} widgets={selectData} digital={() => { if (layers.some(item => item.digital)) { select('digital'); chooseMode('move') } else void addTab('digital') }}
+        guides={guides} toggleGuides={() => setGuides(value => !value)} text={() => insertDecoration(false)} widgets={selectData} progress={selectProgress} digital={() => { if (layers.some(item => item.digital)) { select('digital'); chooseMode('move') } else void addTab('digital') }}
         canCrop={!!activeArt(active) && !active.locked} preview={preview} togglePreview={() => setPreview(!preview)}
         focused={focusMode} focus={() => setFocusMode(!focusMode)} panel={panel}
         togglePanel={() => { setFocusMode(false); setPanel(!panel) }} />
@@ -1021,15 +1085,29 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
           <button type="button" aria-pressed={!resources} onClick={() => setResources(false)}>Capas</button>
           <button type="button" aria-pressed={resources} onClick={() => setResources(true)}>Recursos</button>
         </div>
+        <div className="screen-switch" role="group" aria-label="Pantalla activa o AOD">
+          <button type="button" className={editingAod ? 'secondary-button' : 'primary-button'}
+            onClick={() => setScreenMode('active')}>Activa</button>
+          {hasAod ? (
+            <>
+              <button type="button" className={editingAod ? 'primary-button' : 'secondary-button'}
+                onClick={() => setScreenMode('aod')}><Moon size={13} /> AOD</button>
+              <button type="button" className="icon-button" title="Quitar pantalla AOD" aria-label="Quitar pantalla AOD"
+                onClick={removeAod}><X size={13} /></button>
+            </>
+          ) : (
+            <button type="button" className="secondary-button" onClick={createAod}><Moon size={13} /> + AOD</button>
+          )}
+        </div>
         {resources ? <Presets apply={applyPreset} digital={layers.some(layer => layer.digital)} busy={uploading}
           library={() => {
             if (isWidget(selected)) select('background')
             setInspectorTab('art')
             setResources(false)
           }} /> : <>
-        <div className="layer-meta"><span>{layers.length} capas</span><span>Arrastra para ordenar</span></div>
-        <LayerList key={activeTab.id} layers={layers} selected={selected} part={activePart} spec={profile.complications} busy={uploading}
-          thumbnail={layer => <LayerThumbnail layer={layer} complications={profile.complications} />}
+        <div className="layer-meta"><span>{layers.length} capas</span><span>{editingAod ? 'Pantalla AOD' : 'Arrastra para ordenar'}</span></div>
+        <LayerList key={activeTab.id + ':' + (editingAod ? 'aod' : 'active')} layers={layers} selected={selected} part={activePart} spec={profile.complications} busy={uploading}
+          thumbnail={layer => <LayerThumbnail layer={layer} profile={profile} />}
           onSelect={select} onSelectPart={selectLayerPart} onReorder={reorder} onAddText={() => insertDecoration(false)}
           onLock={id => commitLayers(items => items.map(item => item.id === id ? { ...item, locked: !item.locked } : item))}
           onVisibility={id => changeLayer(id, item => ({ ...item, visible: !item.visible }))} />
@@ -1050,18 +1128,23 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
             }} />
         </div>
       </aside>
-      <Stage key={activeTab.id} title={activeTab.name} pan={pan || space} guides={guides} frame={frame} blocked={uploading}
+      <Stage key={activeTab.id + ':' + (editingAod ? 'aod' : 'active')} title={activeTab.name} pan={pan || space} guides={guides} frame={frame} blocked={uploading}
         contextBar={<ContextBar layer={active} tool={tool} choose={chooseMode} edit={patch => edit(selected, patch)}
           duplicate={() => insertDecoration(true)} remove={removeDecoration} reorder={front => reorder(selected, front)} />}
         profile={profile} layers={layers} selected={active} part={activePart} tool={tool} setTool={chooseMode} preview={preview}
         setPreview={setPreview} onGestureStart={() => { coalesceRef.current = { key: '', at: 0 } }} onSelect={select} onEdit={edit} onDigital={editDigital}
         onModuleFocus={id => setPartSelection({ tab: activeTab.id, layer: 'data', part: { kind: 'module', id } })}
-        onModules={modules => editData('data', { modules })} onDrop={files => void importImages(partSlot, files)} />
-      <Inspector key={activeTab.id + ':' + active.id} tab={inspectorTab === 'dial' && !active.dial ? 'transform' : inspectorTab} setTab={setInspectorTab} layer={active} profile={profile} working={uploading} tool={tool} setTool={chooseMode}
+        onModules={modules => editData('data', { modules })}
+        onProgressFocus={id => setPartSelection({ tab: activeTab.id, layer: 'progress', part: { kind: 'progress', id } })}
+        onProgressItems={items => editProgress({ items })}
+        onDrop={files => void importImages(partSlot, files)} />
+      <Inspector key={activeTab.id + ':' + (editingAod ? 'aod' : 'active') + ':' + active.id} tab={inspectorTab === 'dial' && !active.dial ? 'transform' : inspectorTab} setTab={setInspectorTab} layer={active} profile={profile} working={uploading} tool={tool} setTool={chooseMode}
         onEdit={update => edit(selected, update)} onSize={size => changeLayer(selected, layer => resizeLayer(layer, size, profile.center))}
         onReset={() => changeLayer(selected, layer => ({ ...layer, transform: defaultTransform(layer, activeArt(layer)?.image) }))}
         moduleFocus={activePart?.kind === 'module' ? activePart.id : undefined}
         onModuleFocus={id => selectLayerPart('data', { kind: 'module', id })}
+        progressFocus={activePart?.kind === 'progress' ? activePart.id : undefined}
+        onProgressFocus={id => { if (id) selectLayerPart('progress', { kind: 'progress', id }); else select('progress') }}
         hour={activePart?.kind === 'hour' ? activePart.hour : undefined}
         markGroup={activePart?.kind === 'marks' ? activePart.group : undefined} markIndex={markIndex}
         onMarkIndex={index => {
@@ -1069,6 +1152,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         }} onShowLayer={() => select(selected)}
         onDeleteText={layerKind(active.id) === 'letters' ? removeDecoration : undefined}
         onDial={update => editDial(selected, update)} onData={(update, enableLayer) => editData(selected, update, enableLayer)}
+        onProgress={editProgress}
         digitalFace={layers.some(layer => layer.digital)} onDigital={editDigital}
         onToggleVisible={() => changeLayer(selected, item => ({ ...item, visible: !item.visible }))}
         onImport={(slot, files) => void importImages(slot, files)}
@@ -1112,15 +1196,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       </span>
     </footer>
     <Shortcuts dialog={shortcuts} />
-    {exchange && catalog && <ExchangeDialog files={exchange} catalog={catalog} profile={profile}
-      close={() => setExchange(undefined)} transfer={async (title, snapshot) => {
-        const name = uniqueTabName(title, [...tabsRef.current, ...closedTabsRef.current])
-        const blob = projectBlob(snapshot, fontsRef.current, name, profile.maxProjectBytes)
-        await parseProject(await blob.text(), sampleLayersRef.current, profile)
-        const saved = await appendTab(name, snapshot)
-        setNotice({ text: saved ? 'Copia adaptada a Esfera: ' + name : 'Copia abierta. Guardado pendiente.', error: !saved })
-      }} />}
-    <ExportDialog onExchange={showExchange} key={activeTab.id} profile={{ ...profile, compiler }} layers={layers} dialog={dialog} blocked={uploading}
+    <ExportDialog key={activeTab.id} profile={{ ...profile, compiler }} layers={activeTab.present} aodLayers={activeTab.aodLayers} dialog={dialog} blocked={uploading}
       pureBlack={pureBlack} defaultTitle={asciiTitle(activeTab.name)}
       onSuccess={text => setNotice({ text, error: false })} />
   </div>

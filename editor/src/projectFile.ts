@@ -2,6 +2,7 @@ import { checkModules } from './modules'
 import { decorative, isExtra, layerKind, customSize, decodeImage, fonts as builtInFonts, resizeLayer, type DataStyle, type DialStyle,
   type ArtEffects, type FontOption, type Layer, type LayerId, type Library, type Pair, type Profile, type Transform } from './model'
 import { digitalLayer, validDigital, type DigitalStyle } from './digital'
+import { createProgressLayer, MAX_PROGRESS_WIDGETS, validProgressItem, type ProgressStyle } from './progress'
 
 const PROJECT_VERSION = 1
 const projectImages = new WeakMap<HTMLImageElement, string>()
@@ -28,6 +29,7 @@ interface SavedLayer {
   transform: Transform
   dial?: DialStyle
   data?: DataStyle
+  progress?: ProgressStyle
   digital?: DigitalStyle
   libraries: Record<string, SavedLibrary>
 }
@@ -37,6 +39,7 @@ interface ProjectFile {
   name?: string
   fonts: { family: string; label: string; data: string }[]
   layers: SavedLayer[]
+  aod?: SavedLayer[]
 }
 
 function imageToBase64Png(image: HTMLImageElement): string {
@@ -73,7 +76,34 @@ export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
-function serializeProject(layers: Layer[], fontOptions: FontOption[], name?: string): string {
+function serializeLayers(layers: Layer[]): SavedLayer[] {
+  return layers.map(layer => {
+    const libraries: Record<string, SavedLibrary> = Object.create(null)
+    for (const [slot, lib] of Object.entries(layer.libraries)) {
+      libraries[slot] = {
+        active: lib.active,
+        placements: lib.placements,
+        effects: lib.effects,
+        entries: lib.entries.map(art => art.id === 'sample'
+          ? { id: art.id, name: art.name }
+          : { id: art.id, name: art.name, png: imageToBase64Png(art.image) }),
+      }
+    }
+    return {
+      id: layer.id, locked: layer.locked, label: isExtra(layer.id) ? layer.label : undefined,
+      visible: layer.visible,
+      size: layer.size,
+      transform: layer.transform,
+      dial: layer.dial,
+      data: layer.data,
+      progress: layer.progress,
+      digital: layer.digital,
+      libraries,
+    }
+  })
+}
+
+function serializeProject(layers: Layer[], fontOptions: FontOption[], name?: string, aodLayers?: Layer[]): string {
   const usedFamilies = new Set<string>()
   for (const layer of layers) {
     if (layer.data) {
@@ -94,31 +124,13 @@ function serializeProject(layers: Layer[], fontOptions: FontOption[], name?: str
     .filter((font): font is { family: string; label: string; data: string } => Boolean(font.data) && usedFamilies.has(font.family))
     .map(({ family, label, data }) => ({ family, label, data }))
 
-  const savedLayers: SavedLayer[] = layers.map(layer => {
-    const libraries: Record<string, SavedLibrary> = Object.create(null)
-    for (const [slot, lib] of Object.entries(layer.libraries)) {
-      libraries[slot] = {
-        active: lib.active,
-        placements: lib.placements,
-        effects: lib.effects,
-        entries: lib.entries.map(art => art.id === 'sample'
-          ? { id: art.id, name: art.name }
-          : { id: art.id, name: art.name, png: imageToBase64Png(art.image) }),
-      }
-    }
-    return {
-      id: layer.id, locked: layer.locked, label: isExtra(layer.id) ? layer.label : undefined,
-      visible: layer.visible,
-      size: layer.size,
-      transform: layer.transform,
-      dial: layer.dial,
-      data: layer.data,
-      digital: layer.digital,
-      libraries,
-    }
-  })
-
-  const payload: ProjectFile = { version: PROJECT_VERSION, name, fonts: savedFonts, layers: savedLayers }
+  const payload: ProjectFile = {
+    version: PROJECT_VERSION,
+    name,
+    fonts: savedFonts,
+    layers: serializeLayers(layers),
+    ...(aodLayers?.length ? { aod: serializeLayers(aodLayers) } : {}),
+  }
   return JSON.stringify(payload)
 }
 
@@ -128,8 +140,8 @@ export function formatProjectSize(bytes: number): string {
   return size.toLocaleString('es', { maximumFractionDigits: 1 }) + ' ' + unit
 }
 
-export function projectBlob(layers: Layer[], fontOptions: FontOption[], name?: string, maxBytes?: number): Blob {
-  const blob = new Blob([serializeProject(layers, fontOptions, name)], { type: 'application/json' })
+export function projectBlob(layers: Layer[], fontOptions: FontOption[], name?: string, maxBytes?: number, aodLayers?: Layer[]): Blob {
+  const blob = new Blob([serializeProject(layers, fontOptions, name, aodLayers)], { type: 'application/json' })
   if (maxBytes !== undefined && blob.size > maxBytes) {
     throw new Error(`El proyecto supera el límite de ${formatProjectSize(maxBytes)}. Elimina variantes desde Recursos o importa archivos más pequeños.`)
   }
@@ -192,21 +204,14 @@ function validDial(value: unknown, fallback: DialStyle): boolean {
     validOverrides(numbering, 'hours') && validMarkEffects(indexes, 'items') && validMarkEffects(indexes, 'groups')
 }
 
-export function readProject(raw: string, baseLayers: Layer[], canvas: Pair): ProjectFile {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    throw new Error('El archivo no es un proyecto JSON válido.')
-  }
-  if (!isRecord(parsed) || parsed.version !== PROJECT_VERSION || !Array.isArray(parsed.layers)) {
-    throw new Error('Formato de proyecto no compatible (se esperaba version: ' + PROJECT_VERSION + ').')
-  }
+function validateSavedLayerList(rawLayers: unknown, baseLayers: Layer[], canvas: Pair): void {
+  if (!Array.isArray(rawLayers)) throw new Error('Formato de capas no compatible.')
   const baseById = new Map(baseLayers.map(layer => [layer.id, layer]))
   baseById.set('digital', digitalLayer(canvas))
+  baseById.set('progress', createProgressLayer(canvas))
   const seen = new Set<LayerId>()
   let extras = 0
-  for (const saved of parsed.layers) {
+  for (const saved of rawLayers) {
     if (isRecord(saved) && typeof saved.id === 'string' && /^extra-(letters|background|numbers|ticks)-[a-f0-9]{12}$/.test(saved.id)) {
       const id = saved.id as LayerId
       if (layerKind(id) !== 'letters' && ++extras > 32) throw new Error('El proyecto supera las 32 capas decorativas adicionales sin contar los textos.')
@@ -218,6 +223,13 @@ export function readProject(raw: string, baseLayers: Layer[], canvas: Pair): Pro
     seen.add(base.id)
     if (base.id === 'digital' && !validDigital(saved.digital, canvas)) {
       throw new Error('Los ajustes de la hora digital no caben en el lienzo.')
+    }
+    if (base.id === 'progress' && saved.progress !== undefined) {
+      if (!isRecord(saved.progress) || !Array.isArray(saved.progress.items) ||
+          saved.progress.items.length > MAX_PROGRESS_WIDGETS ||
+          !saved.progress.items.every((item: unknown) => validProgressItem(item, canvas))) {
+        throw new Error('Los ajustes de barras o arcos no son válidos.')
+      }
     }
     const fitsCanvas = (size: unknown) => isSize(size) && size.every((part, index) => part <= canvas[index])
     if ((saved.size !== undefined && !fitsCanvas(saved.size)) ||
@@ -255,9 +267,23 @@ export function readProject(raw: string, baseLayers: Layer[], canvas: Pair): Pro
       }
     }
   }
-  if (seen.has('digital') && [...seen].some(id => !isExtra(id) && !['background', 'digital', 'data'].includes(id))) {
-    throw new Error('Este perfil experimental admite Fondo, Hora digital y Datos.')
+  if (seen.has('digital') && [...seen].some(id => !isExtra(id) && !['background', 'digital', 'data', 'progress'].includes(id))) {
+    throw new Error('Este perfil experimental admite Fondo, Hora digital, Datos y Progreso.')
   }
+}
+
+export function readProject(raw: string, baseLayers: Layer[], canvas: Pair): ProjectFile {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('El archivo no es un proyecto JSON válido.')
+  }
+  if (!isRecord(parsed) || parsed.version !== PROJECT_VERSION || !Array.isArray(parsed.layers)) {
+    throw new Error('Formato de proyecto no compatible (se esperaba version: ' + PROJECT_VERSION + ').')
+  }
+  validateSavedLayerList(parsed.layers, baseLayers, canvas)
+  if (parsed.aod !== undefined) validateSavedLayerList(parsed.aod, baseLayers, canvas)
   if (parsed.fonts !== undefined && (!Array.isArray(parsed.fonts) || parsed.fonts.some(font =>
       !isRecord(font) || typeof font.family !== 'string' || !font.family ||
       typeof font.label !== 'string' || typeof font.data !== 'string' || !font.data))) {
@@ -266,36 +292,19 @@ export function readProject(raw: string, baseLayers: Layer[], canvas: Pair): Pro
   return parsed as unknown as ProjectFile
 }
 
-export async function parseProject(
-  raw: string, baseLayers: Layer[], profile: Profile,
-): Promise<{ name?: string; layers: Layer[]; fonts: FontOption[] }> {
-  const parsed = readProject(raw, baseLayers, profile.canvas)
-  for (const layer of parsed.layers) {
-    if (layer.data?.modules !== undefined) checkModules(layer.data.modules, profile.complications)
-  }
-  const nextFonts: FontOption[] = [...builtInFonts]
-  if (Array.isArray(parsed.fonts)) {
-    for (const font of parsed.fonts) {
-      if (!font?.family || !font?.label || !font?.data) continue
-      const face = new FontFace(font.family, base64ToBytes(font.data), { weight: '100 900' })
-      document.fonts.add(await face.load())
-      if (!nextFonts.some(item => item.family === font.family)) {
-        nextFonts.push({ family: font.family, label: font.label, data: font.data })
-      }
-    }
-  }
-
+async function hydrateLayers(savedList: SavedLayer[], baseLayers: Layer[], profile: Profile): Promise<Layer[]> {
   const savedById = new Map<LayerId, SavedLayer>()
-  for (const item of parsed.layers) {
+  for (const item of savedList) {
     if (item && typeof item.id === 'string') savedById.set(item.id, item)
   }
 
   const layers: Layer[] = []
+  const progressBase = baseLayers.find(layer => layer.id === 'progress') ?? createProgressLayer(profile.canvas)
   const templates = savedById.has('digital')
     ? [baseLayers.find(layer => layer.id === 'background')!, digitalLayer(profile.canvas),
-      baseLayers.find(layer => layer.id === 'data')!]
-    : baseLayers
-  const extras = parsed.layers.filter(item => isExtra(item.id)).map(item => {
+      baseLayers.find(layer => layer.id === 'data')!, progressBase]
+    : baseLayers.some(l => l.id === 'progress') ? baseLayers : [...baseLayers, progressBase]
+  const extras = savedList.filter(item => isExtra(item.id)).map(item => {
     const template = baseLayers.find(base => base.id === layerKind(item.id))!
     return { ...template, id: item.id, label: typeof item.label === 'string' ? item.label.slice(0, 60) : template.label }
   })
@@ -342,10 +351,34 @@ export async function parseProject(
       transform: saved.transform ?? base.transform,
       dial: saved.dial ? { ...base.dial, ...saved.dial } : base.dial,
       data: saved.data ? { ...base.data, ...saved.data } : base.data,
+      progress: base.id === 'progress' ? (saved.progress ?? base.progress ?? { items: [] }) : undefined,
       digital: base.digital ? saved.digital : undefined,
       libraries: saved.libraries !== undefined ? libraries : base.libraries,
     })
   }
+  return layers
+}
+
+export async function parseProject(
+  raw: string, baseLayers: Layer[], profile: Profile,
+): Promise<{ name?: string; layers: Layer[]; aodLayers?: Layer[]; fonts: FontOption[] }> {
+  const parsed = readProject(raw, baseLayers, profile.canvas)
+  for (const layer of parsed.layers) {
+    if (layer.data?.modules !== undefined) checkModules(layer.data.modules, profile.complications)
+  }
+  const nextFonts: FontOption[] = [...builtInFonts]
+  if (Array.isArray(parsed.fonts)) {
+    for (const font of parsed.fonts) {
+      if (!font?.family || !font?.label || !font?.data) continue
+      const face = new FontFace(font.family, base64ToBytes(font.data), { weight: '100 900' })
+      document.fonts.add(await face.load())
+      if (!nextFonts.some(item => item.family === font.family)) {
+        nextFonts.push({ family: font.family, label: font.label, data: font.data })
+      }
+    }
+  }
+  const layers = await hydrateLayers(parsed.layers, baseLayers, profile)
+  const aodLayers = parsed.aod?.length ? await hydrateLayers(parsed.aod, baseLayers, profile) : undefined
   return { name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : undefined,
-    layers, fonts: nextFonts }
+    layers, aodLayers, fonts: nextFonts }
 }

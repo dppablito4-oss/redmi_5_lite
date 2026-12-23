@@ -155,7 +155,7 @@ def _make_fake_toolkit():
             rec_off = table + i * 16
             section_idx, rid, flg, doff, dsz = struct.unpack_from("<BBH4xII", data, rec_off)
             records.append(SimpleNamespace(
-                section_idx=section_idx, rid=rid, flg=flg,
+                screen_idx=0, section_idx=section_idx, rid=rid, flg=flg,
                 rec_off=rec_off, doff=doff, dsz=dsz,
             ))
             if dsz:

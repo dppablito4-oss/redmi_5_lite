@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { ImagePlus, Trash2 } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { inside, positions, rectFor, replaceModule, resolvedStyle } from './modules'
 import { ColorField, EffectFields, NumberField } from './PropertyFields'
-import type { ComplicationsSpec, DataStyle, FontOption, ModulePosition, ModuleStyleOverride } from './model'
+import { activeArt, type ComplicationsSpec, type DataStyle, type FontOption, type IconPosition, type Layer, type ModulePosition, type ModuleStyleOverride } from './model'
 
-export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, digitalFace }: {
+export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, digitalFace, layer, working, onImport, onChoose }: {
   focus: string
   onRemove: () => void
   data: DataStyle
@@ -11,6 +12,10 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
   edit: (change: Partial<DataStyle>) => void
   fonts: FontOption[]
   digitalFace: boolean
+  layer: Layer
+  working: boolean
+  onImport: (slot: string, files: File[]) => void
+  onChoose: (slot: string, id: string | null) => void
 }) {
   const items = positions(data, spec)
   const index = items.findIndex(m => m.id === id)
@@ -22,8 +27,16 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
     return m.visible && m.id !== id && l < right && r > x && t < bottom && b > y
   })
   const [error, setError] = useState('')
+  const iconInput = useRef<HTMLInputElement>(null)
+  const panelInput = useRef<HTMLInputElement>(null)
   const effective = resolvedStyle(data, selected)
   const hasStyle = Boolean(selected.style && Object.keys(selected.style).length > 0)
+  const iconSlot = 'icon-' + id
+  const panelSlot = 'panel-' + id
+  const iconArt = activeArt(layer, iconSlot)
+  const panelArt = activeArt(layer, panelSlot)
+  const defaultPanelArt = activeArt(layer, 'panel-default')
+  const hasAnyPanel = Boolean(panelArt || defaultPanelArt)
 
   function change(patch: Partial<ModulePosition>) {
     const next = { ...selected, ...patch }
@@ -58,7 +71,53 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
       onRemove()
     }}>Quitar indicador</button>
     <section className="property-section">
+      <h3>Icono (PNG)</h3>
+      <div className="button-row">
+        <button className="secondary-button" type="button" disabled={working} onClick={() => iconInput.current?.click()}>
+          <ImagePlus size={14} /> Cargar icono
+        </button>
+        {iconArt && (
+          <button className="secondary-button" type="button" disabled={working} onClick={() => onChoose(iconSlot, null)}>
+            <Trash2 size={14} /> Quitar icono
+          </button>
+        )}
+      </div>
+      <input ref={iconInput} name="module-icon-file" type="file" hidden accept=".png,.webp,.jpg,.jpeg"
+        onChange={e => {
+          const files = Array.from(e.currentTarget.files ?? [])
+          e.currentTarget.value = ''
+          if (files.length) onImport(iconSlot, files)
+        }} />
+      {iconArt && <>
+        <label className="wide-field"><span>Posición</span>
+          <select name="module-icon-position" value={effective.iconPosition}
+            onChange={e => changeStyle({ iconPosition: e.currentTarget.value as IconPosition })}>
+            <option value="top-left">Junto a etiqueta</option>
+            <option value="top">Arriba</option>
+            <option value="left">Izquierda</option>
+            <option value="right">Derecha</option>
+          </select>
+        </label>
+        <div className="field-grid">
+          <NumberField label="Tamaño icono" value={effective.iconSize} min={10} max={44}
+            onChange={iconSize => changeStyle({ iconSize: Math.round(iconSize) })} />
+          <NumberField label="Despl. X" value={effective.iconDx} min={-40} max={40}
+            onChange={iconDx => changeStyle({ iconDx: Math.round(iconDx) })} />
+          <NumberField label="Despl. Y" value={effective.iconDy} min={-40} max={40}
+            onChange={iconDy => changeStyle({ iconDy: Math.round(iconDy) })} />
+        </div>
+      </>}
+    </section>
+    <section className="property-section">
       <h3>Estilo de este indicador</h3>
+      <label className="wide-field"><span>Etiqueta</span>
+        <input name="module-label" type="text" maxLength={16} placeholder={entry.label[0]}
+          value={selected.style?.label ?? ''}
+          onChange={e => {
+            const val = e.currentTarget.value
+            changeStyle({ label: val.length === 0 ? undefined : val })
+          }} />
+      </label>
       <label className="wide-field"><span>Fuente propia</span>
         <select name="module-font" value={selected.style?.font ?? ''}
           onChange={e => changeStyle({ font: e.currentTarget.value || undefined })}>
@@ -78,8 +137,38 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
         <span>Mostrar recuadro propio</span>
       </label>
       {effective.showPanels && <>
-        <ColorField label="Fondo" color={effective.panelFill} onChange={panelFill => changeStyle({ panelFill })} />
-        <ColorField label="Borde" color={effective.panelBorder} onChange={panelBorder => changeStyle({ panelBorder })} />
+        <div className="button-row">
+          <button className="secondary-button" type="button" disabled={working} onClick={() => panelInput.current?.click()}>
+            <ImagePlus size={14} /> Cargar marco
+          </button>
+          {panelArt && (
+            <button className="secondary-button" type="button" disabled={working} onClick={() => onChoose(panelSlot, null)}>
+              <Trash2 size={14} /> Quitar marco
+            </button>
+          )}
+        </div>
+        <input ref={panelInput} name="module-panel-file" type="file" hidden accept=".png,.webp,.jpg,.jpeg"
+          onChange={e => {
+            const files = Array.from(e.currentTarget.files ?? [])
+            e.currentTarget.value = ''
+            if (files.length) onImport(panelSlot, files)
+          }} />
+        {!panelArt && defaultPanelArt && (
+          <p className="property-note">Usa el marco general cargado en Datos.</p>
+        )}
+        {hasAnyPanel ? (
+          <div className="field-grid">
+            <NumberField label="Escala marco" unit="%" value={Math.round(effective.panelScale * 100)} min={50} max={200}
+              onChange={pct => changeStyle({ panelScale: Math.max(0.5, Math.min(2.0, pct / 100)) })} />
+            <NumberField label="Marco X" value={effective.panelDx} min={-40} max={40}
+              onChange={panelDx => changeStyle({ panelDx: Math.round(panelDx) })} />
+            <NumberField label="Marco Y" value={effective.panelDy} min={-40} max={40}
+              onChange={panelDy => changeStyle({ panelDy: Math.round(panelDy) })} />
+          </div>
+        ) : <>
+          <ColorField label="Fondo" color={effective.panelFill} onChange={panelFill => changeStyle({ panelFill })} />
+          <ColorField label="Borde" color={effective.panelBorder} onChange={panelBorder => changeStyle({ panelBorder })} />
+        </>}
       </>}
       {!digitalFace && <label className="checkbox-field">
         <input name="module-above-hands" type="checkbox" checked={effective.aboveHands}

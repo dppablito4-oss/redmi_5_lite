@@ -87,3 +87,19 @@ Se probaron las ocho combinaciones clásicas, posiciones alteradas, ZIP inválid
 - **Tipografías dentro del ZIP**: `import_pack()` acepta hasta 24 entradas (19 PNG + 1 `esfera.json` + hasta 4 fuentes `.ttf`/`.otf`/`.woff`/`.woff2` de hasta 2 MiB, validando magic bytes) y vincula `esfera.json["fonts"]` (`numbers`, `data`) al proyecto.
 - **Evidencia binaria de estrés (`0826`) vs batería (`0841`)**: dos compilaciones reales idénticas con EasyFace 4.51 (14 556 B) difieren en **1 único byte** (`0x261: 0x41 -> 0x26`, el ID de fuente en la sección 7), con cabecera y versión v0 idénticas. Se mantiene la confirmación expresa porque la lectura física en el reloj sigue pendiente (`DEVICE_TESTED`).
 - **Pendiente exclusivamente de hardware/investigación externa**: lecturas reales en el reloj físico de estrés (`0826`), temperatura (`2031`, signo/ausencia en lista de 12 imágenes), distancia (`1821`, escala decimal), indicadores de validez `1–6`, iconos del clima (`3031`), AM/PM (`0813`), °F (`40009031`), `5031` y SpO₂.
+
+## Paquetes v3.0: iconos, cápsulas, progreso nativo y AOD
+
+La [skill de extracción v3.0](../skills/watchface-asset-extraction/SKILL.md) y la [skill de diseño de renders v1.3](../skills/watchface-render-design/SKILL.md) amplían el paquete `watchface_assets.zip` (retrocompatible con v1.2/v2.0):
+
+- **Nuevos recursos PNG admitidos** (límites elevados a 80 archivos, 8 millones de píxeles, `esfera.json` hasta 32 KiB):
+  - `icono_<alias>[_sufijo].png` / `icon_<alias>[_sufijo].png` → icono RGBA transparente por métrica (`icon-<id>` en `data.libraries`).
+  - `marco_<alias>.png` / `panel_<alias>.png` / `capsula_<alias>.png` / `frame_<alias>.png` → cápsula/marco RGBA por métrica (`panel-<id>`).
+  - `marco_modulo.png` / `panel_default.png` / `marco_general.png` → cápsula compartida para todos los módulos (`panel-default`).
+  - `progreso_<id>.png` / `progress_<id>.png` → textura o degradado aplicado al arco/barra `Shape="42"` con ese `id`.
+  - `fondo_aod.png` / `background_aod.png` → fondo opaco 410 × 502 para la pantalla AOD (junto con `"aod": true` opcional).
+- **Manifiesto `esfera.json` (`version: 1`) enriquecido:**
+  - `dataStyle`: estilo global (`valueColor`, `labelColor`, `panelFill`, `panelBorder`, `effectColor`, `showPanels`, `bevel`, `aboveHands`, `strokePx`, `halo`).
+  - `modules[].style`: además de las propiedades anteriores y `fontSize`, admite `label` (0–16 caracteres), `iconPosition` (`top`, `top-left`, `left`, `right`), `iconSize` (`10–44`), `iconDx`/`iconDy`/`panelDx`/`panelDy` (`-40..40`) y `panelScale` (`0.5–2.0`).
+  - `progress`: hasta 8 arcos o barras nativos (`Shape="42"`) con alias amigables de fuente (`battery`, `steps`, `calories`, `heart`, `stepGoal`, `calorieGoal`, `sleepScore`, `stress`) o código de 4 dígitos.
+  - `aod`: booleano para activar la segunda pantalla AOD incluso sin fondo AOD separado.

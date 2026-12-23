@@ -1,11 +1,13 @@
-import type { ComplicationsSpec, DataStyle, ModulePosition, ModuleSpec, ModuleStyleOverride, Pair, Rect } from './model'
+import type { ComplicationsSpec, DataStyle, IconPosition, ModulePosition, ModuleSpec, ModuleStyleOverride, Pair, Rect } from './model'
 
 export const SPLIT_DATE_IDS = ['day', 'month', 'weekday'] as const
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
+const ICON_POSITIONS: readonly IconPosition[] = ['top', 'top-left', 'left', 'right']
 
 export interface ResolvedModuleStyle {
   font: string
   fontSize: number
+  label?: string
   valueColor: string
   labelColor: string
   showPanels: boolean
@@ -16,6 +18,13 @@ export interface ResolvedModuleStyle {
   strokePx: number
   halo: number
   effectColor: string
+  iconPosition: IconPosition
+  iconSize: number
+  iconDx: number
+  iconDy: number
+  panelScale: number
+  panelDx: number
+  panelDy: number
 }
 
 export interface GlyphPlanItem {
@@ -115,6 +124,7 @@ export function resolvedStyle(data: DataStyle, item: ModulePosition): ResolvedMo
   return {
     font: override?.font ?? data.font,
     fontSize: override?.fontSize ?? 18,
+    label: override?.label,
     valueColor: override?.valueColor ?? data.valueColor,
     labelColor: override?.labelColor ?? data.labelColor,
     showPanels: override?.showPanels ?? data.showPanels,
@@ -125,6 +135,13 @@ export function resolvedStyle(data: DataStyle, item: ModulePosition): ResolvedMo
     strokePx: override?.strokePx ?? data.strokePx ?? 0,
     halo: override?.halo ?? data.halo ?? 0,
     effectColor: override?.effectColor ?? data.effectColor ?? '#000000',
+    iconPosition: override?.iconPosition ?? 'top-left',
+    iconSize: override?.iconSize ?? 18,
+    iconDx: override?.iconDx ?? 0,
+    iconDy: override?.iconDy ?? 0,
+    panelScale: override?.panelScale ?? 1,
+    panelDx: override?.panelDx ?? 0,
+    panelDy: override?.panelDy ?? 0,
   }
 }
 
@@ -145,12 +162,14 @@ function validStyle(style: ModuleStyleOverride | undefined): boolean {
   if (style === undefined) return true
   if (typeof style !== 'object' || style === null || Array.isArray(style)) return false
   const allowed = new Set([
-    'font', 'fontSize', 'valueColor', 'labelColor', 'showPanels', 'panelFill',
+    'font', 'fontSize', 'label', 'valueColor', 'labelColor', 'showPanels', 'panelFill',
     'panelBorder', 'bevel', 'aboveHands', 'strokePx', 'halo', 'effectColor',
+    'iconPosition', 'iconSize', 'iconDx', 'iconDy', 'panelScale', 'panelDx', 'panelDy',
   ])
   if (Object.keys(style).some(key => !allowed.has(key))) return false
   return (style.font === undefined || (typeof style.font === 'string' && style.font.length > 0)) &&
     (style.fontSize === undefined || (Number.isInteger(style.fontSize) && style.fontSize >= 12 && style.fontSize <= 32)) &&
+    (style.label === undefined || (typeof style.label === 'string' && style.label.length <= 16)) &&
     (style.valueColor === undefined || (typeof style.valueColor === 'string' && HEX_COLOR.test(style.valueColor))) &&
     (style.labelColor === undefined || (typeof style.labelColor === 'string' && HEX_COLOR.test(style.labelColor))) &&
     (style.panelFill === undefined || (typeof style.panelFill === 'string' && HEX_COLOR.test(style.panelFill))) &&
@@ -160,7 +179,14 @@ function validStyle(style: ModuleStyleOverride | undefined): boolean {
     (style.bevel === undefined || typeof style.bevel === 'boolean') &&
     (style.aboveHands === undefined || typeof style.aboveHands === 'boolean') &&
     (style.strokePx === undefined || (typeof style.strokePx === 'number' && style.strokePx >= 0 && style.strokePx <= 4)) &&
-    (style.halo === undefined || (typeof style.halo === 'number' && style.halo >= 0 && style.halo <= 6))
+    (style.halo === undefined || (typeof style.halo === 'number' && style.halo >= 0 && style.halo <= 6)) &&
+    (style.iconPosition === undefined || ICON_POSITIONS.includes(style.iconPosition)) &&
+    (style.iconSize === undefined || (Number.isInteger(style.iconSize) && style.iconSize >= 10 && style.iconSize <= 44)) &&
+    (style.iconDx === undefined || (Number.isInteger(style.iconDx) && style.iconDx >= -40 && style.iconDx <= 40)) &&
+    (style.iconDy === undefined || (Number.isInteger(style.iconDy) && style.iconDy >= -40 && style.iconDy <= 40)) &&
+    (style.panelScale === undefined || (typeof style.panelScale === 'number' && Number.isFinite(style.panelScale) && style.panelScale >= 0.5 && style.panelScale <= 2.0)) &&
+    (style.panelDx === undefined || (Number.isInteger(style.panelDx) && style.panelDx >= -40 && style.panelDx <= 40)) &&
+    (style.panelDy === undefined || (Number.isInteger(style.panelDy) && style.panelDy >= -40 && style.panelDy <= 40))
 }
 
 export function checkModules(items: ModulePosition[], spec: ComplicationsSpec) {

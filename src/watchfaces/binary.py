@@ -13,6 +13,7 @@ from .assets import CENTER, LEGACY_GEOMETRY, THUMBNAIL, face_geometry, read_png
 from .build import sha256
 from .complications import Number, Selection, _anchor_for, _list_for_widget, layout_for
 from .digital import is_digital_project
+from .progress import ProgressWidget
 from .project import TITLE
 from .validate import validate_project
 
@@ -42,46 +43,79 @@ def load_toolkit(directory: Path):
     return module
 
 
+def _check_progress_descriptor(data: bytes, pointer, layer, image, widget: ProgressWidget) -> None:
+    if pointer.dsz != 40 or layer.dsz != 16:
+        raise ValueError(f"Descriptor incompleto de progreso {widget.xml_name}")
+    image_ref = struct.unpack_from("<I", data, pointer.doff + 8)[0]
+    pivot = struct.unpack_from("<HH", data, pointer.doff + 28)
+    line_width = struct.unpack_from("<H", data, pointer.doff + 38)[0]
+    layer_ref, x, y = struct.unpack_from("<IHH", data, layer.doff)
+    if (data[pointer.doff:pointer.doff + 2] != bytes.fromhex(widget.source)
+            or data[pointer.doff + 2:pointer.doff + 4] != widget.mode_flag
+            or image_ref != image.rid
+            or pivot != widget.rotate_pivot
+            or line_width != widget.line_width
+            or layer_ref != pointer.rid
+            or (x, y) != (widget.x, widget.y)):
+        raise ValueError(f"Descriptor incorrecto de progreso {widget.xml_name}")
+
+
 def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_size: bool = True,
                    complications: Selection = False, data_above_hands: bool = False,
-                   wide_hands: bool = False):
+                   wide_hands: bool = False, progress: tuple[ProgressWidget, ...] = (),
+                   aod: bool = False):
     # Container parsing is delegated to the audited toolkit. Section 0/7 fields
     # below describe only the EasyFace 4.51 output of this specific project.
     desc = toolkit._parse_bin_descriptors(data)
-    if desc.screen_count != 1 or desc.preview_dims != THUMBNAIL:
-        raise ValueError("Se esperaba una pantalla activa con miniatura de 244 × 298")
+    expected_screens = 2 if aod else 1
+    if desc.screen_count != expected_screens or desc.preview_dims != THUMBNAIL:
+        raise ValueError(f"Se esperaba(n) {expected_screens} pantalla(s) con miniatura de 244 × 298")
     if check_preview_size and desc.preview_span[1] - desc.preview_span[0] > 65536:
         raise ValueError("La miniatura excede el máximo de referencia de 65 536 bytes")
     if any(not 0 <= span.start < span.end <= len(data) for span in desc.spans):
         raise ValueError("Bloque fuera de los límites del BIN")
     layout = layout_for(complications) if complications else None
-    below, above = layout.ordered_widgets(data_above_hands) if layout else ([], [])
+    below_data, above_data = layout.ordered_widgets(data_above_hands) if layout else ([], [])
+    below_prog = [w for w in progress if not w.above_hands]
+    above_prog = [w for w in progress if w.above_hands]
     lists = layout.lists_for(data_above_hands) if layout else ()
-    extra = len(below) + len(above)
+    extra_dyn = len(below_data) + len(above_data) + len(below_prog) + len(above_prog)
     list_count = len(lists)
-    expected = [0] * (5 + extra) + [2] * 5 + [3] * list_count + [7] * (3 + extra)
-    if [r.section_idx for r in desc.records] != expected:
-        raise ValueError("El BIN no tiene la estructura emitida para esta esfera")
-    layers = [record for record in desc.records if record.section_idx == 0]
-    images = [record for record in desc.records if record.section_idx == 2]
-    pointers = [record for record in desc.records if record.section_idx == 7]
     geometry = face_geometry(native, wide_hands)
-    for rec, (name, size) in zip(images, geometry.images, strict=True):
+
+    s0_records = [r for r in desc.records if r.screen_idx == 0]
+    expected_s0 = ([0] * (5 + extra_dyn) + [2] * (5 + len(progress))
+                   + [3] * list_count + [7] * (3 + extra_dyn))
+    if [r.section_idx for r in s0_records] != expected_s0:
+        raise ValueError("El BIN no tiene la estructura emitida para esta esfera")
+    layers = [r for r in s0_records if r.section_idx == 0]
+    images = [r for r in s0_records if r.section_idx == 2]
+    pointers = [r for r in s0_records if r.section_idx == 7]
+
+    # Map section 2 images in exact XML emission order:
+    # Background, below_prog..., Hour, Minute, Second, above_prog..., Center
+    expected_images: list[tuple[str, tuple[int, int]]] = [geometry.images[0]]
+    expected_images.extend((w.image_name, (w.width, w.height)) for w in below_prog)
+    expected_images.extend(geometry.images[1:4])
+    expected_images.extend((w.image_name, (w.width, w.height)) for w in above_prog)
+    expected_images.append(geometry.images[4])
+    for rec, (name, size) in zip(images, expected_images, strict=True):
         if struct.unpack_from("<HH", data, rec.doff + 4) != size:
             raise ValueError(f"Tamaño inesperado en el recurso compilado {name}")
 
-    # The reference probe changed the pivots and observed the local and layer
-    # coordinates below move by the expected amounts. See docs/toolchain-lock.md.
     hand_layout = geometry.hands
-    hand_offset = len(below)
-    for index, (hand, source) in enumerate(zip(hand_layout, ("0811", "1011", "1811"), strict=True)):
-        image, pointer, layer = images[index + 1], pointers[hand_offset + index], layers[hand_offset + index + 1]
+    hand_sec2_start = 1 + len(below_prog)
+    hand_offset = len(below_data) + len(below_prog)
+    for index, (hand, src) in enumerate(zip(hand_layout, ("0811", "1011", "1811"), strict=True)):
+        image = images[hand_sec2_start + index]
+        pointer = pointers[hand_offset + index]
+        layer = layers[hand_offset + index + 1]
         if pointer.dsz != 32 or layer.dsz != 16:
             raise ValueError(f"Descriptor incompleto de {hand.name}")
         image_ref = struct.unpack_from("<I", data, pointer.doff + 8)[0]
         pivot = struct.unpack_from("<HH", data, pointer.doff + 20)
         layer_ref, x, y = struct.unpack_from("<IHH", data, layer.doff)
-        if (data[pointer.doff:pointer.doff + 2] != bytes.fromhex(source)
+        if (data[pointer.doff:pointer.doff + 2] != bytes.fromhex(src)
                 or image_ref != image.rid or pivot != hand.pivot or layer_ref != pointer.rid
                 or (x + pivot[0], y + pivot[1]) != CENTER):
             raise ValueError(f"Fuente, referencia o eje incorrecto de {hand.name}")
@@ -92,13 +126,15 @@ def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_
                                    (layers[-1], images[-1], cap_position)):
         if layer.dsz != 16 or struct.unpack_from("<IHH", data, layer.doff) != (image.rid, *position):
             raise ValueError("Capa estática incorrecta")
+
     if layout:
-        image_lists = [record for record in desc.records if record.section_idx == 3]
+        image_lists = [r for r in s0_records if r.section_idx == 3]
         list_index = {spec: idx for idx, spec in enumerate(lists)}
         scheduled = [
-            (idx, widget) for idx, widget in enumerate(below)
+            (idx, widget) for idx, widget in enumerate(below_data)
         ] + [
-            (len(hand_layout) + len(below) + idx, widget) for idx, widget in enumerate(above)
+            (len(below_data) + len(below_prog) + len(hand_layout) + idx, widget)
+            for idx, widget in enumerate(above_data)
         ]
         for slot_index, widget in scheduled:
             pointer, layer = pointers[slot_index], layers[1 + slot_index]
@@ -112,6 +148,42 @@ def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_
                 raise ValueError(f"Fuente, lista o posición incorrecta del indicador {widget.source}")
             if is_number and data[pointer.doff + 2] != widget.count:
                 raise ValueError(f"Cantidad de cifras incorrecta del indicador {widget.source}")
+
+    for idx, widget in enumerate(below_prog):
+        slot = len(below_data) + idx
+        _check_progress_descriptor(data, pointers[slot], layers[1 + slot], images[1 + idx], widget)
+    for idx, widget in enumerate(above_prog):
+        slot = len(below_data) + len(below_prog) + len(hand_layout) + len(above_data) + idx
+        img_slot = 1 + len(below_prog) + len(hand_layout) + idx
+        _check_progress_descriptor(data, pointers[slot], layers[1 + slot], images[img_slot], widget)
+
+    if aod:
+        s1_records = [r for r in desc.records if r.screen_idx == 1]
+        expected_s1 = [0] * 4 + [2] * 4 + [7] * 2
+        if [r.section_idx for r in s1_records] != expected_s1:
+            raise ValueError("La pantalla AOD no tiene la estructura esperada")
+        aod_layers = [r for r in s1_records if r.section_idx == 0]
+        aod_images = [r for r in s1_records if r.section_idx == 2]
+        aod_pointers = [r for r in s1_records if r.section_idx == 7]
+        aod_expected_imgs = [geometry.images[0], geometry.images[1], geometry.images[2], geometry.images[4]]
+        for rec, (name, size) in zip(aod_images, aod_expected_imgs, strict=True):
+            if struct.unpack_from("<HH", data, rec.doff + 4) != size:
+                raise ValueError(f"Tamaño inesperado en AOD {name}")
+        for index, (hand, src) in enumerate(zip(hand_layout[:2], ("0811", "1011"), strict=True)):
+            image, pointer, layer = aod_images[index + 1], aod_pointers[index], aod_layers[index + 1]
+            if pointer.dsz != 32 or layer.dsz != 16:
+                raise ValueError(f"Descriptor AOD incompleto de {hand.name}")
+            image_ref = struct.unpack_from("<I", data, pointer.doff + 8)[0]
+            pivot = struct.unpack_from("<HH", data, pointer.doff + 20)
+            layer_ref, x, y = struct.unpack_from("<IHH", data, layer.doff)
+            if (data[pointer.doff:pointer.doff + 2] != bytes.fromhex(src)
+                    or image_ref != image.rid or pivot != hand.pivot or layer_ref != pointer.rid
+                    or (x + pivot[0], y + pivot[1]) != CENTER):
+                raise ValueError(f"Fuente, referencia o eje incorrecto en AOD {hand.name}")
+        for layer, image, position in ((aod_layers[0], aod_images[0], (0, 0)),
+                                       (aod_layers[-1], aod_images[-1], cap_position)):
+            if layer.dsz != 16 or struct.unpack_from("<IHH", data, layer.doff) != (image.rid, *position):
+                raise ValueError("Capa estática AOD incorrecta")
     return desc
 
 

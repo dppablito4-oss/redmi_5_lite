@@ -2,8 +2,27 @@ import { clamp, createBlankLayers, defaultTransform, resizeLayer, type Layer, ty
   type ModulePosition, type Profile } from '../model'
 import { digitalLayer, validDigital } from '../digital'
 import { checkModules } from '../modules'
-import type { Sheet, Widget } from './project'
-import { artwork, hands, label, num, source, type Images } from './widgets'
+import { createProgressLayer, makeProgressId, progressSources, type ProgressItem } from '../progress'
+import { descriptorNames, resources, sheet, type Files, type Sheet, type Widget } from './project'
+
+export type Images = Map<string, HTMLImageElement>
+
+export const hands = [
+  ['hour', 'HourHand_ImageName', 'HourImage'],
+  ['minute', 'MinuteHand_Image', 'MinuteImage'],
+  ['second', 'SecondHand_Image', 'SecondImage'],
+] as const
+
+const source = (w: Widget) => w.Value_Src || w.Index_Src || w.Range_Val_Src || w.dataSrc || '0'
+const num = (v: string | undefined, fallback = 0) => v !== undefined && Number.isFinite(+v) ? clamp(+v, -8192, 8192) : fallback
+const label = (w: Widget) => w.Name || w.id || w.Shape || 'Widget'
+const isLine = (w: Widget) => /^lineprogress_/i.test(w.Name ?? '')
+
+export function artwork(images: Images, name = '') {
+  if (!name) return
+  const key = /\.png$/i.test(name) ? name : name + '.png'
+  return images.get(key) ?? [...images].find(([path]) => path.toLowerCase() === key.toLowerCase())?.[1]
+}
 
 export function indicatorCenterX(w: Widget, defaultDigitWidth: number, defaultDigits: number, images: Images): number {
   const align = clamp(Math.round(num(w.Alignment, 1)), 0, 2)
@@ -48,13 +67,69 @@ function metrics(widgets: Widget[], split: number, profile: Profile, images: Ima
   return items
 }
 
-export async function nativeLayers(doc: Sheet, images: Images, profile: Profile) {
-  if (doc.device !== '3652' || doc.gmf || doc.aod) throw Error('Solo puedes convertir el FPRJ principal de perfil 3652.')
+function sampleColor(image: HTMLImageElement | undefined, fallback: string): string {
+  if (!image) return fallback
+  try {
+    const c = document.createElement('canvas')
+    c.width = 1; c.height = 1
+    const ctx = c.getContext('2d')
+    if (!ctx) return fallback
+    ctx.drawImage(image, 0, 0, image.width, image.height, 0, 0, 1, 1)
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
+    if (a < 16) return fallback
+    return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')
+  } catch {
+    return fallback
+  }
+}
+
+function importProgress(widgets: Widget[], split: number, profile: Profile, images: Images): ProgressItem[] {
+  const allowed = progressSources(profile)
+  const items: ProgressItem[] = []
+  for (const [index, w] of widgets.entries()) {
+    if (!['42', '29'].includes(w.Shape)) continue
+    const code = source(w).padStart(4, '0')
+    const spec = allowed.find(s => s.code === code) ?? allowed[0]
+    const bar = isLine(w)
+    const fg = artwork(images, w.Foreground_ImageName)
+    items.push({
+      id: makeProgressId(),
+      kind: bar ? 'bar' : 'arc',
+      source: spec.code,
+      x: clamp(Math.round(num(w.X)), 0, Math.max(0, profile.canvas[0] - Math.max(4, Math.round(num(w.Width, 180))))),
+      y: clamp(Math.round(num(w.Y)), 0, Math.max(0, profile.canvas[1] - Math.max(4, Math.round(num(w.Height, bar ? 20 : 180))))),
+      width: clamp(Math.round(num(w.Width, 180)), 4, profile.canvas[0]),
+      height: clamp(Math.round(num(w.Height, bar ? 20 : 180)), 4, profile.canvas[1]),
+      rangeMin: Math.max(0, Math.round(num(w.Range_Min, spec.min))),
+      rangeMax: Math.max(Math.max(0, Math.round(num(w.Range_Min, spec.min))) + 1, Math.round(num(w.Range_Max, spec.max))),
+      radius: clamp(Math.round(num(w.Radius, 86)), 4, 250),
+      lineWidth: clamp(Math.round(num(w.Line_Width, 8)), 1, 64),
+      startAngle: bar ? 0 : clamp(Math.round(num(w.StartAngle, -135)), -360, 360),
+      endAngle: bar ? 100 : clamp(Math.round(num(w.EndAngle, 135)), -360, 360),
+      roundCaps: w.Butt_cap_ending_style_En !== '1',
+      aboveHands: split >= 0 && index > split,
+      color: sampleColor(fg, bar ? '#38bdf8' : '#e5a64b'),
+      showTrack: Boolean(w.Background_ImageName),
+      trackColor: '#252932',
+    })
+  }
+  return items.slice(0, 8)
+}
+
+export async function nativeLayers(
+  doc: Sheet,
+  images: Images,
+  profile: Profile,
+  { allowAod = false }: { allowAod?: boolean } = {},
+) {
+  if (doc.device !== '3652' || doc.gmf || (doc.aod && !allowAod)) {
+    throw Error('Solo puedes importar proyectos FPRJ del Redmi Watch 5 Lite (perfil 3652).')
+  }
   const widgets = doc.widgets
   const analog = widgets.findIndex(w => w.Shape === '27')
   const hours = widgets.find(w => w.Name === 'DigitalHours' && w.Shape === '32')
-  const unsupported = widgets.find(w => !['27', '30', '31', '32'].includes(w.Shape) || num(w.Visible_Src))
-  if (unsupported) throw Error('Conserva el ZIP. El perfil nativo no admite ' + label(unsupported) + '.')
+  const unsupported = widgets.find(w => !['27', '29', '30', '31', '32', '42'].includes(w.Shape) || num(w.Visible_Src))
+  if (unsupported) throw Error('Widget no compatible con el perfil nativo 3652: ' + label(unsupported) + '.')
   if (widgets.filter(w => w.Shape === '27').length + Number(!!hours) !== 1)
     throw Error('Se necesita un único reloj analógico o el perfil digital de Esfera.')
   const layers = await createBlankLayers(profile)
@@ -76,6 +151,12 @@ export async function nativeLayers(doc: Sheet, images: Images, profile: Profile)
   const data = get('data')
   data.data = { ...data.data!, modules, showPanels: false, aboveHands: false }
   data.visible = !!modules.length
+
+  const progressItems = importProgress(widgets, analog, profile, images)
+  const progress = createProgressLayer(profile.canvas)
+  progress.progress = { items: progressItems }
+  progress.visible = !!progressItems.length
+
   const background = get('background')
   const decoration: Layer[] = []
   let hasBackground = false
@@ -102,12 +183,16 @@ export async function nativeLayers(doc: Sheet, images: Images, profile: Profile)
     if (!minutes || +source(hours) !== 811 || +source(minutes) !== 1011 ||
         num(minutes.X) !== style.x + style.width * 2 + 24 || num(minutes.Y) !== style.y ||
         !validDigital(style, profile.canvas)) throw Error('La hora digital no coincide con el perfil de Esfera.')
-    return [background, ...decoration, { ...clock, digital: style }, data]
+    return [background, ...decoration, { ...clock, digital: style }, data, progress]
   }
   const group = widgets[analog]
   if (num(group.X) + num(group.Width) / 2 !== 205 || num(group.Y) + num(group.Height) / 2 !== 251 ||
       group.Background_ImageName || num(group.Alpha, 255) !== 255) throw Error('Eje o fondo del reloj incompatible.')
   for (const [id, field, prefix] of hands) {
+    if (id === 'second' && allowAod && !group[field]) {
+      get(id).visible = false
+      continue
+    }
     const image = requireImage(group[field])
     const px = num(group[prefix + '_rotate_xc']), py = num(group[prefix + '_rotate_yc'])
     const size = [profile.geometries.standard[id]!, profile.geometries.wide[id]!].find(([w, h]) =>
@@ -130,5 +215,25 @@ export async function nativeLayers(doc: Sheet, images: Images, profile: Profile)
     layer.transform = defaultTransform(layer)
     layers[layers.findIndex(l => l.id === 'center')] = layer
   } else get('center').visible = false
-  return [background, ...decoration, ...layers.slice(1)]
+  return [background, ...decoration, ...layers.slice(1).filter(l => l.id !== 'data' && l.id !== 'progress'), data, progress]
+}
+
+export async function importBundleToNative(
+  bundle: Files,
+  profile: Profile,
+): Promise<{ title: string; layers: Layer[]; aodLayers?: Layer[] }> {
+  const names = descriptorNames(bundle)
+  const mainPath = names.find(name => !/(^|\/)AOD\//i.test(name))
+  if (!mainPath) throw Error('No se encontró el FPRJ principal en el paquete.')
+  const mainSheet = sheet(bundle, mainPath)
+  const mainImages = await resources(bundle, mainSheet.folder)
+  const layers = await nativeLayers(mainSheet, mainImages, profile)
+  const aodPath = names.find(name => /(^|\/)AOD\//i.test(name))
+  let aodLayers: Layer[] | undefined
+  if (aodPath) {
+    const aodSheet = sheet(bundle, aodPath, true)
+    const aodImages = await resources(bundle, aodSheet.folder)
+    aodLayers = await nativeLayers(aodSheet, aodImages, profile, { allowAod: true })
+  }
+  return { title: mainSheet.title, layers, aodLayers }
 }

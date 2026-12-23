@@ -1,5 +1,6 @@
 import { Clock3, Download, Minus, Pause, Play, Plus } from 'lucide-react'
 import { clampModulePosition, inside, positions, rectFor } from './modules'
+import { clampProgressPosition, type ProgressItem } from './progress'
 import { Rulers } from './Rulers'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent } from 'react'
 import { drawComposition, handlePoints, hitLayer, render, rotatePoint, toArt, type EditTool } from './canvas'
@@ -8,7 +9,7 @@ import { activeArt, clamp, handAngle, initialTime, isHand, isWidget, nextSecond,
   type ModulePosition, type Layer, type LayerId, type LayerPart, type Pair, type Profile, type Rect, type Transform } from './model'
 import { normalizeRotation } from './tabs'
 
-type Drag = { moduleId?: string; kind: 'move' | 'rotate' | 'crop' | 'stretch'; layer: Layer; start: Pair; at: string; handle: number; pointer: number }
+type Drag = { moduleId?: string; progressId?: string; kind: 'move' | 'rotate' | 'crop' | 'stretch'; layer: Layer; start: Pair; at: string; handle: number; pointer: number }
 
 function position(canvas: HTMLCanvasElement, event: PointerEvent<HTMLCanvasElement>, origin: Pair, unit: number): Pair {
   const rect = canvas.getBoundingClientRect()
@@ -29,12 +30,14 @@ export function dragCrop(layer: Layer, corner: number, [x, y]: Pair): Rect {
   return result
 }
 
-export function Stage({ title, pan, frame, guides, blocked, contextBar, profile, layers, selected, part, tool, setTool, preview, setPreview, onSelect, onEdit, onDigital, onModules, onModuleFocus, onDrop, onGestureStart }: {
+export function Stage({ title, pan, frame, guides, blocked, contextBar, profile, layers, selected, part, tool, setTool, preview, setPreview, onSelect, onEdit, onDigital, onModules, onModuleFocus, onProgressItems, onProgressFocus, onDrop, onGestureStart }: {
   title: string; pan: boolean; frame: boolean; guides: boolean; blocked?: boolean; contextBar: ReactNode
   profile: Profile; layers: Layer[]; selected: Layer; part?: LayerPart; tool: EditTool; setTool: (tool: EditTool) => void
   preview: boolean; setPreview: (preview: boolean) => void
   onModuleFocus: (id: string) => void
   onModules: (modules: ModulePosition[]) => void
+  onProgressFocus: (id: string) => void
+  onProgressItems: (items: ProgressItem[]) => void
   onDigital: (update: Partial<DigitalStyle>) => void
   onGestureStart: () => void
   onSelect: (id: LayerId) => void; onEdit: (id: LayerId, change: Partial<Transform>) => void; onDrop: (files: File[]) => void
@@ -50,6 +53,8 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
   const [at, setAt] = useState(() => layers.some(layer => activeArt(layer)?.id === 'background-0') ? '14:27:33' : initialTime)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
+  const [samplePercent, setSamplePercent] = useState<number>()
+  const hasProgress = layers.some(l => l.id === 'progress' && l.visible && (l.progress?.items.length ?? 0) > 0)
   const [fitZoom, setFitZoom] = useState(75)
   const [manualZoom, setManualZoom] = useState<number>()
   const [moving, setMoving] = useState(false)
@@ -95,9 +100,9 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
 
   useLayoutEffect(() => {
     if (canvas.current && viewport[0] > 0 && viewport[1] > 0) {
-      render(canvas.current, profile, layers, at, preview ? undefined : selected, mode, origin, zoom, frame, dpr, part)
+      render(canvas.current, profile, layers, at, preview ? undefined : selected, mode, origin, zoom, frame, dpr, part, samplePercent)
     }
-  }, [profile, layers, at, preview, selected, part, mode, origin[0], origin[1], zoom, frame, dpr, viewport[0], viewport[1]])
+  }, [profile, layers, at, preview, selected, part, mode, origin[0], origin[1], zoom, frame, dpr, viewport[0], viewport[1], samplePercent])
 
   function start(event: PointerEvent<HTMLCanvasElement>) {
     if (blocked || pan || preview || event.button !== 0 || drag.current) return
@@ -131,9 +136,25 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
         }
       }
     }
+    const progress = layers.find(l => l.id === 'progress' && l.visible && !l.locked)
+    if (handle < 0 && progress?.progress?.items.length && !event.altKey && mode === 'move') {
+      const hit = [...progress.progress.items].reverse().find(item =>
+        point[0] >= item.x && point[0] <= item.x + item.width && point[1] >= item.y && point[1] <= item.y + item.height)
+      if (hit && selected.id === 'progress') {
+        onGestureStart()
+        onSelect('progress')
+        onProgressFocus(hit.id)
+        setPlaying(false)
+        drag.current = { layer: progress, progressId: hit.id, start: point, at, pointer: event.pointerId, handle: -1, kind: 'move' }
+        event.currentTarget.focus({ preventScroll: true })
+        event.currentTarget.setPointerCapture(event.pointerId)
+        setMoving(true)
+        return
+      }
+    }
     const candidates = event.altKey ? layers.filter(item => item.id !== selected.id) : layers
     const layer = handle >= 0 ? selected : hitLayer(point, profile.center, candidates, at, event.altKey ? undefined : selected)
-    if (!layer || layer.id === 'data') return
+    if (!layer || layer.id === 'data' || layer.id === 'progress') return
     onGestureStart()
     onSelect(layer.id)
     setPlaying(false)
@@ -155,6 +176,17 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
     if (!drag.current || drag.current.pointer !== event.pointerId) return
     const { layer, at, start, kind, handle } = drag.current
     const point = position(event.currentTarget, event, origin, unit)
+    if (drag.current.progressId && layer.progress) {
+      const items = [...layer.progress.items]
+      const i = items.findIndex(item => item.id === drag.current?.progressId)
+      if (i >= 0) {
+        const item = items[i]
+        const [cx, cy] = clampProgressPosition(item, item.x + point[0] - start[0], item.y + point[1] - start[1], profile.canvas)
+        items[i] = { ...item, x: cx, y: cy }
+        onProgressItems(items)
+      }
+      return
+    }
     if (drag.current.moduleId && layer.data) {
       const spec = profile.complications
       const items = positions(layer.data, spec)
@@ -360,6 +392,13 @@ export function Stage({ title, pan, frame, guides, blocked, contextBar, profile,
         </select>
         {['10:10:30', referenceTimes[1], referenceTimes[0], referenceTimes[2], referenceTimes[3]].map(time => <button className="reference" type="button" key={time}
           title={time} aria-pressed={at === time} onClick={() => selectTime(time)}>{time.slice(0,5)}</button>)}
+        {hasProgress && (
+          <label className="progress-sample" title="Simular porcentaje en arcos y barras">
+            <span>{samplePercent ?? 72}%</span>
+            <input name="progress-sample" type="range" min={0} max={100} value={samplePercent ?? 72}
+              onChange={event => setSamplePercent(event.currentTarget.valueAsNumber)} />
+          </label>
+        )}
       </div>
       <div className="zoom-control" aria-label="Zoom del lienzo" role="group">
         <button type="button" className="icon-button" aria-label="Alejar" disabled={zoom <= 25}

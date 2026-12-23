@@ -1,4 +1,5 @@
 import { decodeImage, defaultTransform, createDataLayer, type ArtEffects, type Layer, type Pair, type Profile } from './model'
+import { createProgressLayer } from './progress'
 import { expandedEffects, inkBounds } from './effects'
 
 export const colonWidth = 24
@@ -155,5 +156,5 @@ export async function createDigitalLayers(profile: Profile): Promise<Layer[]> {
     id: 'background', label: 'Fondo', size: profile.canvas, origin: [0, 0], visible: true,
     transform: defaultTransform({ id: 'background', size: profile.canvas }),
     libraries: { main: { entries: [{ id: 'nucleo', name: 'Marco Núcleo', image }], active: 'nucleo' } },
-  }, digitalLayer(profile.canvas), data]
+  }, digitalLayer(profile.canvas), data, createProgressLayer(profile.canvas)]
 }

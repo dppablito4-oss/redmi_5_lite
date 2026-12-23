@@ -1,5 +1,6 @@
 import type { Files } from './exchange/project'
-import { checkedResponse, clamp, createBlankLayers, decodeImage, type FontOption, type LayerId, type ModulePosition, type NumberMode, type Profile } from './model'
+import { checkedResponse, clamp, createBlankLayers, decodeImage, type DataStyle, type FontOption, type Layer, type LayerId, type ModulePosition, type NumberMode, type Profile } from './model'
+import type { ProgressItem } from './progress'
 import { packDialFontSize } from './dial'
 import { checkModules } from './modules'
 import { base64ToBytes } from './projectFile'
@@ -13,12 +14,15 @@ interface PackFont {
 }
 
 interface Pack {
-  assets: { layer: LayerId; slot: string; name: string; png: string }[]
+  assets: { layer: LayerId | 'aod_background'; slot: string; name: string; png: string }[]
   fonts?: PackFont[]
   warnings: string[]
   manifest: {
     name?: string
-    modules?: Omit<ModulePosition, 'visible'>[]
+    modules?: (Omit<ModulePosition, 'visible'>)[]
+    dataStyle?: Partial<DataStyle>
+    progress?: ProgressItem[]
+    aod?: boolean
     numbers?: NumberMode
     insetPx?: number
     fonts?: { numbers?: string; data?: string }
@@ -55,14 +59,19 @@ export async function unpack(file: File, profile: Profile, existingTabs: { name:
     // A partial extraction must never present the blank template hands as imported artwork.
     layer.visible = false
     // Missing pieces stay empty even in the ZIP of individual layers.
-    layer.libraries = layer.data || layer.dial ? {} : { main: { entries: [], active: null } }
+    layer.libraries = layer.data || layer.dial || layer.progress ? {} : { main: { entries: [], active: null } }
     layer.locked = false
     if (layer.data) {
+      if (manifest.dataStyle) layer.data = { ...layer.data, ...manifest.dataStyle }
       if (dataFont) layer.data.font = dataFont
       if (modules) {
         layer.visible = modules.length > 0
         layer.data.modules = modules
       }
+    }
+    if (layer.progress && manifest.progress?.length) {
+      layer.progress = { items: manifest.progress }
+      layer.visible = true
     }
     const pieces = assets.filter(asset => asset.layer === layer.id)
     if (layer.dial && (layer.id === 'numbers' || layer.id === 'ticks')) {
@@ -85,7 +94,8 @@ export async function unpack(file: File, profile: Profile, existingTabs: { name:
     for (const { name, slot, png } of pieces) {
       const image = await decodeImage('data:image/png;base64,' + png)
       const art = { id: 'asset-' + crypto.randomUUID(), name, image }
-      const next = { ...layers[index], visible: true, libraries: { ...layers[index].libraries,
+      const keepVisible = layer.data ? layer.visible : layer.progress ? layer.visible : true
+      const next = { ...layers[index], visible: keepVisible, libraries: { ...layers[index].libraries,
         [slot]: { active: null, entries: [art] } } }
       layers[index] = selectVariant(next, slot, art.id, profile)
       const dial = layers[index].dial
@@ -125,6 +135,25 @@ export async function unpack(file: File, profile: Profile, existingTabs: { name:
       }
     }
   }
+  const aodBgAsset = assets.find(asset => asset.layer === 'aod_background')
+  let aodLayers: Layer[] | undefined
+  if (aodBgAsset || manifest.aod) {
+    aodLayers = layers.map(layer => {
+      if (layer.id === 'second' || layer.id === 'data' || layer.id === 'progress') {
+        return { ...layer, visible: false }
+      }
+      return { ...layer }
+    })
+    if (aodBgAsset) {
+      const image = await decodeImage('data:image/png;base64,' + aodBgAsset.png)
+      const art = { id: 'asset-' + crypto.randomUUID(), name: aodBgAsset.name, image }
+      aodLayers = aodLayers.map(layer => {
+        if (layer.id !== 'background') return layer
+        const next = { ...layer, visible: true, libraries: { main: { active: null, entries: [art] } } }
+        return selectVariant(next, 'main', art.id, profile)
+      })
+    }
+  }
   const name = packProjectName(manifest.name, file.name, existingTabs)
-  return { name, layers, warnings, count: assets.length, fonts: loadedFonts }
+  return { name, layers, aodLayers, warnings, count: assets.length, fonts: loadedFonts }
 }
