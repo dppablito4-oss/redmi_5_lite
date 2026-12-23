@@ -363,7 +363,7 @@ export async function parseProject(
   raw: string, baseLayers: Layer[], profile: Profile,
 ): Promise<{ name?: string; layers: Layer[]; aodLayers?: Layer[]; fonts: FontOption[] }> {
   const parsed = readProject(raw, baseLayers, profile.canvas)
-  for (const layer of parsed.layers) {
+  for (const layer of [...parsed.layers, ...(parsed.aod ?? [])]) {
     if (layer.data?.modules !== undefined) checkModules(layer.data.modules, profile.complications)
   }
   const nextFonts: FontOption[] = [...builtInFonts]

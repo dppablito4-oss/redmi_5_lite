@@ -2,13 +2,13 @@ import { ModuleControls } from './ModuleControls'
 import { ProgressControls } from './ProgressControls'
 import { VisualControls } from './VisualControls'
 import { ImagePlus, Trash2, Type } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { EditTool } from './canvas'
 import { MarkControls, MarkEffectFields } from './MarkControls'
 import { HourShortcuts, NumberEffectFields, NumberingControls } from './NumberingControls'
 import { ColorField, EffectFields, NumberField } from './PropertyFields'
 import { colonWidth, type DigitalStyle } from './digital'
-import { positions, replaceModule } from './modules'
+import { AOD_DATE_MODULES, positions, replaceModule } from './modules'
 import { activeArt, layerKind, customSize, formatSize, indexCount, isData, isHourIndex, isProgress, library, markGroupLabels,
   type ArtEffects, type DataStyle, type DialStyle, type Layer, type MarkGroup, type Pair, type Profile, type Transform } from './model'
 import type { ProgressStyle } from './progress'
@@ -138,13 +138,15 @@ function ResourceEffects({ layer, slot, onEdit, onDial, onArtEffects }: {
 }
 
 export function Inspector({ tab, setTab, layer, profile, working, tool, setTool, onEdit, onSize, onReset, onDial,
-  hour, onHourFocus, markGroup, markIndex, onMarkIndex, moduleFocus, onModuleFocus, progressFocus, onProgressFocus, onShowLayer, onDeleteText, onData, onProgress, onDigital, digitalFace, onToggleVisible,
+  hour, onHourFocus, markGroup, markIndex, onMarkIndex, moduleFocus, onModuleFocus, progressFocus, onProgressFocus, onShowLayer, onDeleteText, onData, onProgress, onDigital, digitalFace, aod, widgetActions, onToggleVisible,
   onImport, onChoose, onRemove, onArtEffects, fonts, onFont }: {
   tab: InspectorTab; setTab: (tab: InspectorTab) => void
   layer: Layer; profile: Profile; working: boolean; tool: EditTool; setTool: (tool: EditTool) => void
   onEdit: (update: Partial<Transform>) => void; onSize: (size: Pair) => void; onReset: () => void
   onDial: (update: Partial<DialStyle>) => void; onData: (update: Partial<DataStyle>, enableLayer?: boolean) => void
   onProgress: (next: ProgressStyle, enableLayer?: boolean, texture?: { slot: string; artId: string }) => void
+  aod: boolean
+  widgetActions: (id: string | undefined, kind: 'data' | 'progress') => ReactNode
   hour?: number; onHourFocus: (hour: number) => void; markGroup?: MarkGroup; markIndex?: number; onMarkIndex: (index?: number) => void; moduleFocus?: string
   onModuleFocus: (id: string) => void; progressFocus?: string; onProgressFocus: (id?: string) => void; onShowLayer: () => void; onDeleteText?: () => void
   digitalFace: boolean
@@ -238,6 +240,7 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
         {selected && <button type="button" className="secondary-button" onClick={() => onProgressFocus(undefined)}>Volver</button>}
       </div>
       <div className="inspector-body">
+        {aod ? <p className="property-note">Configura las barras y arcos en la pantalla Activa.</p> : widgetActions(selected?.id, 'progress')}
         <ProgressControls
           layer={layer}
           progress={layer.progress}
@@ -245,7 +248,7 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
           focusId={progressFocus}
           digitalFace={digitalFace}
           visible={layer.visible}
-          working={working}
+          working={working || aod}
           onFocus={onProgressFocus}
           onChange={onProgress}
           onToggleVisible={onToggleVisible}
@@ -266,12 +269,14 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
         <button type="button" className="secondary-button" onClick={onShowLayer}>Volver</button>
       </div>
       <div className="inspector-body property-section">
+        {widgetActions(entry.id, 'data')}
         <ModuleControls key={entry.id} focus={entry.id} onRemove={onShowLayer} data={data} spec={spec}
           edit={onData} fonts={fonts} digitalFace={digitalFace}
           layer={layer} working={working} onImport={onImport} onChoose={onChoose} />
       </div>
     </aside>
-    const available = spec.modules.filter(item => !items.some(position => position.id === item.id && position.visible))
+    const available = spec.modules.filter(item => (!aod || (digitalFace && AOD_DATE_MODULES.has(item.id))) &&
+      !items.some(position => position.id === item.id && position.visible))
     return <aside className="inspector panel" aria-label="Propiedades de capa">
       <div className="panel-heading inspector-heading">
         <div><h2>{layer.label}</h2><p>Redmi Watch 5 Lite</p></div>
@@ -279,6 +284,7 @@ export function Inspector({ tab, setTab, layer, profile, working, tool, setTool,
       <div className="inspector-body">
         <section className="property-section">
           <h3>Indicadores</h3>
+          {(!aod || digitalFace) && widgetActions(undefined, 'data')}
           <label className="checkbox-field">
             <input name="data-enabled" type="checkbox" checked={layer.visible} onChange={onToggleVisible} />
             <span>Mostrar capa de datos</span>

@@ -281,7 +281,10 @@ def test_real_compiler_weekday_only_and_multi_style_mixed_z(tmp_path):
 
 @pytest.mark.parametrize("face_id,modules", [
     ("746990214", [dict(id="battery", x=161, y=55)]),
-    ("746990215", [dict(id="battery", x=140, y=60), dict(id="steps", x=128, y=340)]),
+    ("746990215", [
+        dict(id="battery", x=140, y=60, number=dict(count=4, alignment=2, spacing=3, blanking=False, angle=-15)),
+        dict(id="steps", x=128, y=340, number=dict(count=6, alignment=0, spacing=2, blanking=True)),
+    ]),
 ])
 def test_real_compiler_digital_custom_modules(tmp_path, face_id, modules):
     toolkit = load_toolkit(TOOLKIT_DIR)
@@ -297,8 +300,18 @@ def test_real_compiler_digital_custom_modules(tmp_path, face_id, modules):
         "clock": asdict(clock), "clockVisible": True,
         "background": _encoded(example_images()["background"]),
         "clockGlyphs": clock_glyphs,
-        "complications": True, "dataModules": modules, "glyphs": _sample_glyphs(),
+        "complications": True, "dataModules": modules, "glyphs": _sample_glyphs(), "glyphOpacity": {"data": 70},
+        "aod": {
+            "background": _encoded(example_images()["background"]),
+            "complications": True,
+            "dataModules": [dict(id="day", x=141, y=335), dict(id="weekday", x=210, y=335)],
+            "glyphs": _sample_glyphs(),
+        },
     }, compiler)
     build_dir = next(tmp_path.iterdir()) / "build"
     verify_digital(build_dir / "digital.bin", build_dir / "project" / "digital.fprj", toolkit)
+    aod_xml = (build_dir / "project" / "AOD" / "AOD.fprj").read_text(encoding="utf-8")
+    assert 'Name="DataDay"' in aod_xml and 'Name="DataWeekday"' in aod_xml
+    with Image.open(build_dir / "project" / "images" / "data-0.png") as glyph:
+        assert glyph.getchannel("A").getextrema() == (0, 178)
 

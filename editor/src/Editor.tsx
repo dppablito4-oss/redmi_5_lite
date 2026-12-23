@@ -20,8 +20,9 @@ import { activeArt, asciiTitle, checkedResponse, createBlankLayers, customSize, 
 import { progressPreviewSprite, type ProgressStyle } from './progress'
 import { isPack, unpack } from './assetPack'
 import { hourImageSlot } from './numbering'
-import { positions } from './modules'
-import { bytesToBase64, formatProjectSize, parseProject, projectBlob, rememberProjectImage } from './projectFile'
+import { AOD_DATE_MODULES, positions } from './modules'
+import { bytesToBase64, formatProjectSize, parseProject, projectBlob, readProject as readProjectFile, rememberProjectImage } from './projectFile'
+import { applyWidgetPreset, widgetPreset } from './widgetPreset'
 import { appendTabState, applyDialUpdate, closeTabState, nextTabName, pushLayerHistory, redoTab,
   reloadTabState, removeVariantFromLayer, reorderDecorativeLayers, selectVariant, undoTab, uniqueTabName,
   type CoalesceState, type InitialTab, type TabDoc } from './tabs'
@@ -122,6 +123,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   const input = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLInputElement>(null)
+  const widgetInput = useRef<HTMLInputElement>(null)
   const tabList = useRef<HTMLDivElement>(null)
   const busy = useRef(false)
   const sampleLayersRef = useRef(sampleLayers)
@@ -219,10 +221,11 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     return () => window.clearTimeout(timer)
   }, [profile, layers])
 
-  const commitLayers = useCallback((update: (previous: Layer[]) => Layer[], coalesceKey?: string, tabId = activeTabIdRef.current) => {
+  const commitLayers = useCallback((update: (previous: Layer[]) => Layer[], coalesceKey?: string,
+    tabId = activeTabIdRef.current, destination = screenMode) => {
     const currentTab = tabsRef.current.find(tab => tab.id === tabId)
     if (!currentTab) return
-    if (screenMode === 'aod' && currentTab.aodLayers?.length) {
+    if (destination === 'aod' && currentTab.aodLayers?.length) {
       const nextAod = update(currentTab.aodLayers)
       if (nextAod === currentTab.aodLayers) return
       const nextTabs = tabsRef.current.map(tab => tab.id === tabId ? { ...tab, aodLayers: nextAod } : tab)
@@ -327,7 +330,10 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
   function checkLayerBudget(tabId: string, id: LayerId, update: (layer: Layer) => Layer, fonts = fontsRef.current) {
     const tab = tabsRef.current.find(item => item.id === tabId)
     if (!tab) throw new Error('La pestaña ya no está abierta.')
-    projectBlob(tab.present.map(layer => layer.id === id ? update(layer) : layer), fonts, tab.name, profile.maxProjectBytes)
+    const replace = (layers: Layer[]) => layers.map(layer => layer.id === id ? update(layer) : layer)
+    const aod = screenMode === 'aod' && tab.aodLayers
+    projectBlob(aod ? tab.present : replace(tab.present), fonts, tab.name, profile.maxProjectBytes,
+      aod ? replace(aod) : tab.aodLayers)
   }
 
   function editDigital(update: Partial<DigitalStyle>) {
@@ -376,7 +382,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     const tab = tabsRef.current.find(item => item.id === activeTabIdRef.current)
     if (!tab || tab.aodLayers?.length) return
     const aodLayers = tab.present.map(layer => {
-      if (layer.id === 'second' || layer.id === 'data' || layer.id === 'progress') return { ...layer, visible: false }
+      if (layer.data) return { ...layer, visible: false, data: { ...layer.data, modules: [] } }
+      if (layer.id === 'second' || layer.id === 'progress') return { ...layer, visible: false }
       return { ...layer }
     })
     const nextTabs = tabsRef.current.map(item => item.id === tab.id ? { ...item, aodLayers, selected: 'background' as const } : item)
@@ -624,12 +631,19 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       if (files.length !== 1) return setNotice({ text: 'Abre un solo ZIP a la vez.', error: true })
       return openProject(files[0])
     }
-    const digitSet = isData(active.id) && slot.startsWith('digit-set:') ? slot.slice('digit-set:'.length) : ''
-    if (digitSet && (files.length !== 10 || new Set(files.map(file => file.name.toLowerCase())).size !== 10 ||
-        files.some(file => !/^[0-9]\.png$/i.test(file.name)))) {
-      return setNotice({ text: 'Selecciona los diez PNG, con nombres de 0.png a 9.png.', error: true })
+    const match = isData(active.id) ? /^(digit|weekday|month)-set:([a-zA-Z]+)$/.exec(slot) : null
+    const setKind = match?.[1]
+    const moduleId = match?.[2]
+    const first = setKind === 'month' ? 1 : 0
+    const setLength = setKind === 'month' ? 12 : setKind === 'weekday' ? 7 : 10
+    if (setKind) {
+      const expected = Array.from({ length: setLength }, (_, i) => `${first + i}.png`)
+      const names = new Set(files.map(file => file.name.toLowerCase()))
+      if (files.length !== setLength || expected.some(name => !names.has(name))) {
+        return setNotice({ text: `Selecciona ${setLength} PNG, desde ${first}.png hasta ${first + setLength - 1}.png.`, error: true })
+      }
     }
-    const widgetArtSlot = (isData(active.id) && (digitSet || slot.startsWith('icon-') || slot.startsWith('panel-')))
+    const widgetArtSlot = (isData(active.id) && (setKind || slot.startsWith('icon-') || slot.startsWith('panel-')))
       || (isProgress(active.id) && slot.startsWith('progress-'))
     if (active.locked || busy.current || !files.length || (isWidget(active.id) && !widgetArtSlot)) return
     const target = active
@@ -647,7 +661,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       for (const [destination, images] of additions) {
         const current = library(next, destination)
         next = selectVariant({ ...next, libraries: { ...next.libraries,
-          [destination]: { ...current, entries: digitSet ? images : [...current.entries, ...images] } } },
+          [destination]: { ...current, entries: setKind ? images : [...current.entries, ...images] } } },
         destination, images[0].id, profile)
       }
       if ((slot === 'number-set' || slot.startsWith('hour-')) && next.dial) {
@@ -659,9 +673,10 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         }
         next = { ...next, dial: { ...next.dial, numbering: { ...numbering, hours } } }
       }
-      if (digitSet && next.data && additions.size === 10) {
-        const modules = positions(next.data, profile.complications).map(item => item.id === digitSet
-          ? { ...item, style: { ...item.style, imageDigits: true } } : item)
+      if (setKind && next.data && additions.size === setLength) {
+        const flag = setKind === 'digit' ? 'imageDigits' : setKind === 'weekday' ? 'imageWeekdays' : 'imageMonths'
+        const modules = positions(next.data, profile.complications).map(item => item.id === moduleId
+          ? { ...item, style: { ...item.style, [flag]: true } } : item)
         next = { ...next, data: { ...next.data, modules } }
       }
       return next
@@ -671,7 +686,8 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       for (const file of files) {
         let url: string | undefined
         try {
-          const destination = digitSet ? `digit-${digitSet}-${file.name[0]}` : slot === 'number-set' ? hourImageSlot(file.name) : slot
+          const destination = setKind ? `${setKind}-${moduleId}-${file.name.slice(0, -4)}`
+            : slot === 'number-set' ? hourImageSlot(file.name) : slot
           if (!destination) throw new Error('Usa un nombre del 1 al 12, por ejemplo 04.png.')
           if (slot === 'number-set' && imported.has(destination)) throw new Error('Ya hay una imagen para esta hora.')
           if (file.size > profile.maxUpload) throw new Error('La imagen supera los ' + formatProjectSize(profile.maxUpload) + '.')
@@ -681,13 +697,13 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
           const png = await response.blob()
           url = URL.createObjectURL(png)
           const image = await decodeImage(url)
-          if (digitSet) {
+          if (setKind) {
             const sample = document.createElement('canvas')
             sample.width = 36; sample.height = 48
             const context = sample.getContext('2d')!
             context.drawImage(image, 0, 0, 36, 48)
             if (!context.getImageData(0, 0, 36, 48).data.some((alpha, index) => index % 4 === 3 && alpha > 0)) {
-              throw new Error('La cifra no contiene píxeles visibles.')
+              throw new Error('La imagen no contiene píxeles visibles.')
             }
           }
           rememberProjectImage(image, await png.arrayBuffer())
@@ -702,7 +718,7 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
           errors.push(file.name + ': ' + (reason instanceof Error ? reason.message : 'No se pudo abrir la imagen.'))
         }
       }
-      if (digitSet && errors.length) throw new Error(errors.join(' '))
+      if (setKind && errors.length) throw new Error(errors.join(' '))
       if (count) {
         checkLayerBudget(tabId, target.id, layer => withImages(layer, imported))
         changeLayer(target.id, layer => withImages(layer, imported), undefined, tabId)
@@ -775,6 +791,44 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
     }
   }
 
+  function insertWidget(preset: Layer, destination: 'active' | 'aod', fonts = fontsRef.current) {
+    const tab = tabsRef.current.find(item => item.id === activeTabIdRef.current)
+    const target = destination === 'aod' ? tab?.aodLayers : tab?.present
+    if (!tab || !target) throw new Error('La pantalla de destino no está disponible.')
+    const plan = applyWidgetPreset(target, preset, profile, destination === 'aod')
+    projectBlob(destination === 'active' ? plan.layers : tab.present, fonts, tab.name, profile.maxProjectBytes,
+      destination === 'aod' ? plan.layers : tab.aodLayers)
+    setFonts(fonts)
+    fontsRef.current = fonts
+    commitLayers(() => plan.layers, undefined, tab.id, destination)
+    if (destination === screenMode) {
+      selectLayerPart(preset.id, { kind: preset.id === 'data' ? 'module' : 'progress', id: plan.id })
+    }
+  }
+
+  function shareWidget(id: string, operation: 'save' | 'duplicate' | 'other') {
+    try {
+      const preset = widgetPreset(active, id, profile)
+      if (operation === 'save') {
+        const name = active.id === 'data' ? profile.complications.modules.find(item => item.id === id)?.title ?? id : id
+        const blob = projectBlob([preset], fontsRef.current, name, profile.maxProjectBytes)
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = slugForTitle(name) + '.esfera-widget.json'
+        link.click()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+        setNotice({ text: 'Widget guardado con sus recursos.', error: false })
+      } else {
+        const destination = operation === 'duplicate' ? screenMode : editingAod ? 'active' : 'aod'
+        insertWidget(preset, destination)
+        setNotice({ text: destination === 'aod' ? 'Widget copiado a AOD.' : 'Widget copiado a Activa.', error: false })
+      }
+    } catch (reason) {
+      setNotice({ text: reason instanceof Error ? reason.message : 'No se pudo compartir el widget.', error: true })
+    }
+  }
+
   function openSelection(event: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? [])
     event.currentTarget.value = ''
@@ -789,6 +843,22 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
       if (selection.length > 1 || /\.fprj$|^wfDef\.json$/i.test(file.name))
         file = await readFiles(selection, profile.maxUpload)
       if (file.size > profile.maxProjectBytes) throw new Error('El archivo supera el límite de ' + formatProjectSize(profile.maxProjectBytes) + '.')
+      if (/\.esfera-widget\.json$/i.test(file.name)) {
+        const raw = await file.text()
+        const saved = readProjectFile(raw, sampleLayersRef.current, profile.canvas)
+        if (saved.aod || saved.layers.length !== 1 || !['data', 'progress'].includes(saved.layers[0].id)) {
+          throw new Error('El archivo debe contener un indicador, una barra o un arco.')
+        }
+        const loaded = await parseProject(raw, sampleLayersRef.current, profile)
+        const preset = loaded.layers.find(layer => layer.id === saved.layers[0].id)!
+        const merged = [...fontsRef.current]
+        for (const font of loaded.fonts) {
+          if (!merged.some(entry => entry.family === font.family)) merged.push(font)
+        }
+        insertWidget(preset, screenMode, merged)
+        setNotice({ text: 'Widget cargado con sus recursos.', error: false })
+        return
+      }
       if (isPack(file)) {
         setNotice({ text: 'Validando recursos del ZIP…', error: false })
         const allTabs = [...tabsRef.current, ...closedTabsRef.current]
@@ -1063,6 +1133,11 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
               <button type="button" disabled={uploading} onClick={() => void addTab('template')}><Sparkles /> Plantilla Órbita</button>
               <button type="button" disabled={uploading} onClick={() => void addTab('reactor')}><Watch /> Reactor</button>
               <button type="button" disabled={uploading} onClick={() => void addTab('digital')}><Watch /> Digital</button>
+              <button type="button" disabled={uploading} onClick={() => {
+                const name = uniqueTabName(activeTab.name + ' copia', [...tabsRef.current, ...closedTabsRef.current])
+                setScreenMode('active')
+                void appendTab(name, activeTab.present, activeTab.selected, activeTab.aodLayers)
+              }}><FilePlus2 /> Duplicar esfera</button>
             </div>
           </details>
         </div>
@@ -1090,6 +1165,15 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         </div>
         <input ref={projectInput} name="project-file" type="file" hidden aria-label="Abrir proyecto o ZIP"
           accept=".json,.esfera.json,.fprj,.zip,.png" multiple onChange={openSelection} />
+        <input ref={widgetInput} type="file" hidden accept=".json" aria-label="Archivo de widget"
+          onChange={event => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            if (file) {
+              if (/\.esfera-widget\.json$/i.test(file.name)) void openProject(file)
+              else setNotice({ text: 'Selecciona un archivo .esfera-widget.json.', error: true })
+            }
+          }} />
         <input ref={folderInput} type="file" hidden multiple aria-label="Carpeta FPRJ 3652"
           {...{ webkitdirectory: '' }} onChange={openSelection} />
         <button className="primary-button" type="button" disabled={uploading} onClick={() => dialog.current?.showModal()}>
@@ -1177,6 +1261,19 @@ export function Editor({ profile, sampleLayers, initialTabs, initialActiveId, in
         onDeleteText={layerKind(active.id) === 'letters' ? removeDecoration : undefined}
         onDial={update => editDial(selected, update)} onData={(update, enableLayer) => editData(selected, update, enableLayer)}
         onProgress={editProgress}
+        aod={editingAod}
+        widgetActions={(id, kind) => <div className="field-grid">
+          {id && <button type="button" className="secondary-button" disabled={uploading}
+            onClick={() => shareWidget(id, 'save')}>Guardar widget</button>}
+          <button type="button" className="secondary-button" disabled={uploading || active.locked}
+            onClick={() => widgetInput.current?.click()}>Cargar widget</button>
+          {id && kind === 'progress' && !editingAod && <button type="button" className="secondary-button"
+            disabled={uploading || active.locked} onClick={() => shareWidget(id, 'duplicate')}>Duplicar widget</button>}
+          {id && kind === 'data' && hasAod && (editingAod || (
+            activeTab.present.some(layer => layer.digital) && AOD_DATE_MODULES.has(id)
+          )) && <button type="button" className="secondary-button" disabled={uploading}
+            onClick={() => shareWidget(id, 'other')}>{editingAod ? 'Copiar a Activa' : 'Copiar a AOD'}</button>}
+        </div>}
         digitalFace={layers.some(layer => layer.digital)} onDigital={editDigital}
         onToggleVisible={() => changeLayer(selected, item => ({ ...item, visible: !item.visible }))}
         onImport={(slot, files) => void importImages(slot, files)}

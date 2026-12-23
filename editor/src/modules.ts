@@ -1,6 +1,7 @@
-import type { ComplicationsSpec, DataStyle, DateFormat, IconPosition, ModulePosition, ModuleSpec, ModuleStyleOverride, Pair, Rect } from './model'
+import type { ComplicationsSpec, DataStyle, DateFormat, IconPosition, ModulePosition, ModuleSpec, ModuleStyleOverride, NumberFormat, Pair, Rect } from './model'
 
 export const SPLIT_DATE_IDS = ['day', 'month', 'monthName', 'weekday'] as const
+export const AOD_DATE_MODULES = new Set(['date', 'year', ...SPLIT_DATE_IDS])
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
 const ICON_POSITIONS: readonly IconPosition[] = ['top', 'top-left', 'left', 'right']
 const DATE_FIELDS = {
@@ -17,9 +18,12 @@ export interface ResolvedModuleStyle {
   fontSize: number
   label?: string
   digitSet?: string
+  weekdaySet?: string
+  monthSet?: string
   valueRow?: boolean
   unit?: string
   valueColor: string
+  valueOpacity: number
   labelColor: string
   showPanels: boolean
   panelFill: string
@@ -50,6 +54,9 @@ export interface PlacedNumber {
   position: Pair
   count: number
   preview: string
+  alignment: number
+  spacing: number
+  angle: number
   digitSize: Pair
   listKey: string
   aboveHands: boolean
@@ -78,6 +85,7 @@ export interface ModuleLayoutEntry {
   dateParts?: DateParts
   dateSeparators?: Pair[]
   valueRowAnchor?: Pair
+  valueRowWidth?: number
 }
 
 export function positions(data: DataStyle, spec: ComplicationsSpec): ModulePosition[] {
@@ -143,9 +151,12 @@ export function resolvedStyle(data: DataStyle, item: ModulePosition): ResolvedMo
     fontSize: override?.fontSize ?? 18,
     label: override?.label,
     digitSet: override?.imageDigits ? item.id : undefined,
+    weekdaySet: override?.imageWeekdays ? item.id : undefined,
+    monthSet: override?.imageMonths ? item.id : undefined,
     valueRow: override?.valueRow,
     unit: override?.unit,
     valueColor: override?.valueColor ?? data.valueColor,
+    valueOpacity: override?.valueOpacity ?? 100,
     labelColor: override?.labelColor ?? data.labelColor,
     showPanels: override?.showPanels ?? data.showPanels,
     panelFill: override?.panelFill ?? data.panelFill,
@@ -178,6 +189,17 @@ export function glyphMetrics(style: ResolvedModuleStyle, spec: ComplicationsSpec
   return { digitSize: [digitW, digitH], weekdaySize: [weekW, weekH] }
 }
 
+function validNumberFormat(value: NumberFormat | undefined): boolean {
+  if (value === undefined) return true
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return Object.keys(value).every(key => ['count', 'alignment', 'spacing', 'blanking', 'angle'].includes(key)) &&
+    (value.count === undefined || (Number.isInteger(value.count) && value.count >= 1 && value.count <= 6)) &&
+    (value.alignment === undefined || [0, 1, 2].includes(value.alignment)) &&
+    (value.spacing === undefined || (Number.isInteger(value.spacing) && value.spacing >= 0 && value.spacing <= 12)) &&
+    (value.angle === undefined || (Number.isInteger(value.angle) && value.angle >= -180 && value.angle <= 180)) &&
+    (value.blanking === undefined || typeof value.blanking === 'boolean')
+}
+
 function validStyle(style: ModuleStyleOverride | undefined): boolean {
   if (style === undefined) return true
   if (typeof style !== 'object' || style === null || Array.isArray(style)) return false
@@ -186,12 +208,16 @@ function validStyle(style: ModuleStyleOverride | undefined): boolean {
     'panelBorder', 'bevel', 'aboveHands', 'strokePx', 'halo', 'effectColor',
     'iconPosition', 'iconSize', 'iconDx', 'iconDy', 'panelScale', 'panelDx', 'panelDy',
     'dateFormat', 'dateWeekday',
-    'imageDigits', 'valueRow', 'unit',
+    'imageDigits', 'imageWeekdays', 'imageMonths', 'glyphSize', 'valueRow', 'unit', 'number', 'valueOpacity',
   ])
   if (Object.keys(style).some(key => !allowed.has(key))) return false
   return (style.dateFormat === undefined || Object.hasOwn(DATE_FIELDS, style.dateFormat)) &&
+    validNumberFormat(style.number) &&
     (style.dateWeekday === undefined || typeof style.dateWeekday === 'boolean') &&
     (style.imageDigits === undefined || typeof style.imageDigits === 'boolean') &&
+    (style.imageWeekdays === undefined || typeof style.imageWeekdays === 'boolean') &&
+    (style.imageMonths === undefined || typeof style.imageMonths === 'boolean') &&
+    (style.valueOpacity === undefined || (Number.isInteger(style.valueOpacity) && style.valueOpacity >= 10 && style.valueOpacity <= 100)) &&
     (style.valueRow === undefined || typeof style.valueRow === 'boolean') &&
     (style.unit === undefined || (typeof style.unit === 'string' && style.unit.length <= 8)) &&
     (style.font === undefined || (typeof style.font === 'string' && style.font.length > 0)) &&
@@ -223,8 +249,17 @@ export function checkModules(items: ModulePosition[], spec: ComplicationsSpec) {
     const template = spec.modules.find(s => s.id === m?.id)
     if (!template || seen.has(m.id) || typeof m.visible !== 'boolean' ||
         !Number.isInteger(m.x) || !Number.isInteger(m.y) || !inside(rectFor(m, template)) ||
-        !validStyle(m.style) || (m.id !== 'date' && (m.style?.dateFormat !== undefined || m.style?.dateWeekday !== undefined))) {
+        !validStyle(m.style) || (m.id !== 'date' && (m.style?.dateFormat !== undefined || m.style?.dateWeekday !== undefined)) ||
+        (m.style?.number !== undefined && template.numbers.length !== 1)) {
       throw new Error('Indicador inválido, repetido o fuera del reloj.')
+    }
+    const size = m.style?.glyphSize
+    if (size !== undefined) {
+      const bounds = m.id === 'weekday' ? [36, 140] : m.id === 'monthName' ? [24, 90] : [8, 36]
+      if (m.id === 'date' || !Array.isArray(size) || size.length !== 2 || !size.every(Number.isInteger) ||
+          size[0] < bounds[0] || size[0] > bounds[1] || size[1] < 12 || size[1] > 48) {
+        throw new Error('Dimensiones del juego de imágenes inválidas.')
+      }
     }
     seen.add(m.id)
   }
@@ -273,7 +308,7 @@ function formattedDate(item: ModulePosition, spec: ComplicationsSpec, panel: Rec
 
 function styleSignature(kind: GlyphPlanItem['kind'], size: Pair, style: ResolvedModuleStyle): string {
   return JSON.stringify([kind, size, style.font, style.fontSize, style.valueColor, style.strokePx, style.halo,
-    style.effectColor, kind === 'digit' && style.digitSet])
+    style.effectColor, style.valueOpacity, kind === 'digit' ? style.digitSet : kind === 'weekday' ? style.weekdaySet : style.monthSet])
 }
 
 export function layout(data: DataStyle, spec: ComplicationsSpec) {
@@ -307,12 +342,19 @@ export function layout(data: DataStyle, spec: ComplicationsSpec) {
     const style = resolvedStyle(data, item)
     const panel = rectFor(item, template)
     const metrics = glyphMetrics(style, spec)
+    const importedSize = item.style?.glyphSize
+    if (importedSize && item.id === 'weekday' && style.weekdaySet) metrics.weekdaySize = importedSize
+    if (importedSize && template.numbers.length === 1 && style.digitSet) metrics.digitSize = importedSize
     const date = formattedDate(item, spec, panel, metrics.digitSize, metrics.weekdaySize)
     const { weekdaySize } = date ?? metrics
-    const monthSize = date?.monthSize ?? spec.monthSize
+    const monthSize = date?.monthSize ?? (style.monthSet && importedSize ? importedSize : spec.monthSize)
+    const format = template.numbers.length === 1 ? item.style?.number : undefined
     const rowNumber = item.id !== 'date' && style.valueRow ? template.numbers[0] : undefined
+    const rowCount = format?.count ?? rowNumber?.count ?? 1
+    const spacing = format?.spacing ?? 0
+    const rowGapWidth = (rowCount - 1) * spacing
     const digitSize: Pair = rowNumber
-      ? [Math.min(metrics.digitSize[0], Math.floor(48 / rowNumber.count)), metrics.digitSize[1]]
+      ? [Math.min(metrics.digitSize[0], Math.max(8, Math.floor((48 - rowGapWidth) / rowCount))), metrics.digitSize[1]]
       : (date ?? metrics).digitSize
     const label = { text, x: x + dx, y: y + dy }
     const digitKey = template.numbers.length ? registerPlan('digit', digitSize, style) : ''
@@ -331,19 +373,31 @@ export function layout(data: DataStyle, spec: ComplicationsSpec) {
     entries.push({
       item, spec: template, panel, label, style, digitSize, weekdaySize, monthSize, listKey,
       aboveHands: style.aboveHands, dateParts: date?.parts, dateSeparators: date?.separators, valueRowAnchor,
+      valueRowWidth: rowNumber ? rowCount * digitSize[0] + rowGapWidth : undefined,
     })
 
     for (const n of date?.numbers ?? template.numbers) {
+      const count = format?.count ?? n.count
+      const alignment = format?.alignment ?? 1
+      const width = count * digitSize[0]
+      const span = width + (count - 1) * spacing
       let px = n.position[0] + (date ? 0 : dx)
       let py = n.position[1] + (date ? 0 : dy)
-      if (!date && (digitSize[0] !== spec.digitSize[0] || digitSize[1] !== spec.digitSize[1])) {
+      if (!date && (digitSize[0] !== spec.digitSize[0] || digitSize[1] !== spec.digitSize[1] ||
+          count !== n.count || spacing !== 0)) {
         const cx = px + Math.floor((n.count * spec.digitSize[0]) / 2)
         const cy = py + Math.floor(spec.digitSize[1] / 2)
-        px = cx - Math.floor((n.count * digitSize[0]) / 2)
+        px = cx - Math.floor(span / 2) + Math.floor(span * alignment / 2) - Math.floor(width * alignment / 2)
         py = cy - Math.floor(digitSize[1] / 2)
       }
       numbers.push({
         ...n,
+        count,
+        alignment,
+        spacing,
+        angle: format?.angle ?? 0,
+        preview: (format?.blanking ?? n.blanking ?? true)
+          ? n.preview.slice(-count) : n.preview.slice(-count).padStart(count, '0'),
         position: [px, py],
         digitSize,
         listKey: digitKey,
@@ -378,7 +432,10 @@ export function layout(data: DataStyle, spec: ComplicationsSpec) {
     if (hasMonth) {
       const offset = template.monthOffset ?? [0, 0]
       month = {
-        position: date?.parts.monthName ?? [item.x + offset[0], item.y + offset[1]],
+        position: date?.parts.monthName ?? [
+          item.x + offset[0] + Math.floor(spec.monthSize[0] / 2) - Math.floor(monthSize[0] / 2),
+          item.y + offset[1] + Math.floor(spec.monthSize[1] / 2) - Math.floor(monthSize[1] / 2),
+        ],
         size: monthSize, listKey: monthKey, aboveHands: style.aboveHands, style,
       }
     }
@@ -402,6 +459,7 @@ export function moduleExportPayload(data: DataStyle, spec: ComplicationsSpec) {
   return entries.map(({ item, digitSize, weekdaySize, monthSize, listKey, aboveHands, dateParts, spec: template }) => {
     const payload: Record<string, unknown> = { id: item.id, x: item.x, y: item.y }
     if (dateParts) payload.dateParts = dateParts
+    if (template.numbers.length === 1 && item.style?.number) payload.number = item.style.number
     if (template.numbers.length && (digitSize[0] !== spec.digitSize[0] || digitSize[1] !== spec.digitSize[1])) {
       payload.digitSize = digitSize
     }

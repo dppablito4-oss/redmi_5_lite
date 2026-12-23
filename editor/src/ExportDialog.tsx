@@ -1,10 +1,10 @@
 import { ArrowDownToLine, X } from 'lucide-react'
 import { useState, type FormEvent, type RefObject } from 'react'
-import { moduleExportPayload, positions } from './modules'
+import { AOD_DATE_MODULES, moduleExportPayload, positions } from './modules'
 import { progressExportPayload, renderProgressSprites, renderProgressTracksCanvas } from './progress'
 import { clippedEffect } from './effects'
 import { sprite } from './canvas'
-import { renderComplicationGlyphs, renderDataPanelsCanvas } from './data'
+import { complicationGlyphOpacity, renderComplicationGlyphs, renderDataPanelsCanvas } from './data'
 import { digitalGlyphs } from './digital'
 import { decorative, checkedResponse, customSize, faceIdForTitle, formatSize, isData, isExtra, isProgress, slugForTitle, type Geometry, type Layer, type Profile } from './model'
 
@@ -105,6 +105,7 @@ export function ExportDialog({ profile, layers, aodLayers, dialog, blocked, pure
         body.dataAboveHands = dataLayer.data.aboveHands
         body.dataPanels = renderDataPanelsCanvas(dataLayer, profile.complications).toDataURL('image/png').split(',')[1]
         body.glyphs = renderComplicationGlyphs(dataLayer, profile.complications)
+        body.glyphOpacity = complicationGlyphOpacity(dataLayer, profile.complications)
       }
       if (progressItems.length && progressLayer) {
         if (needsStress) body.experimentalStress = experimentalStress
@@ -122,11 +123,25 @@ export function ExportDialog({ profile, layers, aodLayers, dialog, blocked, pure
           if (decorative(item.id) && item.visible) aodCtx.drawImage(sprite(item), 0, 0)
         }
         const aodClock = aodLayers.find(l => l.digital)
+        const aodData = aodLayers.find(l => l.id === 'data' && l.visible)
+        const aodModules = aodData?.data ? positions(aodData.data, profile.complications).filter(item => item.visible) : []
+        const aodProgress = aodLayers.find(l => l.id === 'progress' && l.visible)
+        if (aodProgress?.progress?.items.length || aodModules.some(item => !aodClock || !AOD_DATE_MODULES.has(item.id))) {
+          throw new Error(aodClock ? 'En AOD digital, deja visibles únicamente los indicadores de calendario.'
+            : 'En AOD analógico, oculta Datos y Progreso para exportar.')
+        }
         if (aodClock?.digital) {
           body.aod = {
             background: png(aodMerged),
             clock: aodClock.digital,
             clockGlyphs: Object.fromEntries(Object.entries(digitalGlyphs(aodClock.digital, aodClock.transform)).map(([name, canvas]) => [name, png(canvas)])),
+            ...(aodModules.length && aodData?.data ? {
+              complications: true,
+              dataModules: moduleExportPayload(aodData.data, profile.complications),
+              dataPanels: png(renderDataPanelsCanvas(aodData, profile.complications)),
+              glyphs: renderComplicationGlyphs(aodData, profile.complications),
+              glyphOpacity: complicationGlyphOpacity(aodData, profile.complications),
+            } : {}),
           }
         } else {
           const getAod = (id: Layer['id']) => aodLayers.find(l => l.id === id)

@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 from PIL import Image, ImageChops
 
 from .assets import CANVAS, THUMBNAIL, read_png
-from .complications import Selection, layout_for, selection_from_xml, render_data, write_widgets
+from .complications import AOD_DATE_MODULES, BY_ID, Selection, layout_for, selection_from_xml, render_data, write_widgets
 from .preview import PREVIEW_TIMES
 from .progress import ProgressWidget, progress_from_xml, render_progress, write_progress_widgets
 from .project import DEVICE_TYPE, shape
@@ -109,6 +109,12 @@ def write_digital_project(directory: Path, face_id: str, title: str, geometry: D
     return path
 
 
+def validate_aod_dates(complications: Selection) -> None:
+    names = {number.name for key in AOD_DATE_MODULES for number in BY_ID[key].numbers}
+    if complications and any(number.name not in names for number in layout_for(complications).numbers):
+        raise ValueError("La pantalla AOD digital admite la hora y las fuentes de calendario.")
+
+
 def validate_digital_project(path: Path, root: ET.Element, *, previews: bool = False,
                              check_aod: bool = True) -> str:
     hours = root.find("Screen/Widget[@Name='DigitalHours']")
@@ -154,7 +160,8 @@ def validate_digital_project(path: Path, root: ET.Element, *, previews: bool = F
         aod_path = path.parent / "AOD" / "AOD.fprj"
         if aod_path.is_file():
             aod_root = ET.parse(aod_path).getroot()
-            if not is_digital_project(aod_root) or selection_from_xml(aod_root) or progress_from_xml(aod_root):
-                raise ValueError("La pantalla AOD digital solo admite fondo y hora digital.")
+            if not is_digital_project(aod_root) or progress_from_xml(aod_root):
+                raise ValueError("La pantalla AOD digital admite fondo, hora y calendario.")
+            validate_aod_dates(selection_from_xml(aod_root))
             validate_digital_project(aod_path, aod_root, previews=False, check_aod=False)
     return face_id

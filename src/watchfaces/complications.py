@@ -1,4 +1,5 @@
 from dataclasses import dataclass, replace
+from math import cos, radians, sin
 from pathlib import Path
 import re
 from typing import ClassVar
@@ -18,6 +19,7 @@ MONTHS = tuple(f"month-{i}.png" for i in range(1, 13))
 MONTH_LABELS = ("ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC")
 MONTH_PREVIEW_INDEX = 11
 LIST_KEY_RE = re.compile(r"^(?:[a-z0-9]{1,8})?$")
+AOD_DATE_MODULES = frozenset({"date", "day", "month", "monthName", "weekday", "year"})
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,9 @@ class Number:
     digit_size: tuple[int, int] = DIGIT_SIZE
     prefix: str = ""
     above_hands: bool | None = None
+    alignment: int = 1
+    spacing: int = 0
+    angle: int = 0
 
     @property
     def size(self) -> tuple[int, int]:
@@ -166,8 +171,21 @@ def _in_screen_rect(rect: tuple[int, int, int, int]) -> bool:
 
 def _anchor_for(widget: WidgetSlot) -> tuple[int, int]:
     if isinstance(widget, Number):
-        return widget.position[0] + widget.size[0] // 2, widget.position[1]
+        return widget.position[0] + widget.size[0] * widget.alignment // 2, widget.position[1]
     return widget.position
+
+
+def number_descriptor_fields(count: int, alignment: int, blanking: bool, spacing: int) -> tuple[int, int, int]:
+    # Section 7 encodes Left/Center/Right as 1/2/0 and uses bit 2 for zero padding.
+    return count, 0x10 | (1, 2, 0)[alignment] | (0 if blanking else 4), spacing
+
+
+def number_angle(name: str) -> tuple[str, int]:
+    match = re.fullmatch(r"(.+)_angle\[(\d{1,4})\]", name)
+    if not match:
+        return name, 0
+    angle = int(match[2])
+    return match[1], angle - 3600 if 1800 < angle < 3600 else angle
 
 
 def _list_for_widget(widget: WidgetSlot) -> tuple[tuple[int, int], tuple[str, ...]]:
@@ -248,7 +266,7 @@ def module_catalog() -> list[dict]:
             weekdayOffset=list(m.weekday_offset) if m.weekday_offset is not None else None,
             monthOffset=list(m.month_offset) if m.month_offset is not None else None,
             numbers=[
-                dict(name=n.name, position=n.position, count=n.count, preview=n.preview)
+                dict(name=n.name, position=n.position, count=n.count, preview=n.preview, blanking=n.blanking)
                 for n in m.numbers
             ],
         )
@@ -266,11 +284,17 @@ def _read_size(value, label: str, w_bounds: tuple[int, int], h_bounds: tuple[int
     return w, h
 
 
+def _integer_setting(settings: dict, key: str, default: int) -> int:
+    value = settings.get(key, default)
+    return value if type(value) is int else -1
+
+
 def read_modules(items: list, *, preview: bool = False, default_above: bool = False) -> Selection:
     if not isinstance(items, list) or len(items) > len(MODULES):
         raise ValueError("Lista de indicadores inválida.")
     parsed: dict[str, dict] = {}
-    allowed_keys = {"id", "x", "y", "digitSize", "weekdaySize", "monthSize", "listKey", "aboveHands", "dateParts"}
+    allowed_keys = {"id", "x", "y", "digitSize", "weekdaySize", "monthSize", "listKey", "aboveHands",
+                    "dateParts", "number"}
     for item in items:
         if (not isinstance(item, dict) or not {"id", "x", "y"}.issubset(item)
                 or set(item) - allowed_keys
@@ -297,6 +321,17 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
         if not _in_screen_rect((x, y, x + right - left, y + bottom - top)):
             raise ValueError(f"{m.title} sale del borde del reloj.")
         date_parts = item.get("dateParts")
+        number = item.get("number", {})
+        if ("number" in item and (
+            len(m.numbers) != 1 or not isinstance(number, dict)
+            or set(number) - {"count", "alignment", "spacing", "blanking", "angle"}
+            or not 1 <= _integer_setting(number, "count", m.numbers[0].count) <= 6
+            or not 0 <= _integer_setting(number, "alignment", 1) <= 2
+            or not 0 <= _integer_setting(number, "spacing", 0) <= 12
+            or ("angle" in number and (type(number["angle"]) is not int or not -180 <= number["angle"] <= 180))
+            or type(number.get("blanking", True)) is not bool
+        )):
+            raise ValueError(f"Formato de cifras inválido en {m.title}.")
         if "dateParts" in item and (
             m.id != "date" or not isinstance(date_parts, dict)
             or "day" not in date_parts or ("month" in date_parts) == ("monthName" in date_parts)
@@ -314,6 +349,7 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
             "prefix": prefix,
             "above_hands": above_hands,
             "date_parts": date_parts,
+            "number": number,
         }
     if "date" in parsed and any(key in parsed for key in SPLIT_DATE_IDS):
         raise ValueError("No combines Fecha y día con los indicadores separados de día, mes o día semanal.")
@@ -336,19 +372,34 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
         above_hands: bool | None = meta["above_hands"]
         date_parts = meta["date_parts"]
         for n in m.numbers:
+            style = meta["number"]
+            count = style.get("count", n.count)
+            alignment = style.get("alignment", n.alignment)
+            spacing = style.get("spacing", n.spacing)
+            angle = style.get("angle", 0)
+            width = count * d_size[0]
+            span = width + (count - 1) * spacing
             if date_parts:
                 point = date_parts.get(n.name.removeprefix("Data").lower())
                 if point is None:
                     continue
                 px, py = point
-            elif d_size == DIGIT_SIZE:
+            elif d_size == DIGIT_SIZE and count == n.count and spacing == 0:
                 px, py = n.position[0] + dx, n.position[1] + dy
             else:
                 cx = n.position[0] + n.size[0] // 2 + dx
                 cy = n.position[1] + n.size[1] // 2 + dy
-                px = cx - (n.count * d_size[0]) // 2
+                px = cx - span // 2 + span * alignment // 2 - width * alignment // 2
                 py = cy - d_size[1] // 2
-            if not _in_screen_rect((px, py, px + n.count * d_size[0], py + d_size[1])):
+            left = px + width * alignment // 2 - span * alignment // 2
+            if angle:
+                anchor = px + width * alignment // 2
+                a = radians(angle)
+                corners = [(anchor + dx * cos(a) - dy * sin(a), py + dx * sin(a) + dy * cos(a))
+                           for dx in (left - anchor, left + span - anchor) for dy in (0, d_size[1])]
+            else:
+                corners = [(left, py), (left, py + d_size[1]), (left + span, py), (left + span, py + d_size[1])]
+            if any(not _in_screen_rect((x, y, x, y)) for x, y in corners):
                 raise ValueError(f"{m.title} sale del borde del reloj.")
             numbers.append(replace(
                 n,
@@ -356,6 +407,11 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
                 digit_size=d_size,
                 prefix=prefix,
                 above_hands=above_hands,
+                count=count,
+                alignment=alignment,
+                spacing=spacing,
+                angle=angle * 10,
+                blanking=style.get("blanking", n.blanking),
             ))
         if m.weekday_offset is not None and (not date_parts or "weekday" in date_parts):
             base_x = m.panel[0] + m.weekday_offset[0] + dx
@@ -409,7 +465,7 @@ def selection_from_xml(root: ET.Element) -> Selection:
     widget_positions: dict[str, tuple[int, ET.Element]] = {}
     for index, widget in enumerate(children):
         if widget.get("Shape") in ("31", "32") and widget.get("Name"):
-            name = widget.attrib["Name"]
+            name, _ = number_angle(widget.attrib["Name"])
             if name in widget_positions:
                 raise ValueError(f"Indicador duplicado en el FPRJ: {name}")
             widget_positions[name] = (index, widget)
@@ -453,7 +509,13 @@ def selection_from_xml(root: ET.Element) -> Selection:
                 index, widget = widget_positions[n.name]
                 count = int(widget.attrib["Digits"])
                 width, height = int(widget.attrib["Width"]), int(widget.attrib["Height"])
-                if count != n.count or width % count != 0:
+                alignment = int(widget.attrib["Alignment"])
+                spacing = int(widget.attrib["Spacing"])
+                blanking = int(widget.attrib["Blanking"])
+                _, angle = number_angle(widget.attrib["Name"])
+                if (not 1 <= count <= 6 or width % count != 0 or alignment not in (0, 1, 2)
+                        or not 0 <= spacing <= 12 or blanking not in (0, 1)
+                        or not -1800 <= angle <= 1800 or angle % 10):
                     raise ValueError(f"Dimensiones inválidas en {n.name}")
                 d_size = (width // count, height)
                 prefix = _prefix_from_bitmap_list(widget.attrib["BitmapList"], DIGITS[0])
@@ -464,6 +526,11 @@ def selection_from_xml(root: ET.Element) -> Selection:
                     digit_size=d_size,
                     prefix=prefix,
                     above_hands=above,
+                    count=count,
+                    alignment=alignment,
+                    spacing=spacing,
+                    blanking=bool(blanking),
+                    angle=angle,
                 ))
             if m.weekday_offset is not None and "DataWeekday" in widget_positions:
                 index, widget = widget_positions["DataWeekday"]
@@ -522,9 +589,10 @@ def write_widgets(screen: ET.Element, selection: Selection = True, *,
             x, y = widget.position
             w, h = widget.size
             ET.SubElement(
-                screen, "Widget", Shape="32", Name=widget.name, X=str(x), Y=str(y),
+                screen, "Widget", Shape="32", Name=widget.name + (f"_angle[{widget.angle % 3600}]" if widget.angle else ""),
+                X=str(x), Y=str(y),
                 Width=str(w), Height=str(h), Alpha="255", Visible_Src="0",
-                Digits=str(widget.count), Alignment="1", Spacing="0",
+                Digits=str(widget.count), Alignment=str(widget.alignment), Spacing=str(widget.spacing),
                 Blanking=str(int(widget.blanking)), Value_Src=widget.source,
                 BitmapList="|".join(widget.names),
             )
@@ -577,14 +645,32 @@ def render_data(canvas: Image.Image, directory: Path, selection: Selection = Tru
         widgets = [*below, *above]
     for widget in widgets:
         if isinstance(widget, Number):
-            x, y = widget.position
-            step = widget.digit_size[0]
-            left = x + (widget.count - len(widget.preview)) * step // 2
-            for index, digit in enumerate(widget.preview):
-                canvas.alpha_composite(
+            _, y = widget.position
+            digits = widget.preview[-widget.count:]
+            if not widget.blanking:
+                digits = digits.zfill(widget.count)
+            digit_width = widget.digit_size[0]
+            step = digit_width + widget.spacing
+            span = len(digits) * step - widget.spacing
+            anchor, _ = _anchor_for(widget)
+            left = anchor - span * widget.alignment // 2
+            target = Image.new("RGBA", (span, widget.digit_size[1])) if widget.angle else canvas
+            start = (0, 0) if widget.angle else (left, y)
+            for index, digit in enumerate(digits):
+                target.alpha_composite(
                     read_png(directory / widget.names[int(digit)]),
-                    (left + index * step, y),
+                    (start[0] + index * step, start[1]),
                 )
+            if widget.angle:
+                # Map screen pixels back into the complete digit strip before clipping to the screen.
+                a = radians(widget.angle / 10)
+                c, s = cos(a), sin(a)
+                rotated = target.transform(
+                    canvas.size, Image.Transform.AFFINE,
+                    (c, s, anchor - left - c * anchor - s * y, -s, c, s * anchor - c * y),
+                    resample=Image.Resampling.BICUBIC,
+                )
+                canvas.alpha_composite(rotated)
         else:
             canvas.alpha_composite(
                 read_png(directory / widget.names[widget.preview_index]),

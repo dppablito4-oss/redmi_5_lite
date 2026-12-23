@@ -1,5 +1,5 @@
 import { clamp, createBlankLayers, defaultTransform, resizeLayer, type Layer, type LayerId,
-  type ModulePosition, type Profile } from '../model'
+  type ModulePosition, type ModuleStyleOverride, type Profile } from '../model'
 import { digitalLayer, validDigital } from '../digital'
 import { checkModules } from '../modules'
 import { createProgressLayer, makeProgressId, progressSources, type ProgressItem } from '../progress'
@@ -34,11 +34,31 @@ export function indicatorCenterX(w: Widget, defaultDigitWidth: number, defaultDi
   const stride = digitW + spacing
   const span = Math.max(digitW, digits * stride - spacing)
   const boxW = num(w.Width) || span
+  if (boxW === digits * digitW) {
+    return num(w.X) + Math.floor(boxW * align / 2) - Math.floor(span * align / 2) + Math.floor(span / 2)
+  }
   const offset = (boxW - span) * align / 2
   return num(w.X) + offset + span / 2
 }
 
-function metrics(widgets: Widget[], split: number, profile: Profile, images: Images) {
+function assignArtwork(layer: Layer, slot: string, file: string, image: HTMLImageElement) {
+  const art = { id: 'asset-' + crypto.randomUUID(), name: file, image }
+  layer.libraries[slot] = { entries: [art], active: art.id }
+}
+
+function imageOpacity(image: HTMLImageElement) {
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.min(image.width, 140)
+  canvas.height = Math.min(image.height, 48)
+  const context = canvas.getContext('2d')!
+  context.drawImage(image, 0, 0, canvas.width, canvas.height)
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+  let high = 0
+  for (let index = 3; index < pixels.length && high < 255; index += 4) high = Math.max(high, pixels[index])
+  return clamp(Math.round(high * 100 / 255), 10, 100)
+}
+
+function metrics(widgets: Widget[], split: number, profile: Profile, images: Images, data: Layer) {
   const moduleIds: Record<number, string> = {
     1812: 'day', 1012: 'month', 2012: 'weekday', 821: 'steps', 823: 'calories', 841: 'battery',
     822: 'heart', 826: 'stress', 812: 'year', 1021: 'stepGoal', 1023: 'calorieGoal', 824: 'standing',
@@ -61,7 +81,40 @@ function metrics(widgets: Widget[], split: number, profile: Profile, images: Ima
     const centerX = w.Shape === '32' && n
       ? indicatorCenterX(w, spec.digitSize[0], n.count, images)
       : num(w.X) + num(w.Width) / 2
-    items.push({ id, visible: true, style: { aboveHands: split >= 0 && index > split, showPanels: false },
+    const degrees = Math.round(Number(/_angle\[(\d+)\]/.exec(w.Name)?.[1] ?? 0) / 10) % 360
+    const number = n ? {
+      count: clamp(Math.round(num(w.Digits, n.count)), 1, 6),
+      alignment: clamp(Math.round(num(w.Alignment, 1)), 0, 2) as 0 | 1 | 2,
+      spacing: clamp(Math.round(num(w.Spacing)), 0, 12),
+      blanking: w.Blanking === undefined ? n.blanking : w.Blanking === '1',
+      angle: degrees > 180 ? degrees - 360 : degrees,
+    } : undefined
+    const style: ModuleStyleOverride = { aboveHands: split >= 0 && index > split, showPanels: false, number }
+    const kind = n ? 'digit' : id === 'monthName' ? 'month' : 'weekday'
+    const first = kind === 'month' ? 1 : 0
+    const length = kind === 'digit' ? 10 : kind === 'month' ? 12 : 7
+    const entries = new Map(w.BitmapList?.split('|').map((part, i) => {
+      const indexed = /^\((\d+)\):(.*)$/.exec(part)
+      return indexed ? [Number(indexed[1]), indexed[2]] : [first + i, part]
+    }))
+    const resources = Array.from({ length }, (_, i) => {
+      const file = entries.get(first + i) ?? ''
+      return { file, image: artwork(images, file) }
+    })
+    if (resources.every(entry => entry.image)) {
+      resources.forEach(({ file, image }, i) => assignArtwork(data, `${kind}-${id}-${first + i}`, file, image!))
+      const image = resources[0].image!
+      style.valueOpacity = Math.min(imageOpacity(image), clamp(Math.round(num(w.Alpha, 255) * 100 / 255), 10, 100))
+      const [minWidth, maxWidth] = kind === 'digit' ? [8, 36] : kind === 'weekday' ? [36, 140] : [24, 90]
+      if (image.width >= minWidth && image.width <= maxWidth && image.height >= 12 && image.height <= 48 &&
+          resources.every(entry => entry.image?.width === image.width && entry.image.height === image.height)) {
+        style.glyphSize = [image.width, image.height]
+      }
+      if (kind === 'digit') style.imageDigits = true
+      else if (kind === 'month') style.imageMonths = true
+      else style.imageWeekdays = true
+    }
+    items.push({ id, visible: true, style,
       x: Math.round(module.panel[0] + centerX - cx),
       y: Math.round(module.panel[1] + num(w.Y) + num(w.Height) / 2 - cy) })
   }
@@ -85,7 +138,7 @@ function sampleColor(image: HTMLImageElement | undefined, fallback: string): str
   }
 }
 
-function importProgress(widgets: Widget[], split: number, profile: Profile, images: Images): ProgressItem[] {
+function importProgress(widgets: Widget[], split: number, profile: Profile, images: Images, layer: Layer): ProgressItem[] {
   const allowed = progressSources(profile)
   const items: ProgressItem[] = []
   for (const [index, w] of widgets.entries()) {
@@ -94,8 +147,10 @@ function importProgress(widgets: Widget[], split: number, profile: Profile, imag
     const spec = allowed.find(s => s.code === code) ?? allowed[0]
     const bar = isLine(w)
     const fg = artwork(images, w.Foreground_ImageName)
+    const id = makeProgressId()
+    if (fg) assignArtwork(layer, 'progress-' + id, w.Foreground_ImageName, fg)
     items.push({
-      id: makeProgressId(),
+      id,
       kind: bar ? 'bar' : 'arc',
       source: spec.code,
       x: clamp(Math.round(num(w.X)), 0, Math.max(0, profile.canvas[0] - Math.max(4, Math.round(num(w.Width, 180))))),
@@ -143,19 +198,18 @@ export async function nativeLayers(
   }
   function assign(layer: Layer, file: string) {
     const image = requireImage(file)
-    const art = { id: 'asset-' + crypto.randomUUID(), name: file, image }
-    layer.libraries = { main: { entries: [art], active: art.id } }
+    assignArtwork(layer, 'main', file, image)
     return image
   }
 
   // Rebuild supported sources from the trusted catalog, never pass a foreign descriptor to EasyFace.
-  const modules = metrics(widgets, analog, profile, images)
   const data = get('data')
+  const modules = metrics(widgets, analog, profile, images, data)
   data.data = { ...data.data!, modules, showPanels: false, aboveHands: false }
   data.visible = !!modules.length
 
-  const progressItems = importProgress(widgets, analog, profile, images)
   const progress = createProgressLayer(profile.canvas)
+  const progressItems = importProgress(widgets, analog, profile, images, progress)
   progress.progress = { items: progressItems }
   progress.visible = !!progressItems.length
 

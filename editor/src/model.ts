@@ -27,6 +27,15 @@ export interface ComplicationNumberSpec {
   position: Pair
   count: number
   preview: string
+  blanking?: boolean
+}
+
+export interface NumberFormat {
+  count?: number
+  alignment?: 0 | 1 | 2
+  spacing?: number
+  angle?: number
+  blanking?: boolean
 }
 
 export type IconPosition = 'top' | 'top-left' | 'left' | 'right'
@@ -36,6 +45,11 @@ export interface ModuleStyleOverride extends ArtEffects {
   dateFormat?: DateFormat
   dateWeekday?: boolean
   imageDigits?: boolean
+  imageWeekdays?: boolean
+  imageMonths?: boolean
+  glyphSize?: Pair
+  valueOpacity?: number
+  number?: NumberFormat
   valueRow?: boolean
   unit?: string
   font?: string

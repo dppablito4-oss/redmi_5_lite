@@ -2,7 +2,7 @@ import { ImagePlus, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { inside, positions, rectFor, replaceModule, resolvedStyle } from './modules'
 import { ColorField, EffectFields, NumberField } from './PropertyFields'
-import { activeArt, type ComplicationsSpec, type DataStyle, type DateFormat, type FontOption, type IconPosition, type Layer, type ModulePosition, type ModuleStyleOverride } from './model'
+import { activeArt, type ComplicationsSpec, type DataStyle, type DateFormat, type FontOption, type IconPosition, type Layer, type ModulePosition, type ModuleStyleOverride, type NumberFormat } from './model'
 
 export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, digitalFace, layer, working, onImport, onChoose }: {
   focus: string
@@ -39,6 +39,12 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
   const defaultPanelArt = activeArt(layer, 'panel-default')
   const hasAnyPanel = Boolean(panelArt || defaultPanelArt)
   const hasDigitSet = Array.from({ length: 10 }, (_, digit) => activeArt(layer, `digit-${id}-${digit}`)).every(Boolean)
+  const calendar = [
+    { kind: 'weekday', flag: 'imageWeekdays', label: 'Días de la semana', first: 0, length: 7,
+      visible: id === 'weekday' || (id === 'date' && (!selected.style?.dateFormat || selected.style.dateWeekday)) },
+    { kind: 'month', flag: 'imageMonths', label: 'Meses abreviados', first: 1, length: 12,
+      visible: id === 'monthName' || ['month-name-day', 'day-month-name'].includes(selected.style?.dateFormat ?? '') },
+  ] as const
 
   function change(patch: Partial<ModulePosition>) {
     const next = { ...selected, ...patch }
@@ -53,6 +59,10 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
       if (v === undefined) delete merged[k as keyof ModuleStyleOverride]
     }
     change({ style: Object.keys(merged).length ? merged : undefined })
+  }
+
+  function changeFormat(patch: NumberFormat) {
+    changeStyle({ number: { ...selected.style?.number, ...patch } })
   }
 
   return <>
@@ -75,8 +85,55 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
         <span>Mostrar día de la semana</span>
       </label>}
     </section>}
+    <NumberField label="Opacidad del valor" unit="%" value={effective.valueOpacity} min={10} max={100}
+      onChange={valueOpacity => changeStyle({ valueOpacity: Math.round(valueOpacity) })} />
+    {calendar.filter(group => group.visible).map(({ kind, flag, label, first, length }) => {
+      const ready = Array.from({ length }, (_, i) => activeArt(layer, `${kind}-${id}-${i + first}`)).every(Boolean)
+      return <section key={kind} className="property-section">
+        <h3>{label}</h3>
+        <label className="wide-field"><span>Origen de {label.toLowerCase()}</span>
+          <select value={selected.style?.[flag] && ready ? 'images' : 'font'}
+            onChange={event => changeStyle({ [flag]: event.currentTarget.value === 'images' || undefined })}>
+            <option value="font">Tipografía</option>
+            <option value="images" disabled={!ready}>PNG personalizados</option>
+          </select>
+        </label>
+        <label className="secondary-button"><ImagePlus size={14} />
+          {ready ? 'Cambiar PNG' : `Cargar PNG de ${first} a ${first + length - 1}`}
+          <input type="file" hidden multiple accept=".png" aria-label={'PNG de ' + label.toLowerCase()}
+            disabled={working} onChange={event => {
+              const files = Array.from(event.currentTarget.files ?? [])
+              event.currentTarget.value = ''
+              if (files.length) onImport(`${kind}-set:${id}`, files)
+            }} />
+        </label>
+      </section>
+    })}
     {entry.numbers.length > 0 && <section className="property-section">
       <h3>Cifras del indicador</h3>
+      {entry.numbers.length === 1 && <>
+        <div className="field-grid">
+          <NumberField label="Cantidad de cifras" unit="" value={selected.style?.number?.count ?? entry.numbers[0].count}
+            min={1} max={6} onChange={count => changeFormat({ count: Math.round(count) })} />
+          <NumberField label="Separación de cifras" unit="px" value={selected.style?.number?.spacing ?? 0}
+            min={0} max={12} onChange={spacing => changeFormat({ spacing: Math.round(spacing) })} />
+          <NumberField label="Giro de cifras" unit="°" value={selected.style?.number?.angle ?? 0}
+            min={-180} max={180} onChange={angle => changeFormat({ angle: Math.round(angle) })} />
+        </div>
+        <label className="wide-field"><span>Alineación de cifras</span>
+          <select value={selected.style?.number?.alignment ?? 1}
+            onChange={event => changeFormat({ alignment: Number(event.currentTarget.value) as 0 | 1 | 2 })}>
+            <option value={0}>Izquierda</option>
+            <option value={1}>Centro</option>
+            <option value={2}>Derecha</option>
+          </select>
+        </label>
+        <label className="checkbox-field">
+          <input type="checkbox" checked={selected.style?.number?.blanking ?? entry.numbers[0].blanking ?? true}
+            onChange={event => changeFormat({ blanking: event.currentTarget.checked })} />
+          <span>Ocultar ceros iniciales</span>
+        </label>
+      </>}
       <label className="wide-field"><span>Origen de las cifras</span>
         <select value={selected.style?.imageDigits && hasDigitSet ? 'images' : 'font'}
           onChange={event => changeStyle({ imageDigits: event.currentTarget.value === 'images' || undefined })}>

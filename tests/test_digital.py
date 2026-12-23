@@ -238,8 +238,10 @@ def _build_synthetic_digital_face(project_path, toolkit) -> bytes:
                 ptr[0:2] = bytes.fromhex(source.zfill(4))
                 ptr[2] = int(widget.get("Digits"))
                 struct.pack_into("<I", ptr, 8, list_rid)
-                if widget.get("Alignment") == "1":
-                    x += int(widget.get("Width")) // 2
+                alignment = int(widget.get("Alignment"))
+                ptr[3] = 0x10 | (1, 2, 0)[alignment] | (4 if widget.get("Blanking") == "0" else 0)
+                ptr[13] = int(widget.get("Spacing"))
+                x += int(widget.get("Width")) * alignment // 2
             else:
                 indexes = tuple(int(part.split("):", 1)[0][1:]) for part in widget.get("BitmapList").split("|"))
                 ptr = bytearray(16 + 4 * len(indexes))

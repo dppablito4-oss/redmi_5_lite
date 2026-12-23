@@ -40,7 +40,8 @@ function renderGlyphCanvas(
   context.textBaseline = 'middle'
   context.fillStyle = color
   if (artwork) {
-    const scale = Math.min((width - 2) / artwork.width, (height - 2) / artwork.height)
+    const scale = artwork.width === width && artwork.height === height ? 1
+      : Math.min((width - 2) / artwork.width, (height - 2) / artwork.height)
     const w = artwork.width * scale
     const h = artwork.height * scale
     context.drawImage(artwork, (width - w) / 2, (height - h) / 2, w, h)
@@ -91,8 +92,8 @@ export function renderDataPanelsCanvas(layer: Layer, spec: ComplicationsSpec): H
     const context = canvas.getContext('2d')!
     context.imageSmoothingQuality = 'high'
     const { entries } = layout(data, spec)
-    for (const { item, spec: template, panel: [left, top, right, bottom], label, style,
-      dateSeparators, valueRowAnchor, digitSize } of entries) {
+    for (const { item, panel: [left, top, right, bottom], label, style,
+      dateSeparators, valueRowAnchor, valueRowWidth } of entries) {
       if (style.showPanels) {
         const panelImg = activeArt(layer, 'panel-' + item.id)?.image ?? activeArt(layer, 'panel-default')?.image
         if (panelImg) {
@@ -143,7 +144,7 @@ export function renderDataPanelsCanvas(layer: Layer, spec: ComplicationsSpec): H
       context.fillStyle = style.labelColor
       if (valueRowAnchor) {
         const [x, y] = valueRowAnchor
-        const halfWidth = template.numbers[0].count * digitSize[0] / 2
+        const halfWidth = (valueRowWidth ?? 0) / 2
         if (iconImg) {
           const scale = Math.min(style.iconSize, 20) / Math.max(iconImg.width, iconImg.height)
           const iw = iconImg.width * scale
@@ -232,18 +233,33 @@ export function renderDataValuesCanvas(
       const [digitW] = number.digitSize
       const set = digitsFor(number.listKey, number.digitSize, number.style)
       const [x, y] = number.position
-      const left = x + Math.floor((number.count - number.preview.length) * digitW / 2)
+      const step = digitW + number.spacing
+      const span = number.preview.length * step - number.spacing
+      const anchor = x + Math.floor(number.count * digitW * number.alignment / 2)
+      const left = -Math.floor(span * number.alignment / 2)
+      context.save()
+      context.globalAlpha = number.style.valueOpacity / 100
+      context.translate(anchor, y)
+      context.rotate(number.angle * Math.PI / 180)
       for (let index = 0; index < number.preview.length; index++) {
         const digit = Number(number.preview[index])
-        context.drawImage(set[digit], left + index * digitW, y)
+        context.drawImage(set[digit], left + index * step, 0)
       }
+      context.restore()
     }
-    for (const [label, sample, scale] of [[weekday, spec.weekdayPreview, 13 / 18], [month, spec.monthPreview, 1]] as const) {
+    for (const [label, sample, kind, index, scale] of [
+      [weekday, spec.weekdayPreview, 'weekday', spec.weekdays.indexOf(spec.weekdayPreview), 13 / 18],
+      [month, spec.monthPreview, 'month', spec.months.indexOf(spec.monthPreview) + 1, 1],
+    ] as const) {
       if (!label || (phase !== 'all' && (label.aboveHands ? 'above' : 'below') !== phase)) continue
       const { style } = label
       const points = Math.max(10, Math.round(style.fontSize * scale))
-      const glyph = renderGlyphCanvas(label.size, sample, points, style.font, style.valueColor, style)
+      const set = kind === 'month' ? style.monthSet : style.weekdaySet
+      const art = set ? activeArt(layer, `${kind}-${set}-${index}`) : undefined
+      const glyph = renderGlyphCanvas(label.size, sample, points, style.font, style.valueColor, style, art?.image)
+      context.globalAlpha = style.valueOpacity / 100
       context.drawImage(glyph, ...label.position)
+      context.globalAlpha = 1
     }
   }
   cache.set(layer, canvas)
@@ -278,14 +294,26 @@ export function renderComplicationGlyphs(layer: Layer, spec: ComplicationsSpec):
     } else {
       const isMonth = plan.kind === 'month'
       const labels = isMonth ? spec.months : spec.weekdays
+      const set = isMonth ? plan.style.monthSet : plan.style.weekdaySet
       const points = isMonth ? plan.style.fontSize : Math.max(10, Math.round(plan.style.fontSize * (13 / 18)))
       for (let index = 0; index < labels.length; index++) {
+        const key = `${plan.kind}-${isMonth ? index + 1 : index}`
+        const art = set ? activeArt(layer, `${plan.kind}-${set}-${isMonth ? index + 1 : index}`) : undefined
         const canvas = renderGlyphCanvas(
-          plan.size, labels[index], points, plan.style.font, plan.style.valueColor, plan.style,
+          plan.size, labels[index], points, plan.style.font, plan.style.valueColor, plan.style, art?.image,
         )
-        glyphs[`${prefix}${plan.kind}-${isMonth ? index + 1 : index}.png`] = canvas.toDataURL('image/png').split(',')[1]
+        glyphs[`${prefix}${key}.png`] = canvas.toDataURL('image/png').split(',')[1]
       }
     }
   }
   return glyphs
+}
+
+export function complicationGlyphOpacity(layer: Layer, spec: ComplicationsSpec): Record<string, number> {
+  if (!layer.data) return {}
+  const opacity: Record<string, number> = {}
+  for (const { key, kind, style } of layout(layer.data, spec).glyphPlan) {
+    if (style.valueOpacity < 100) opacity[(key ? key + '-' : '') + (kind === 'digit' ? 'data' : kind)] = style.valueOpacity
+  }
+  return opacity
 }

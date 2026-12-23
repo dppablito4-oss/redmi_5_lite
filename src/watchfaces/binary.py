@@ -11,7 +11,7 @@ from PIL import Image
 
 from .assets import CENTER, LEGACY_GEOMETRY, THUMBNAIL, face_geometry, read_png
 from .build import sha256
-from .complications import Number, Selection, _anchor_for, _list_for_widget, layout_for
+from .complications import Number, Selection, _anchor_for, _list_for_widget, layout_for, number_descriptor_fields
 from .digital import is_digital_project
 from .progress import ProgressWidget
 from .project import TITLE
@@ -156,8 +156,12 @@ def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_
                     or struct.unpack_from("<I", data, pointer.doff + 8)[0] != image_list.rid
                     or struct.unpack_from("<IHH", data, layer.doff) != (pointer.rid, *position)):
                 raise ValueError(f"Fuente, lista o posición incorrecta del indicador {widget.source}")
-            if is_number and data[pointer.doff + 2] != widget.count:
-                raise ValueError(f"Cantidad de cifras incorrecta del indicador {widget.source}")
+            if is_number and (data[pointer.doff + 2], data[pointer.doff + 3], data[pointer.doff + 13]) != (
+                number_descriptor_fields(widget.count, widget.alignment, widget.blanking, widget.spacing)
+            ):
+                raise ValueError(f"Formato de cifras incorrecto del indicador {widget.source}")
+            if is_number and struct.unpack_from("<H", data, pointer.doff + 14)[0] != widget.angle % 3600:
+                raise ValueError(f"Ángulo incorrecto del indicador {widget.source}")
 
     for idx, widget in enumerate(below_prog):
         slot = len(below_data) + idx

@@ -42,7 +42,7 @@ from .complications import (
     WEEKDAY_PREVIEW_INDEX,
     WEEKDAY_SIZE,
 )
-from .digital import CLOCK_DIGITS, DigitalGeometry, write_digital_project
+from .digital import CLOCK_DIGITS, DigitalGeometry, validate_aod_dates, write_digital_project
 from .editor_assets import LAYERS, example_images
 from .editor_workspace import (
     MAX_PROJECT_SAVE,
@@ -258,6 +258,11 @@ def read_glyphs(payload: dict, selection: Selection = True, *, default_above: bo
         for size, names in layout_for(selection).lists_for(default_above)
         for name in dict.fromkeys(names)
     ]
+    opacity = payload.get("glyphOpacity", {})
+    valid_keys = {name.rsplit("-", 1)[0] for name, _ in expected}
+    if (not isinstance(opacity, dict) or set(opacity) - valid_keys
+            or any(type(value) is not int or not 10 <= value <= 100 for value in opacity.values())):
+        raise ValueError("La opacidad de los glifos no es válida.")
     glyphs: dict[str, Image.Image] = {}
     try:
         for name, size in expected:
@@ -268,11 +273,15 @@ def read_glyphs(payload: dict, selection: Selection = True, *, default_above: bo
                 rgba = image.convert("RGBA")
             rgba.info.clear()
             quantized = quantize_rgba(rgba, 32)
-            min_a, _ = quantized.getchannel("A").getextrema()
-            if min_a == 255:
+            min_a, max_a = quantized.getchannel("A").getextrema()
+            if min_a != 0 or max_a == 0:
                 raise ValueError(f"{name}: el glifo debe tener fondo transparente.")
             # FASTOCTREE can round anti-aliased glyph peak alpha to ~246-247; stretch it to 255 for validate_assets.
-            glyphs[name] = _stretch_alpha_peak(quantized)
+            image = _stretch_alpha_peak(quantized)
+            strength = opacity.get(name.rsplit("-", 1)[0], 100)
+            if strength != 100:
+                image.putalpha(image.getchannel("A").point([round(value * strength / 100) for value in range(256)]))
+            glyphs[name] = image
     except (KeyError, TypeError, binascii.Error, OSError, Image.DecompressionBombError) as error:
         raise ValueError("Faltan glifos PNG válidos para los indicadores.") from error
     return glyphs
@@ -653,12 +662,19 @@ def export_digital_artifact(payload: dict, compiler: CompilerConfig) -> tuple[by
             aod_imgs = {name: read_image(aod_glyphs.get(name), size, f"AOD {name}") for name, size in aod_geom.glyph_sizes().items()}
             aod_bg = Image.new("RGBA", CANVAS, BLACK)
             aod_bg.alpha_composite(read_image(raw_aod.get("background"), CANVAS, "AOD background.png"))
+            aod_dates = selection_for(raw_aod)
+            validate_aod_dates(aod_dates)
+            if aod_dates:
+                panels = read_panels(raw_aod)
+                if panels is not None:
+                    aod_bg.alpha_composite(panels)
+                aod_imgs.update(read_glyphs(raw_aod, aod_dates))
             aod_imgs["background.png"] = aod_bg
             aod_dir = directory / "AOD"
             (aod_dir / "images").mkdir(parents=True)
             for name, image in aod_imgs.items():
                 image.save(aod_dir / "images" / name)
-            write_digital_project(aod_dir, face_id, title, aod_geom, filename="AOD.fprj", is_aod=True)
+            write_digital_project(aod_dir, face_id, title, aod_geom, aod_dates, filename="AOD.fprj", is_aod=True)
         if mode == "project":
             data = io.BytesIO()
             with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:

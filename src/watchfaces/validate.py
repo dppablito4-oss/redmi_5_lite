@@ -39,7 +39,11 @@ def validate_assets(directory: Path, *, native: bool = False, complications: Sel
     if complications:
         for size, names in layout_for(complications).lists_for(data_above_hands):
             for name in dict.fromkeys(names):
-                if check_png(directory / name, size, transparent=True).getcolors(maxcolors=256) is None:
+                image = read_png(directory / name)
+                low, high = image.getchannel("A").getextrema()
+                if image.size != size or low != 0 or high == 0:
+                    raise ValueError(f"{name}: dimensiones o transparencia incorrectas.")
+                if image.getcolors(maxcolors=256) is None:
                     raise ValueError(f"{name}: los recursos nativos admiten hasta 256 colores RGBA")
     for widget in progress:
         p_img = read_png(directory / widget.image_name)

@@ -145,6 +145,9 @@ test('native progress arcs, bars, and AOD persist across reload and FPRJ round-t
   await editor.locator('.layer-select', { hasText: 'Progreso' }).click()
   await expect(editor.getByRole('button', { name: /Arco ·/ })).toBeVisible()
   await expect(editor.getByRole('button', { name: /Barra ·/ })).toBeVisible()
+  await editor.getByRole('button', { name: /Barra ·/ }).click()
+  await editor.getByRole('button', { name: 'Duplicar widget' }).click()
+  await expect(editor.getByText('Widget copiado a Activa.')).toBeVisible()
 
   const closed = workspaceSaved(editor)
   await editor.getByRole('button', { name: 'Cerrar pestaña Reactor' }).click()
@@ -163,10 +166,16 @@ test('native progress arcs, bars, and AOD persist across reload and FPRJ round-t
     mimeType: 'application/zip',
     buffer: await readFile(await (await download).path()),
   }
+  const widgets = strFromU8(unzipSync(archive.buffer)['analog-smoke.fprj'])
+  expect([...widgets.matchAll(/Name="LineProgress_/g)]).toHaveLength(2)
   await expect(editor.getByText('PROJECT_OK · FPRJ preparado')).toBeVisible()
 
   await editor.getByLabel('Abrir proyecto o ZIP').setInputFiles(archive)
   await expect(editor.getByText(/Proyecto FPRJ 3652 importado.*\(con pantalla AOD\)/)).toBeVisible()
+  await editor.getByLabel('Nuevo proyecto').click()
+  await editor.getByRole('button', { name: 'Duplicar esfera' }).click()
+  await expect(editor.getByRole('tab', { selected: true })).toContainText('copia')
+  await expect(editor.getByRole('button', { name: 'AOD', exact: true })).toBeVisible()
   await expect(editor.getByRole('dialog', { name: 'Intercambio con Mi Create' })).toHaveCount(0)
 })
 
@@ -178,12 +187,28 @@ test('digital project supports native progress and AOD export', async ({ editor 
   await editor.getByRole('button', { name: 'Barra', exact: true }).click()
   await editor.getByRole('button', { name: '+ AOD' }).click()
   await expect(editor.getByText('Pantalla AOD', { exact: true })).toBeVisible()
+  await editor.getByRole('button', { name: 'Activa', exact: true }).click()
+  await editor.getByRole('button', { name: 'Datos', exact: true }).first().click()
+  await editor.locator('select[name="module-add"]').selectOption('monthName')
+  await editor.getByLabel('PNG de meses abreviados').setInputFiles(Array.from({ length: 12 }, (_, index) => ({
+    name: (index + 1) + '.png', mimeType: 'image/png', buffer: makePng(48, 24, 20 + index, 100, 140, 255, true),
+  })))
+  await expect(editor.getByLabel('Origen de meses abreviados')).toHaveValue('images')
+  await editor.getByRole('button', { name: 'Copiar a AOD' }).click()
+  await expect(editor.getByText('Widget copiado a AOD.')).toBeVisible()
 
   await editor.getByRole('button', { name: 'Exportar' }).click()
   await expect(editor.getByRole('radio', { name: /Proyecto FPRJ/ })).toBeChecked()
   const download = editor.waitForEvent('download')
   await editor.getByRole('button', { name: 'Descargar ZIP' }).click()
-  expect((await download).suggestedFilename()).toMatch(/\.zip$/)
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/\.zip$/)
+  const archive = unzipSync(await readFile(await file.path()))
+  const aod = strFromU8(archive['AOD/AOD.fprj'])
+  expect(aod).toContain('Name="DataMonthName"')
+  expect(aod).toContain('(12):month-12.png')
+  expect(aod).not.toContain('Shape="42"')
+  expect(archive['AOD/images/month-12.png']).toBeDefined()
   await expect(editor.getByText('PROJECT_OK · FPRJ preparado')).toBeVisible()
 })
 
@@ -365,19 +390,38 @@ test('digit PNGs and the value row survive reload and native export', async ({ e
   await expect(editor.getByLabel('Origen de las cifras')).toHaveValue('images')
   await editor.getByRole('checkbox', { name: 'Icono, valor y unidad en una fila' }).check()
   await editor.getByLabel('Unidad fija').fill('pasos')
+  await editor.getByLabel('Cantidad de cifras').fill('6')
+  await editor.getByLabel('Separación de cifras').fill('3')
+  await editor.getByLabel('Giro de cifras').fill('15')
+  await editor.getByLabel('Opacidad del valor').fill('70')
+  await editor.getByLabel('Alineación de cifras').selectOption('2')
+  await editor.getByRole('checkbox', { name: 'Ocultar ceros iniciales' }).uncheck()
+  const presetDownload = editor.waitForEvent('download')
+  await editor.getByRole('button', { name: 'Guardar widget' }).click()
+  const preset = await presetDownload
+  expect(preset.suggestedFilename()).toBe('pasos.esfera-widget.json')
   await expect(editor.getByText('Guardado local')).toBeVisible()
   await editor.reload()
   await editor.getByRole('button', { name: 'Datos · subelementos' }).click()
   await editor.getByRole('button', { name: 'Pasos', exact: true }).click()
   await expect(editor.getByLabel('Origen de las cifras')).toHaveValue('images')
   await expect(editor.getByLabel('Unidad fija')).toHaveValue('pasos')
+  await expect(editor.getByLabel('Cantidad de cifras')).toHaveValue('6')
+  await editor.getByLabel('Alineación de cifras').selectOption('0')
+  await editor.getByLabel('Archivo de widget').setInputFiles({
+    name: preset.suggestedFilename(), mimeType: 'application/json', buffer: await readFile(await preset.path()),
+  })
+  await expect(editor.getByText('Widget cargado con sus recursos.')).toBeVisible()
+  await expect(editor.getByLabel('Alineación de cifras')).toHaveValue('2')
+  await expect(editor.getByLabel('Opacidad del valor')).toHaveValue('70')
 
   await editor.getByRole('button', { name: 'Exportar' }).click()
   const download = editor.waitForEvent('download')
   await editor.getByRole('button', { name: 'Descargar ZIP' }).click()
   const files = unzipSync(await readFile(await (await download).path()))
   const descriptor = strFromU8(files['analog-smoke.fprj'])
-  const image = descriptor.match(/Name="DataSteps"[^>]+BitmapList="([^|]+)/)[1]
+  expect(descriptor).toMatch(/Name="DataSteps_angle\[150\]"[^>]+Digits="6" Alignment="2" Spacing="3" Blanking="0"/)
+  const image = descriptor.match(/Name="DataSteps_angle\[150\]"[^>]+BitmapList="([^|]+)/)[1]
   const pixel = await editor.evaluate(async bytes => {
     const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }))
     const canvas = document.createElement('canvas')
@@ -386,7 +430,8 @@ test('digit PNGs and the value row survive reload and native export', async ({ e
     context.drawImage(image, 0, 0)
     return Array.from(context.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data)
   }, [...files['images/' + image]])
-  expect(pixel).toEqual([235, 32, 113, 255])
+  expect(pixel.slice(0, 3)).toEqual([235, 32, 113])
+  expect(pixel[3]).toBe(178)
 })
 
 test('abbreviated month uses all twelve native indexes in either date order', async ({ editor }) => {

@@ -11,7 +11,7 @@ from PIL import Image
 from .assets import THUMBNAIL, face_geometry, make_assets, read_png
 from .binary import ID_FIELD, TITLE_FIELD, TOOLKIT_SHA256, _check_progress_descriptor, check_index_table, inspect_layout, load_toolkit, verify_pixels
 from .build import check_compiler_tools, compile_face, sha256
-from .complications import Selection, LISTS, layout_for, data_over_hands, selection_from_xml
+from .complications import Selection, LISTS, layout_for, data_over_hands, number_angle, number_descriptor_fields, selection_from_xml
 from .digital import CLOCK_SOURCES, THUMBNAIL_COLORS, digital_thumbnail, is_digital_project, validate_digital_project
 from .preview import PREVIEW_TIMES, render, write_previews
 from .progress import ProgressWidget, progress_from_xml
@@ -523,10 +523,14 @@ def _verify_digital_screen(data: bytes, desc, screen_idx: int, screen: ET.Elemen
                     or struct.unpack_from("<I", data, pointer.doff + 8)[0] != image_list.rid):
                 raise ValueError(f"Fuente o lista incorrecta para {widget.get('Name')}.")
             if is_number:
-                if data[pointer.doff + 2] != int(widget.get("Digits")):
-                    raise ValueError("Cantidad incorrecta de cifras digitales.")
-                if widget.get("Alignment") == "1":
-                    x += int(widget.get("Width")) // 2
+                alignment = int(widget.get("Alignment"))
+                if (data[pointer.doff + 2], data[pointer.doff + 3], data[pointer.doff + 13]) != number_descriptor_fields(
+                    int(widget.get("Digits")), alignment, widget.get("Blanking") == "1", int(widget.get("Spacing"))
+                ):
+                    raise ValueError("Formato incorrecto de cifras digitales.")
+                if struct.unpack_from("<H", data, pointer.doff + 14)[0] != number_angle(widget.get("Name"))[1] % 3600:
+                    raise ValueError("Ángulo incorrecto de cifras digitales.")
+                x += int(widget.get("Width")) * alignment // 2
             if layer.dsz != 16 or struct.unpack_from("<IHH", data, layer.doff) != (ref, x, y):
                 raise ValueError(f"Posición o referencia incorrecta para {widget.get('Name')}.")
 
