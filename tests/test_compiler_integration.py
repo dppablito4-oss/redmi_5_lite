@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 
 from watchfaces.assets import CANVAS, WIDE_CAP_SIZE, WIDE_HANDS
 from watchfaces.binary import load_toolkit
-from watchfaces.complications import MODULES, DIGIT_SIZE, DIGITS, WEEKDAY_SIZE, WEEKDAYS
+from watchfaces.complications import MODULES, SPLIT_DATE_IDS, DIGIT_SIZE, DIGITS, MONTH_SIZE, MONTHS, WEEKDAY_SIZE, WEEKDAYS
 from watchfaces.digital import DigitalGeometry
 from watchfaces.editor import CompilerConfig, export_artifact, png_bytes
 from watchfaces.editor_assets import example_images
@@ -178,7 +178,7 @@ def test_real_compiler_editor_digital(tmp_path, with_data):
     verify_digital(bin_path, build_dir / "project" / "digital.fprj", toolkit)
 
 
-@pytest.mark.parametrize("keys", [("steps",), ("stress",), tuple(m.id for m in MODULES if not m.preview_only and m.id not in ("day", "month", "weekday"))])
+@pytest.mark.parametrize("keys", [("steps",), ("stress",), tuple(m.id for m in MODULES if not m.preview_only and m.id not in SPLIT_DATE_IDS)])
 def test_real_module_layout(tmp_path, keys):
     compiler = CompilerConfig(COMPILER_DIR, TOOLKIT_DIR, tmp_path, WINE, LAUNCHER)
     chosen = [m for m in MODULES if m.id in keys]
@@ -219,6 +219,28 @@ def test_real_compiler_stress_vs_battery_single_byte_diff(tmp_path):
     diffs = [(i, bat_data[i], str_data[i]) for i in range(len(bat_data)) if bat_data[i] != str_data[i]]
     # Only the source ID byte inside section 7 differs between 0841 (battery) and 0826 (stress).
     assert len(diffs) == 1 and diffs[0][1] == 0x41 and diffs[0][2] == 0x26
+
+
+def test_real_compiler_month_name_and_weekday(tmp_path):
+    compiler = CompilerConfig(COMPILER_DIR, TOOLKIT_DIR, tmp_path, WINE, LAUNCHER)
+    glyphs = _sample_glyphs()
+    for index, name in enumerate(MONTHS, 1):
+        image = Image.new("RGBA", MONTH_SIZE)
+        ImageDraw.Draw(image).rectangle((4, 4, 43, 19), fill=(240, index * 19, 137, 255))
+        glyphs[name] = _encoded(image)
+    _, _, headers = export_artifact({
+        "mode": "bin", "faceId": "746990214", "title": "MonthNames",
+        "layers": {key: _encoded(image) for key, image in example_images().items()},
+        "dataModules": [dict(id="date", x=149, y=111, dateParts=dict(
+            monthName=[163, 118], day=[215, 118], weekday=[170, 146],
+        ))],
+        "glyphs": glyphs,
+    }, compiler)
+    assert headers["X-Watchface-Status"] == "VALIDATION_OK"
+    build = next(tmp_path.iterdir()) / "build"
+    report = json.loads((build / "validation.json").read_text(encoding="utf-8"))
+    assert report["complication_sources"] == ["1812", "2012", "1012"]
+    assert not report["device_tested"]
 
 
 def test_real_compiler_weekday_only_and_multi_style_mixed_z(tmp_path):

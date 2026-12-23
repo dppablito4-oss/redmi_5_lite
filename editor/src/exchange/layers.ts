@@ -49,13 +49,15 @@ function metrics(widgets: Widget[], split: number, profile: Profile, images: Ima
   const spec = profile.complications
   for (const [index, w] of widgets.entries()) {
     if (!['31', '32'].includes(w.Shape) || ['DigitalHours', 'DigitalMinutes'].includes(w.Name)) continue
-    const id = moduleIds[+source(w)]
+    const id = w.Shape === '31' && +source(w) === 1012 ? 'monthName' : moduleIds[+source(w)]
     const module = spec.modules.find(m => m.id === id)
-    if (!module || (w.Shape === '31') !== (id === 'weekday')) throw Error('Fuente sin equivalencia en Esfera: ' + source(w))
+    if (!module || (w.Shape === '31') !== (id === 'weekday' || id === 'monthName')) throw Error('Fuente sin equivalencia en Esfera: ' + source(w))
     const n = module.numbers[0]
+    const offset = module.weekdayOffset ?? module.monthOffset
+    const listSize = id === 'monthName' ? spec.monthSize : spec.weekdaySize
     const [cx, cy] = n ? [n.position[0] + n.count * spec.digitSize[0] / 2, n.position[1] + spec.digitSize[1] / 2]
-      : [module.panel[0] + module.weekdayOffset![0] + spec.weekdaySize[0] / 2,
-         module.panel[1] + module.weekdayOffset![1] + spec.weekdaySize[1] / 2]
+      : [module.panel[0] + offset![0] + listSize[0] / 2,
+         module.panel[1] + offset![1] + listSize[1] / 2]
     const centerX = w.Shape === '32' && n
       ? indicatorCenterX(w, spec.digitSize[0], n.count, images)
       : num(w.X) + num(w.Width) / 2

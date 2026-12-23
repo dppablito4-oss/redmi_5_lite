@@ -101,5 +101,6 @@ La [skill de extracción v3.0](../skills/watchface-asset-extraction/SKILL.md) y 
 - **Manifiesto `esfera.json` (`version: 1`) enriquecido:**
   - `dataStyle`: estilo global (`valueColor`, `labelColor`, `panelFill`, `panelBorder`, `effectColor`, `showPanels`, `bevel`, `aboveHands`, `strokePx`, `halo`).
   - `modules[].style`: además de las propiedades anteriores y `fontSize`, admite `label` (0–16 caracteres), `iconPosition` (`top`, `top-left`, `left`, `right`), `iconSize` (`10–44`), `iconDx`/`iconDy`/`panelDx`/`panelDy` (`-40..40`) y `panelScale` (`0.5–2.0`).
+  - Para `id: "date"`, `style.dateFormat` permite `day-month`, `month-day`, `day-month-year`, `month-name-day` y `day-month-name`. `style.dateWeekday: true` añade el día semanal debajo. `monthName` activa el mes abreviado como indicador independiente. Sus gráficos se generan en español a partir de la fuente `1012`.
   - `progress`: hasta 8 arcos o barras nativos (`Shape="42"`) con alias amigables de fuente (`battery`, `steps`, `calories`, `heart`, `stepGoal`, `calorieGoal`, `sleepScore`, `stress`) o código de 4 dígitos.
   - `aod`: booleano para activar la segunda pantalla AOD incluso sin fondo AOD separado.

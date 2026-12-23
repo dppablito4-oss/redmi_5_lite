@@ -1,6 +1,7 @@
 from dataclasses import dataclass, replace
 from pathlib import Path
 import re
+from typing import ClassVar
 from xml.etree import ElementTree as ET
 
 from PIL import Image, ImageDraw, ImageFont
@@ -10,8 +11,12 @@ from .assets import quantize_rgba, read_png
 
 DIGIT_SIZE = (14, 24)
 WEEKDAY_SIZE = (70, 24)
+MONTH_SIZE = (48, 24)
 DIGITS = tuple(f"data-{i}.png" for i in range(10))
 WEEKDAYS = tuple(f"weekday-{i}.png" for i in range(7))
+MONTHS = tuple(f"month-{i}.png" for i in range(1, 13))
+MONTH_LABELS = ("ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC")
+MONTH_PREVIEW_INDEX = 11
 LIST_KEY_RE = re.compile(r"^(?:[a-z0-9]{1,8})?$")
 
 
@@ -38,22 +43,47 @@ class Number:
 
 
 @dataclass(frozen=True)
-class WeekdaySlot:
+class IndexedSlot:
     position: tuple[int, int]
-    size: tuple[int, int] = WEEKDAY_SIZE
+    size: tuple[int, int]
     prefix: str = ""
     above_hands: bool | None = None
-
-    @property
-    def source(self) -> str:
-        return "2012"
+    name: ClassVar[str]
+    source: ClassVar[str]
+    first_index: ClassVar[int]
+    preview_index: ClassVar[int]
+    filenames: ClassVar[tuple[str, ...]]
 
     @property
     def names(self) -> tuple[str, ...]:
-        return tuple(f"{self.prefix}-{name}" for name in WEEKDAYS) if self.prefix else WEEKDAYS
+        return tuple(f"{self.prefix}-{name}" for name in self.filenames) if self.prefix else self.filenames
+
+    @property
+    def indexes(self) -> range:
+        return range(self.first_index, self.first_index + len(self.filenames))
 
 
-WidgetSlot = Number | WeekdaySlot
+@dataclass(frozen=True)
+class WeekdaySlot(IndexedSlot):
+    size: tuple[int, int] = WEEKDAY_SIZE
+    name = "DataWeekday"
+    source = "2012"
+    first_index = 0
+    preview_index = 5
+    filenames = WEEKDAYS
+
+
+@dataclass(frozen=True)
+class MonthSlot(IndexedSlot):
+    size: tuple[int, int] = MONTH_SIZE
+    name = "DataMonthName"
+    source = "1012"
+    first_index = 1
+    preview_index = MONTH_PREVIEW_INDEX
+    filenames = MONTHS
+
+
+WidgetSlot = Number | IndexedSlot
 
 NUMBERS = (
     Number("DataDay", "1812", (168, 119), 2, False, "18"),
@@ -65,7 +95,7 @@ WEEKDAY_POSITION = (170, 147)
 PANELS = ((149, 111, 261, 176), (108, 359, 196, 406), (214, 359, 302, 406))
 PANEL_LABELS = (("/", 205, 131), ("PASOS", 152, 374), ("KCAL", 258, 374))
 WEEKDAY_LABELS = ("DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB")
-WEEKDAY_PREVIEW_INDEX = 5
+WEEKDAY_PREVIEW_INDEX = WeekdaySlot.preview_index
 SOURCES = tuple(number.source for number in NUMBERS) + ("2012",)
 # EasyFace resolves Alignment=1 to the midpoint of the numerical layer in the BIN.
 DATA_ANCHORS = tuple((number.position[0] + number.size[0] // 2, number.position[1])
@@ -82,6 +112,7 @@ class Module:
     numbers: tuple[Number, ...]
     preview_only: str = ""
     weekday_offset: tuple[int, int] | None = None
+    month_offset: tuple[int, int] | None = None
 
 
 def metric(key: str, title: str, label: str, source: str, count: int, sample: str,
@@ -99,6 +130,8 @@ MODULES = (
            (Number("DataDay", "1812", (138, 134), 2, False, "18"),)),
     Module("month", "Mes", (214, 111, 302, 158), ("MES", 258, 126),
            (Number("DataMonth", "1012", (244, 134), 2, False, "12"),)),
+    Module("monthName", "Mes abreviado", (214, 111, 302, 158), ("MES", 258, 126),
+           (), month_offset=(20, 21)),
     Module("weekday", "Día semanal", (161, 164, 249, 211), ("SEMANA", 205, 176),
            (), weekday_offset=(9, 21)),
     Module("steps", "Pasos", PANELS[1], PANEL_LABELS[1], (NUMBERS[2],)),
@@ -120,7 +153,7 @@ MODULES = (
            "Falta validar el signo negativo"),
 )
 BY_ID = {m.id: m for m in MODULES}
-SPLIT_DATE_IDS = ("day", "month", "weekday")
+SPLIT_DATE_IDS = ("day", "month", "monthName", "weekday")
 
 
 def _in_screen_rect(rect: tuple[int, int, int, int]) -> bool:
@@ -145,6 +178,7 @@ def _list_for_widget(widget: WidgetSlot) -> tuple[tuple[int, int], tuple[str, ..
 class Layout:
     numbers: tuple[Number, ...]
     weekday_slot: WeekdaySlot | tuple[int, int] | None = None
+    month_slot: MonthSlot | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.weekday_slot, tuple):
@@ -160,6 +194,8 @@ class Layout:
         items: list[WidgetSlot] = [*self.numbers]
         if isinstance(self.weekday_slot, WeekdaySlot):
             items.append(self.weekday_slot)
+        if self.month_slot is not None:
+            items.append(self.month_slot)
         for widget in items:
             target = above if (default_above if widget.above_hands is None else widget.above_hands) else below
             target.append(widget)
@@ -210,6 +246,7 @@ def module_catalog() -> list[dict]:
             label=m.label,
             previewOnly=m.preview_only,
             weekdayOffset=list(m.weekday_offset) if m.weekday_offset is not None else None,
+            monthOffset=list(m.month_offset) if m.month_offset is not None else None,
             numbers=[
                 dict(name=n.name, position=n.position, count=n.count, preview=n.preview)
                 for n in m.numbers
@@ -233,7 +270,7 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
     if not isinstance(items, list) or len(items) > len(MODULES):
         raise ValueError("Lista de indicadores inválida.")
     parsed: dict[str, dict] = {}
-    allowed_keys = {"id", "x", "y", "digitSize", "weekdaySize", "listKey", "aboveHands", "dateParts"}
+    allowed_keys = {"id", "x", "y", "digitSize", "weekdaySize", "monthSize", "listKey", "aboveHands", "dateParts"}
     for item in items:
         if (not isinstance(item, dict) or not {"id", "x", "y"}.issubset(item)
                 or set(item) - allowed_keys
@@ -253,6 +290,8 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
                       if "digitSize" in item else DIGIT_SIZE)
         weekday_size = (_read_size(item["weekdaySize"], m.title, (36, 140), (12, 48))
                         if "weekdaySize" in item else WEEKDAY_SIZE)
+        month_size = (_read_size(item["monthSize"], m.title, (24, 90), (12, 48))
+                      if "monthSize" in item else MONTH_SIZE)
         left, top, right, bottom = m.panel
         x, y = item["x"], item["y"]
         if not _in_screen_rect((x, y, x + right - left, y + bottom - top)):
@@ -260,8 +299,8 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
         date_parts = item.get("dateParts")
         if "dateParts" in item and (
             m.id != "date" or not isinstance(date_parts, dict)
-            or not {"day", "month"}.issubset(date_parts)
-            or set(date_parts) - {"day", "month", "year", "weekday"}
+            or "day" not in date_parts or ("month" in date_parts) == ("monthName" in date_parts)
+            or set(date_parts) - {"day", "month", "monthName", "year", "weekday"}
             or any(not isinstance(point, list) or len(point) != 2 or any(type(n) is not int for n in point)
                    for point in date_parts.values())
         ):
@@ -271,6 +310,7 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
             "dy": y - top,
             "digit_size": digit_size,
             "weekday_size": weekday_size,
+            "month_size": month_size,
             "prefix": prefix,
             "above_hands": above_hands,
             "date_parts": date_parts,
@@ -284,6 +324,7 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
 
     numbers: list[Number] = []
     weekday_slot: WeekdaySlot | None = None
+    month_slot: MonthSlot | None = None
     for m in MODULES:
         meta = parsed.get(m.id, formatted_year if m.id == "year" else None)
         if meta is None:
@@ -296,7 +337,10 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
         date_parts = meta["date_parts"]
         for n in m.numbers:
             if date_parts:
-                px, py = date_parts[n.name.removeprefix("Data").lower()]
+                point = date_parts.get(n.name.removeprefix("Data").lower())
+                if point is None:
+                    continue
+                px, py = point
             elif d_size == DIGIT_SIZE:
                 px, py = n.position[0] + dx, n.position[1] + dy
             else:
@@ -328,7 +372,18 @@ def read_modules(items: list, *, preview: bool = False, default_above: bool = Fa
             if not _in_screen_rect((wx, wy, wx + w_size[0], wy + w_size[1])):
                 raise ValueError(f"{m.title} sale del borde del reloj.")
             weekday_slot = WeekdaySlot((wx, wy), size=w_size, prefix=prefix, above_hands=above_hands)
-    return Layout(tuple(numbers), weekday_slot) if (numbers or weekday_slot) else False
+        if (date_parts and "monthName" in date_parts) or m.month_offset is not None:
+            width, height = meta["month_size"]
+            if date_parts:
+                mx, my = date_parts["monthName"]
+            else:
+                offset_x, offset_y = m.month_offset
+                mx = m.panel[0] + offset_x + dx + MONTH_SIZE[0] // 2 - width // 2
+                my = m.panel[1] + offset_y + dy + MONTH_SIZE[1] // 2 - height // 2
+            if not _in_screen_rect((mx, my, mx + width, my + height)):
+                raise ValueError(f"{m.title} sale del borde del reloj.")
+            month_slot = MonthSlot((mx, my), size=(width, height), prefix=prefix, above_hands=above_hands)
+    return Layout(tuple(numbers), weekday_slot, month_slot) if (numbers or weekday_slot or month_slot) else False
 
 
 def _prefix_from_bitmap_list(bitmap_list: str, base_name: str) -> str:
@@ -364,6 +419,7 @@ def selection_from_xml(root: ET.Element) -> Selection:
 
     numbers: list[Number] = []
     weekday_slot: WeekdaySlot | None = None
+    month_slot: MonthSlot | None = None
     grouped_date = (
         "DataDay" in widget_positions
         and "DataMonth" in widget_positions
@@ -420,10 +476,18 @@ def selection_from_xml(root: ET.Element) -> Selection:
                     prefix=prefix,
                     above_hands=above,
                 )
+        if MonthSlot.name in widget_positions:
+            index, widget = widget_positions[MonthSlot.name]
+            month_slot = MonthSlot(
+                (int(widget.attrib["X"]), int(widget.attrib["Y"])),
+                size=(int(widget.attrib["Width"]), int(widget.attrib["Height"])),
+                prefix=_prefix_from_bitmap_list(widget.attrib["BitmapList"], MONTHS[0]),
+                above_hands=(index > analog_index) if mixed_order else None,
+            )
     except (KeyError, ValueError) as error:
         raise ValueError("Posición o configuración de indicador inválida") from error
 
-    return Layout(tuple(numbers), weekday_slot) if (numbers or weekday_slot) else False
+    return Layout(tuple(numbers), weekday_slot, month_slot) if (numbers or weekday_slot or month_slot) else False
 
 
 def has_complications(root: ET.Element) -> bool:
@@ -468,10 +532,10 @@ def write_widgets(screen: ET.Element, selection: Selection = True, *,
             x, y = widget.position
             w, h = widget.size
             ET.SubElement(
-                screen, "Widget", Shape="31", Name="DataWeekday", X=str(x), Y=str(y),
+                screen, "Widget", Shape="31", Name=widget.name, X=str(x), Y=str(y),
                 Width=str(w), Height=str(h), Alpha="255", Visible_Src="0",
-                Index_Src=widget.source, DefaultIndex="0",
-                BitmapList="|".join(f"({i}):{name}" for i, name in enumerate(widget.names)),
+                Index_Src=widget.source, DefaultIndex=str(widget.first_index),
+                BitmapList="|".join(f"({i}):{name}" for i, name in zip(widget.indexes, widget.names, strict=True)),
             )
 
 
@@ -523,6 +587,6 @@ def render_data(canvas: Image.Image, directory: Path, selection: Selection = Tru
                 )
         else:
             canvas.alpha_composite(
-                read_png(directory / widget.names[WEEKDAY_PREVIEW_INDEX]),
+                read_png(directory / widget.names[widget.preview_index]),
                 widget.position,
             )

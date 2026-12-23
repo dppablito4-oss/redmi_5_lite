@@ -218,7 +218,7 @@ export function renderDataValuesCanvas(
   const data = layer.data
   if (data) {
     const context = canvas.getContext('2d')!
-    const { numbers, weekday } = layout(data, spec)
+    const { numbers, weekday, month } = layout(data, spec)
     const digitSets = new Map<string, HTMLCanvasElement[]>()
     const digitsFor = (listKey: string, size: Pair, style: ResolvedModuleStyle) => {
       const existing = digitSets.get(listKey)
@@ -238,12 +238,12 @@ export function renderDataValuesCanvas(
         context.drawImage(set[digit], left + index * digitW, y)
       }
     }
-    if (weekday && (phase === 'all' || (weekday.aboveHands ? 'above' : 'below') === phase)) {
-      const weekFontSize = Math.max(10, Math.round(weekday.style.fontSize * (13 / 18)))
-      const glyph = renderGlyphCanvas(
-        weekday.size, spec.weekdayPreview, weekFontSize, weekday.style.font, weekday.style.valueColor, weekday.style,
-      )
-      context.drawImage(glyph, ...weekday.position)
+    for (const [label, sample, scale] of [[weekday, spec.weekdayPreview, 13 / 18], [month, spec.monthPreview, 1]] as const) {
+      if (!label || (phase !== 'all' && (label.aboveHands ? 'above' : 'below') !== phase)) continue
+      const { style } = label
+      const points = Math.max(10, Math.round(style.fontSize * scale))
+      const glyph = renderGlyphCanvas(label.size, sample, points, style.font, style.valueColor, style)
+      context.drawImage(glyph, ...label.position)
     }
   }
   cache.set(layer, canvas)
@@ -276,12 +276,14 @@ export function renderComplicationGlyphs(layer: Layer, spec: ComplicationsSpec):
         glyphs[prefix + 'data-' + digit + '.png'] = canvas.toDataURL('image/png').split(',')[1]
       }
     } else {
-      const weekFontSize = Math.max(10, Math.round(plan.style.fontSize * (13 / 18)))
-      for (let index = 0; index < spec.weekdays.length; index++) {
+      const isMonth = plan.kind === 'month'
+      const labels = isMonth ? spec.months : spec.weekdays
+      const points = isMonth ? plan.style.fontSize : Math.max(10, Math.round(plan.style.fontSize * (13 / 18)))
+      for (let index = 0; index < labels.length; index++) {
         const canvas = renderGlyphCanvas(
-          plan.size, spec.weekdays[index], weekFontSize, plan.style.font, plan.style.valueColor, plan.style,
+          plan.size, labels[index], points, plan.style.font, plan.style.valueColor, plan.style,
         )
-        glyphs[prefix + 'weekday-' + index + '.png'] = canvas.toDataURL('image/png').split(',')[1]
+        glyphs[`${prefix}${plan.kind}-${isMonth ? index + 1 : index}.png`] = canvas.toDataURL('image/png').split(',')[1]
       }
     }
   }

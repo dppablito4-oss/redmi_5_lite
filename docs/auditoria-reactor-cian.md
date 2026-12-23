@@ -50,3 +50,13 @@ El ZIP `reactor-cian-746573824.zip` contiene `analog-smoke.fprj`, recursos y vis
 - La copia de Reactor Cian se abrió desde el documento guardado, se corrigió en Chrome y llegó a `VALIDATION_OK` con EasyFace 4.51. El mes abreviado, la alineación nativa configurable y el sufijo que sigue a las cifras quedan pendientes de evidencia para el perfil 3652. La prueba física corresponde al propietario.
 - La revisión final oculta las cuatro marcas que atravesaban los números cardinales. Se compilaron `DD/MM/AAAA` como comprobación y `DD/MM` en la copia entregada. El BIN final mide 242 348 B, con SHA-256 `6ba1b190849efd416bab7fb0321cd63b5652ede93c0d5fd5c7cb1f74e6e292f8`. El proyecto y la captura están en `out/reactor-cian-integracion/`.
 - El instalador y la edición portable se generaron en `out/windows/reactor-cian/`. La autoprueba de la portable con WebView2 y las herramientas vinculadas verificó el inicio, la persistencia, la exportación FPRJ y una compilación `VALIDATION_OK`. Los hashes de ambos paquetes están en `SHA256SUMS.txt`.
+
+## Mes abreviado para el 3652
+
+Después de respaldar la integración anterior en `a6bce58`, se añadieron `MES DD`, `DD MES` y el indicador independiente **Mes abreviado**. El 3652 declara la fuente `1012`. ObsidianChrono y HorizonPulse usan esa fuente con `Shape="31"` e índices `1` a `12`. Esfera Studio genera las doce abreviaturas españolas. El día mantiene la fuente numérica `1812`. [Ejemplo FPRJ fijado en `305ef1d`](https://github.com/small2cats/xiaomi-watchface-toolkit/blob/305ef1dee1a98cd84f2471b4b378aff318636d15/examples/generate_showcase_faces.py#L240-L250).
+
+EasyFace 4.51 escribe los índices como enteros de 32 bits al final del descriptor. Para doce meses, el descriptor ocupa 64 bytes. El verificador compara los índices, las referencias y los recursos decodificados. Chrome exportó los dos órdenes y reabrió el FPRJ. Al reabrirlo, el mes y el día aparecen como indicadores independientes. El grupo editable se conserva mediante `.esfera.json`.
+
+La copia `Reactor-Cian-Mes.esfera.json` utiliza `MES DD` y muestra `DIC 18` en el lienzo. En `out/reactor-cian-mes/`, el BIN `reactor-cian-mes-746581055.bin` obtuvo `VALIDATION_OK` con fecha y los tres arcos de la revisión anterior. Tamaño 235 276 B. SHA-256 `41af100dc4e1cea39a3789d9d863f8005e263748b1f882b724086dcd24ac7e8f`. Núcleo también obtuvo `VALIDATION_OK` con `DD MES` y el día de la semana. Sigue pendiente la prueba física.
+
+El instalador y la edición portable actualizados quedaron en `out/windows/reactor-cian-mes/`. La autoprueba de WebView2 abrió la versión portable y completó las exportaciones FPRJ y BIN con las herramientas vinculadas.

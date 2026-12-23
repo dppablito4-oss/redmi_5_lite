@@ -5,6 +5,8 @@ import { hourImageSlot } from '../src/numbering.ts'
 import { checkModules, clampModulePosition, inside, layout, rectFor } from '../src/modules.ts'
 import { createDataLayer, type ComplicationsSpec } from '../src/model.ts'
 
+const monthFields = { monthSize: [48, 24] as [number, number], months: [], monthPreview: 'DIC' }
+
 it('accepts suffixes only after a valid hour', () => {
   assert.equal(hourImageSlot('12_oro.png'), 'hour-0')
   assert.equal(hourImageSlot('01_auto_rojo.png'), 'hour-1')
@@ -25,7 +27,7 @@ it('moves the panel, caption and live number together and preserves legacy visib
     modules: [{ id: 'steps', title: 'Pasos', previewOnly: '', panel: [108,359,196,406], label: ['PASOS',152,374],
       numbers: [{ name: 'DataSteps', preview: '6421', count: 5, position: [117,382] }] }],
     panels: [], labels: [], numbers: [], digitSize: [14,24], weekdaySize: [70,24],
-    weekdayPosition: [170,147], weekdays: [], weekdayPreview: 'VIE',
+    weekdayPosition: [170,147], weekdays: [], weekdayPreview: 'VIE', ...monthFields,
   }
   const data = createDataLayer([410,502]).data!
   assert.equal(layout(data, spec).visible.length, 1)
@@ -69,7 +71,7 @@ it('supports split date, mutual exclusion, and independent module glyph plans', 
         numbers: [{ name: 'DataSteps', preview: '6421', count: 5, position: [117, 382] }] },
     ],
     panels: [], labels: [], numbers: [], digitSize: [14, 24], weekdaySize: [70, 24],
-    weekdayPosition: [170, 147], weekdays: [], weekdayPreview: 'VIE',
+    weekdayPosition: [170, 147], weekdays: [], weekdayPreview: 'VIE', ...monthFields,
   }
   const base = createDataLayer([410, 502]).data!
 
@@ -114,7 +116,7 @@ it('validates and resolves v3.0 icon, label, and capsule style overrides', () =>
         numbers: [{ name: 'DataBattery', preview: '87', count: 3, position: [184, 78] }] },
     ],
     panels: [], labels: [], numbers: [], digitSize: [14, 24], weekdaySize: [70, 24],
-    weekdayPosition: [170, 147], weekdays: [], weekdayPreview: 'VIE',
+    weekdayPosition: [170, 147], weekdays: [], weekdayPreview: 'VIE', ...monthFields,
   }
   const base = createDataLayer([410, 502]).data!
   const item = {

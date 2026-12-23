@@ -60,6 +60,14 @@ def _check_progress_descriptor(data: bytes, pointer, layer, image, widget: Progr
         raise ValueError(f"Descriptor incorrecto de progreso {widget.xml_name}")
 
 
+def check_index_table(data: bytes, pointer, indexes: range, name: str) -> None:
+    # The fixed part of Shape 31 is followed by a 32-bit index for each image.
+    if pointer.dsz != 16 + 4 * len(indexes) or struct.unpack_from(
+        f"<{len(indexes)}I", data, pointer.doff + 16,
+    ) != tuple(indexes):
+        raise ValueError(f"Tabla de imágenes incorrecta del indicador {name}")
+
+
 def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_size: bool = True,
                    complications: Selection = False, data_above_hands: bool = False,
                    wide_hands: bool = False, progress: tuple[ProgressWidget, ...] = (),
@@ -141,7 +149,9 @@ def inspect_layout(data: bytes, toolkit, *, native: bool = False, check_preview_
             is_number = isinstance(widget, Number)
             image_list = image_lists[list_index[_list_for_widget(widget)]]
             position = _anchor_for(widget)
-            if (pointer.dsz != (20 if is_number else 44) or layer.dsz != 16
+            if not is_number:
+                check_index_table(data, pointer, widget.indexes, widget.name)
+            if ((is_number and pointer.dsz != 20) or layer.dsz != 16
                     or data[pointer.doff:pointer.doff + 2] != bytes.fromhex(widget.source.zfill(4))
                     or struct.unpack_from("<I", data, pointer.doff + 8)[0] != image_list.rid
                     or struct.unpack_from("<IHH", data, layer.doff) != (pointer.rid, *position)):

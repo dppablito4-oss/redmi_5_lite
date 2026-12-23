@@ -30,7 +30,7 @@ export interface ComplicationNumberSpec {
 }
 
 export type IconPosition = 'top' | 'top-left' | 'left' | 'right'
-export type DateFormat = 'day-month' | 'month-day' | 'day-month-year'
+export type DateFormat = 'day-month' | 'month-day' | 'day-month-year' | 'month-name-day' | 'day-month-name'
 
 export interface ModuleStyleOverride extends ArtEffects {
   dateFormat?: DateFormat
@@ -73,6 +73,7 @@ export interface ModuleSpec {
   numbers: ComplicationNumberSpec[]
   previewOnly: string
   weekdayOffset?: Pair | null
+  monthOffset?: Pair | null
 }
 
 export interface ComplicationsSpec {
@@ -82,6 +83,9 @@ export interface ComplicationsSpec {
   weekdayPosition: Pair
   weekdayPreview: string
   weekdays: string[]
+  monthSize: Pair
+  monthPreview: string
+  months: string[]
   panels: Rect[]
   labels: { text: string; x: number; y: number }[]
   numbers: ComplicationNumberSpec[]

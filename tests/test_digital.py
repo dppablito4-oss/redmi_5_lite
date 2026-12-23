@@ -241,9 +241,11 @@ def _build_synthetic_digital_face(project_path, toolkit) -> bytes:
                 if widget.get("Alignment") == "1":
                     x += int(widget.get("Width")) // 2
             else:
-                ptr = bytearray(44)
+                indexes = tuple(int(part.split("):", 1)[0][1:]) for part in widget.get("BitmapList").split("|"))
+                ptr = bytearray(16 + 4 * len(indexes))
                 ptr[0:2] = bytes.fromhex(source.zfill(4))
                 struct.pack_into("<I", ptr, 8, list_rid)
+                struct.pack_into(f"<{len(indexes)}I", ptr, 16, *indexes)
             ref = next_rid
             next_rid += 1
             pointer_rids.append(ref)

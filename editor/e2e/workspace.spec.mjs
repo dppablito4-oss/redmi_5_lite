@@ -388,3 +388,33 @@ test('digit PNGs and the value row survive reload and native export', async ({ e
   }, [...files['images/' + image]])
   expect(pixel).toEqual([235, 32, 113, 255])
 })
+
+test('abbreviated month uses all twelve native indexes in either date order', async ({ editor }) => {
+  await editor.getByRole('button', { name: 'Mostrar datos', exact: true }).click()
+  await editor.getByRole('button', { name: 'Datos · subelementos' }).click()
+  await editor.getByRole('button', { name: 'Fecha y día', exact: true }).click()
+  let archive
+  for (const format of ['month-name-day', 'day-month-name']) {
+    await editor.getByLabel('Formato de fecha').selectOption(format)
+    await editor.getByRole('button', { name: 'Exportar' }).click()
+    const download = editor.waitForEvent('download')
+    const exported = editor.waitForResponse(response => response.url().endsWith('/api/export'))
+    await editor.getByRole('button', { name: 'Descargar ZIP' }).click()
+    const response = await exported
+    expect(response.ok(), response.ok() ? '' : await response.text()).toBe(true)
+    archive = await readFile(await (await download).path())
+    const files = unzipSync(archive)
+    const descriptor = strFromU8(files['analog-smoke.fprj'])
+    const month = descriptor.match(/Name="DataMonthName" X="(\d+)" Y="(\d+)"[^>]+Index_Src="1012" DefaultIndex="1" BitmapList="([^"]+)"/)
+    const day = descriptor.match(/Name="DataDay" X="(\d+)" Y="(\d+)"/)
+    expect(month).not.toBeNull()
+    expect(day).not.toBeNull()
+    expect(Number(month[1]) < Number(day[1])).toBe(format === 'month-name-day')
+    expect(month[2]).toBe(day[2])
+    const names = Array.from({ length: 12 }, (_, index) => `month-${index + 1}.png`)
+    expect(month[3].split('|')).toEqual(names.map((name, index) => `(${index + 1}):${name}`))
+    expect(names.every(name => files['images/' + name])).toBe(true)
+  }
+  await editor.getByLabel('Abrir proyecto o ZIP').setInputFiles({ name: 'mes-abreviado.zip', mimeType: 'application/zip', buffer: archive })
+  await expect(editor.getByText(/Proyecto FPRJ 3652 importado/)).toBeVisible()
+})

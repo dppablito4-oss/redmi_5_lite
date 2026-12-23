@@ -65,6 +65,8 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
           <option value="day-month">DD/MM</option>
           <option value="month-day">MM/DD</option>
           <option value="day-month-year">DD/MM/AAAA</option>
+          <option value="month-name-day">MES DD (DIC 18)</option>
+          <option value="day-month-name">DD MES (18 DIC)</option>
         </select>
       </label>
       {selected.style?.dateFormat && <label className="checkbox-field">
@@ -158,7 +160,8 @@ export function ModuleControls({ data, spec, edit, focus: id, onRemove, fonts, d
     </section>
     <section className="property-section">
       <h3>Estilo de este indicador</h3>
-      {!selected.style?.valueRow && <label className="wide-field"><span>{id === 'date' ? 'Separador de fecha' : 'Etiqueta'}</span>
+      {!selected.style?.valueRow && !selected.style?.dateFormat?.includes('name') &&
+        <label className="wide-field"><span>{id === 'date' ? 'Separador de fecha' : 'Etiqueta'}</span>
         <input name="module-label" type="text" maxLength={16} placeholder={entry.label[0]}
           value={selected.style?.label ?? ''}
           onChange={e => {

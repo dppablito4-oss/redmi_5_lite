@@ -35,6 +35,7 @@ MODULE_ALIASES = {
     "date": "date", "fecha": "date",
     "day": "day", "dia": "day",
     "month": "month", "mes": "month",
+    "monthname": "monthName", "mes_abreviado": "monthName",
     "weekday": "weekday", "semana": "weekday", "dia_semana": "weekday",
     "year": "year", "anio": "year",
     "steps": "steps", "pasos": "steps",
@@ -182,7 +183,7 @@ def _validate_module_style(style: object, module_id: object) -> dict:
     if not isinstance(style, dict) or set(style) - MODULE_STYLE_KEYS:
         raise ValueError(f"Campo {label} inválido en esfera.json.")
     if "dateFormat" in style and (module_id != "date" or style["dateFormat"] not in (
-        "day-month", "month-day", "day-month-year",
+        "day-month", "month-day", "day-month-year", "month-name-day", "day-month-name",
     )):
         raise ValueError(f"{label}.dateFormat inválido para este módulo.")
     if "dateWeekday" in style and (module_id != "date" or type(style["dateWeekday"]) is not bool):

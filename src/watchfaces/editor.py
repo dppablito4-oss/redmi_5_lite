@@ -31,6 +31,9 @@ from .build import check_compiler_tools, sha256
 from .complications import (
     Selection, layout_for, module_catalog, read_modules,
     DIGIT_SIZE,
+    MONTH_LABELS,
+    MONTH_PREVIEW_INDEX,
+    MONTH_SIZE,
     NUMBERS,
     PANEL_LABELS,
     PANELS,
@@ -112,6 +115,9 @@ def _bootstrap_data() -> dict:
             "weekdayPosition": WEEKDAY_POSITION,
             "weekdayPreview": WEEKDAY_LABELS[WEEKDAY_PREVIEW_INDEX],
             "weekdays": list(WEEKDAY_LABELS),
+            "monthSize": MONTH_SIZE,
+            "monthPreview": MONTH_LABELS[MONTH_PREVIEW_INDEX],
+            "months": list(MONTH_LABELS),
             "panels": [list(rect) for rect in PANELS],
             "labels": [{"text": text, "x": x, "y": y} for text, x, y in PANEL_LABELS],
             "numbers": [

@@ -9,7 +9,7 @@ import zlib
 from PIL import Image
 
 from .assets import THUMBNAIL, face_geometry, make_assets, read_png
-from .binary import ID_FIELD, TITLE_FIELD, TOOLKIT_SHA256, _check_progress_descriptor, inspect_layout, load_toolkit, verify_pixels
+from .binary import ID_FIELD, TITLE_FIELD, TOOLKIT_SHA256, _check_progress_descriptor, check_index_table, inspect_layout, load_toolkit, verify_pixels
 from .build import check_compiler_tools, compile_face, sha256
 from .complications import Selection, LISTS, layout_for, data_over_hands, selection_from_xml
 from .digital import CLOCK_SOURCES, THUMBNAIL_COLORS, digital_thumbnail, is_digital_project, validate_digital_project
@@ -513,11 +513,16 @@ def _verify_digital_screen(data: bytes, desc, screen_idx: int, screen: ET.Elemen
             ref = pointer.rid
             source = widget.get("Value_Src") or widget.get("Index_Src")
             image_list = lists[list_names.index(widget.get("BitmapList"))]
-            if (pointer.dsz != (20 if widget.get("Shape") == "32" else 44)
+            is_number = widget.get("Shape") == "32"
+            if not is_number:
+                first = int(widget.get("DefaultIndex"))
+                count = len(widget.get("BitmapList").split("|"))
+                check_index_table(data, pointer, range(first, first + count), widget.get("Name"))
+            if ((is_number and pointer.dsz != 20)
                     or data[pointer.doff:pointer.doff + 2] != bytes.fromhex(source.zfill(4))
                     or struct.unpack_from("<I", data, pointer.doff + 8)[0] != image_list.rid):
                 raise ValueError(f"Fuente o lista incorrecta para {widget.get('Name')}.")
-            if widget.get("Shape") == "32":
+            if is_number:
                 if data[pointer.doff + 2] != int(widget.get("Digits")):
                     raise ValueError("Cantidad incorrecta de cifras digitales.")
                 if widget.get("Alignment") == "1":
