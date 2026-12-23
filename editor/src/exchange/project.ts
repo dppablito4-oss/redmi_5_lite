@@ -104,7 +104,7 @@ export function sheet(files: Files, path: string, aod = false): Sheet {
         else for (const [k, v] of Object.entries(patch)) {
           const old = list[index][k]
           const next = typeof old === 'string' ? v : JSON.parse(v)
-          if (typeof old !== typeof next || Array.isArray(old) !== Array.isArray(next)) throw Error('Tipo de dato GMF incorrecto.')
+          if (typeof old !== typeof next || (old === null) !== (next === null) || Array.isArray(old) !== Array.isArray(next)) throw Error('Tipo de dato GMF incorrecto.')
           list[index][k] = next
         }
         return JSON.stringify(result, null, 2)

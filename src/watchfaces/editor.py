@@ -583,6 +583,7 @@ class EditorHandler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(150)
+        self._body_read = False
 
     def respond(
         self,
@@ -603,6 +604,14 @@ class EditorHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def error(self, status: int, message: str):
+        if self.command == "POST" and not getattr(self, "_body_read", False):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if 0 < length <= 65536:
+                    self.rfile.read(length)
+            except (ValueError, OSError):
+                pass
+            self._body_read = True
         self.respond(json.dumps({"error": message}).encode(), "application/json", status=status)
 
     def from_local_editor(self) -> bool:
@@ -658,6 +667,7 @@ class EditorHandler(BaseHTTPRequestHandler):
             limit_label = f"{limit // (1024 * 1024)} MiB" if limit >= 1024 * 1024 else f"{limit // 1024} KiB"
             self.error(413, f"La solicitud supera el límite de {limit_label} o está vacía.")
             return None
+        self._body_read = True
         return self.rfile.read(length)
 
     def do_POST(self):

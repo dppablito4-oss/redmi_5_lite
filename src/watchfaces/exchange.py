@@ -44,6 +44,7 @@ def read_bundle(data: bytes) -> dict | None:
             files = {}
             seen = set()
             pixels = 0
+            total = 0
             for item in entries:
                 if item.is_dir():
                     continue
@@ -56,9 +57,15 @@ def read_bundle(data: bytes) -> dict | None:
                 is_png = name.lower().endswith(".png")
                 if not is_png and not _descriptor(name):
                     raise ValueError("Incluye únicamente FPRJ, wfDef.json y recursos PNG en el ZIP.")
-                if item.file_size > (5 if is_png else 1) * 1024**2:
+                entry_limit = (5 if is_png else 1) * 1024**2
+                limit = min(MAX_TOTAL - total, entry_limit)
+                if item.file_size > limit:
                     raise ValueError("Recurso o descriptor demasiado grande.")
-                raw = bundle.read(item)
+                with bundle.open(item) as stream:
+                    raw = stream.read(limit + 1)
+                if len(raw) > limit or len(raw) != item.file_size:
+                    raise ValueError("Tamaño de entrada incorrecto en el ZIP.")
+                total += len(raw)
                 if is_png:
                     with Image.open(io.BytesIO(raw), formats=("PNG",)) as png:
                         pixels += png.width * png.height

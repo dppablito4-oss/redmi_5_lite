@@ -239,7 +239,7 @@ export function ExchangeDialog({ files, catalog, profile, close, transfer }: Pro
           value === 'aod' ? switchSheet(path, true) : switchSheet(value)
         }}>
           {names.map(name => <option key={name} value={name}>{name}</option>)}
-          {active.gmf && hasAod && <option value="aod">Pantalla AOD</option>}
+          {active.gmf && (hasAod || aod) && <option value="aod">Pantalla AOD</option>}
         </select>
         {!active.aod && !hasAod && <button onClick={newAod}><Moon size={13} /> Crear AOD desde esta pantalla</button>}
         {!device && <label>Simular tamaño de<select value={fallback} onChange={e => setFallback(e.target.value)}>
@@ -322,8 +322,10 @@ export function ExchangeDialog({ files, catalog, profile, close, transfer }: Pro
             if (!item) return
             setBusy(true)
             try {
-              if (!/^[\w.-]+\.png$/i.test(item.name) || [...images.keys()].some(k => k.toLowerCase() === item.name.toLowerCase()))
-                throw Error('Usa un nombre PNG nuevo, con letras sin tildes, números, guion o punto.')
+              if (!/^[\w.-]+\.png$/i.test(item.name) || item.name.startsWith('.') ||
+                  /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(item.name) ||
+                  [...images.keys()].some(k => k.toLowerCase() === item.name.toLowerCase()))
+                throw Error('Usa un nombre PNG válido y nuevo, con letras sin tildes, números, guion o punto.')
               const data = await importResource(item, profile.maxUpload)
               change({ ...bundle, [active.folder + item.name]: data }, true)
               setFile(item.name)

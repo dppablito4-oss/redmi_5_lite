@@ -1,11 +1,25 @@
-import { createBlankLayers, defaultTransform, resizeLayer, type Layer, type LayerId,
+import { clamp, createBlankLayers, defaultTransform, resizeLayer, type Layer, type LayerId,
   type ModulePosition, type Profile } from '../model'
 import { digitalLayer, validDigital } from '../digital'
 import { checkModules } from '../modules'
 import type { Sheet, Widget } from './project'
 import { artwork, hands, label, num, source, type Images } from './widgets'
 
-function metrics(widgets: Widget[], split: number, profile: Profile) {
+export function indicatorCenterX(w: Widget, defaultDigitWidth: number, defaultDigits: number, images: Images): number {
+  const align = clamp(Math.round(num(w.Alignment, 1)), 0, 2)
+  if (align === 1) return num(w.X) + num(w.Width) / 2
+  const first = w.BitmapList?.split('|', 1)[0]?.replace(/^\(\d+\):/, '')
+  const digitW = artwork(images, first)?.width ?? defaultDigitWidth
+  const digits = clamp(num(w.Digits, defaultDigits), 1, 40)
+  const spacing = num(w.Spacing)
+  const stride = digitW + spacing
+  const span = Math.max(digitW, digits * stride - spacing)
+  const boxW = num(w.Width) || span
+  const offset = (boxW - span) * align / 2
+  return num(w.X) + offset + span / 2
+}
+
+function metrics(widgets: Widget[], split: number, profile: Profile, images: Images) {
   const moduleIds: Record<number, string> = {
     1812: 'day', 1012: 'month', 2012: 'weekday', 821: 'steps', 823: 'calories', 841: 'battery',
     822: 'heart', 826: 'stress', 812: 'year', 1021: 'stepGoal', 1023: 'calorieGoal', 824: 'standing',
@@ -23,8 +37,11 @@ function metrics(widgets: Widget[], split: number, profile: Profile) {
     const [cx, cy] = n ? [n.position[0] + n.count * spec.digitSize[0] / 2, n.position[1] + spec.digitSize[1] / 2]
       : [module.panel[0] + module.weekdayOffset![0] + spec.weekdaySize[0] / 2,
          module.panel[1] + module.weekdayOffset![1] + spec.weekdaySize[1] / 2]
+    const centerX = w.Shape === '32' && n
+      ? indicatorCenterX(w, spec.digitSize[0], n.count, images)
+      : num(w.X) + num(w.Width) / 2
     items.push({ id, visible: true, style: { aboveHands: split >= 0 && index > split, showPanels: false },
-      x: Math.round(module.panel[0] + num(w.X) + num(w.Width) / 2 - cx),
+      x: Math.round(module.panel[0] + centerX - cx),
       y: Math.round(module.panel[1] + num(w.Y) + num(w.Height) / 2 - cy) })
   }
   checkModules(items, spec)
@@ -55,7 +72,7 @@ export async function nativeLayers(doc: Sheet, images: Images, profile: Profile)
   }
 
   // Rebuild supported sources from the trusted catalog, never pass a foreign descriptor to EasyFace.
-  const modules = metrics(widgets, analog, profile)
+  const modules = metrics(widgets, analog, profile, images)
   const data = get('data')
   data.data = { ...data.data!, modules, showPanels: false, aboveHands: false }
   data.visible = !!modules.length
